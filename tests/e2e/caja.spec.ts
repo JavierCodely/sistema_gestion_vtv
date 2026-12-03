@@ -237,6 +237,16 @@ test("turno completo: el admin abre la caja con efectivo inicial, el cajero vend
   await expect(page.getByTestId("efectivo-en-caja")).toHaveText(/34\.500,00/);
   await expect(page.getByTestId("diferencia-cierre")).toHaveText(/^Faltan \$\s?500,00$/);
 
+  // --- Fondos › Efectivo: el cierre entra por lo esperado y el faltante sale aparte
+  await page.goto("/admin/fondos?pestana=efectivo");
+  const libroCaja = page.getByRole("row").filter({ hasText: caja });
+  await expect(libroCaja.filter({ hasText: "Cierre de turno" })).toContainText("35.000,00");
+  const faltante = libroCaja.filter({ hasText: "Faltante de caja" });
+  await expect(faltante).toContainText("500,00");
+  await expect(faltante).toContainText(
+    /se esperaban \$\s?35\.000,00 y se contaron \$\s?34\.500,00/,
+  );
+
   // --- La caja se vuelve a abrir; el admin la cierra mientras el cajero trabaja en ella
   await abrirTurnoComoAdmin(page, { caja, efectivo: "5.000" });
   await trabajarEnCaja(pc, caja);

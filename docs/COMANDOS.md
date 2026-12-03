@@ -196,6 +196,7 @@ comparados contra una base local con las 55 migraciones):
 | Migraciones 001–055 | Todas aplicadas: el esquema coincide con el repo |
 | Migración 056 (`efectivo_inicial_de_turno`, posterior a esa verificación) | **Falta aplicarla**, antes de publicar el frontend que la usa |
 | Migración 057 (`conteo_cierre_turno`) | **Falta aplicarla**. Borra la firma vieja de `cerrar_turno`: aplicarla y publicar el frontend nuevo **juntos** (con el frontend viejo, "Cerrar turno" falla hasta publicar el nuevo) |
+| Migración 058 (`faltante_sobrante_caja`) | **Falta aplicarla**, después de la 057 (va con el mismo deploy) |
 | Historial de migraciones | Registradas solo 001–028. Las aplicadas desde el SQL Editor (029 en adelante) **no están registradas** |
 | Edge Functions `admin-usuarios` y `arca` | Publicadas e idénticas al repo |
 

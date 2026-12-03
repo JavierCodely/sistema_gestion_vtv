@@ -25,6 +25,8 @@ describe("nombres del libro de Fondos", () => {
     expect(nombreOrigen("compra")).toBe("Compra");
     expect(nombreOrigen("manual")).toBe("Manual");
     expect(nombreOrigen("cierre_turno")).toBe("Cierre de turno");
+    expect(nombreOrigen("faltante_cierre")).toBe("Faltante de caja");
+    expect(nombreOrigen("sobrante_cierre")).toBe("Sobrante de caja");
     expect(nombreOrigen("otro")).toBe("otro");
   });
 

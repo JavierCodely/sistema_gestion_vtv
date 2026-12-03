@@ -330,6 +330,7 @@ supabase/tests/            pgTAP y tests de Edge Functions (la CLI de Supabase e
 | 55 | `certificados_servicios_volatile` | `certificados_servicios_de_turno` pasa a `volatile`: PostgREST corre las `stable` en solo lectura y `_turno_para_trabajar` bloquea el turno (`for share`), así que al cajero le daba 25006 |
 | 56 | `efectivo_inicial_de_turno` | `efectivo_inicial_de_turno()` (todos, turno abierto): el efectivo con el que se inició la caja; es lo único que devuelve (`turnos` sigue solo admin) — decisión 2026-11-30 |
 | 57 | `conteo_cierre_turno` | **Conteo obligatorio al cerrar** (decisión 2026-12-02): `cerrar_turno(p_turno_id, p_efectivo_contado, p_observaciones)` (se borra la firma sin conteo; contado ≥ 0, NULL → 22023 "Contá el efectivo de la caja e ingresá cuánto hay"); vuelve a la caja de cambio **lo contado** (0 → sin movimiento; la nota del `cierre_turno` anota "(faltante de $ X)" / "(sobrante de $ X)"); foto en `turnos.efectivo_esperado`, `efectivo_contado` y `diferencia_cierre` (generada: contado − esperado, negativa = faltante; CHECK `turnos_conteo_coherente`: conteo solo en un turno cerrado y = `efectivo_cierre`); los cierres anteriores quedan con esperado = devuelto y sin conteo; `v_turnos` con las tres columnas al final |
+| 58 | `faltante_sobrante_caja` | **Faltante y sobrante como movimientos propios** (decisión 2026-12-03): `tipo_mov_efectivo` + `faltante_cierre`, `sobrante_cierre`; `cerrar_turno` (misma firma) mete en la caja de cambio el `cierre_turno` por **lo esperado** y después la diferencia aparte (faltante = egreso negativo, sobrante = ingreso; nota "Turno #N: se esperaban $ X y se contaron $ Y"): juntos suman lo contado (`efectivo_cierre`); `v_movimientos_fondos` con origen `faltante_cierre` / `sobrante_cierre` ("Faltante de caja" / "Sobrante de caja"; compara los valores nuevos como texto: un enum agregado en la misma transacción no se usa como constante); los cierres hechos con la 57 no se reescriben |
 
 Reglas que no son obvias leyendo una sola tabla:
 - **Certificado a usar**: el activo más específico (servicio > categoría > todos los servicios).
@@ -449,7 +450,8 @@ Reglas que no son obvias leyendo una sola tabla:
   son solo del admin. El admin atendiendo una caja carga gastos en cualquier subcategoría.
   **Conteo al cerrar** (decisión 2026-12-02, migración 57): el diálogo de cierre (`DialogoCerrarTurno`)
   pide **obligatoriamente** el "Efectivo contado en la caja ($)" (`validarEfectivoContado`, acepta 0) y es
-  **a ciegas** (no muestra lo esperado); vuelve a la caja de cambio lo contado y el aviso dice "el
+  **a ciegas** (no muestra lo esperado); en la caja de cambio queda lo contado —el `cierre_turno` por lo
+  esperado y el **"Faltante de caja"** (egreso) o **"Sobrante de caja"** (ingreso) aparte, migración 58— y el aviso dice "el
   efectivo cuadra" o "faltan / sobran $ X" (`diferencia_cierre` de la BD). El detalle muestra
   "Efectivo esperado", "Efectivo contado y devuelto" y "Conteo al cerrar" (`DiferenciaCierre`,
   `ventas/componentes`: "Cuadra", "Faltan $ X" en rojo, "Sobran $ X", "Sin conteo" en los cierres
@@ -606,7 +608,9 @@ Reglas que no son obvias leyendo una sola tabla:
   **Efectivo · Transferencia · Mixto** (la pestaña Crédito/Débito y la cuenta `tarjeta` se quitaron en la
   migración 54, decisión 2026-11-27). Todo sale de la BD, sin cargar nada a mano por operación:
   - **Efectivo** = la caja de cambio de siempre (`movimientos_efectivo`, mismas reglas). Las ventas en
-    efectivo de un turno abierto están en el cajón: entran a esta cuenta con el `cierre_turno`.
+    efectivo de un turno abierto están en el cajón: entran a esta cuenta con el `cierre_turno` (por lo
+    esperado) y, si el conteo no cuadró, el "Faltante de caja" (egreso) o "Sobrante de caja" (ingreso)
+    aparte (migración 58).
   - **Transferencia**: ingresos = cada fila de `venta_pagos` del medio con monto > 0 (incluye
     la parte de un pago mixto y las ventas pasadas, en su `creado_en`). Egresos de transferencia = gastos
     con `fuente = 'transferencia'`; **una compra de certificados se cuenta por su gasto automático**
@@ -715,7 +719,7 @@ Enums: `medio_pago` = efectivo | transferencia (sin tarjeta desde la migración 
 `rol_usuario` = admin | cajero · `tipo_alerta` = venta_sin_stock | stock_bajo ·
 `tipo_mov_certificado` = compra | venta | ajuste | anulacion_compra | revaluacion ·
 `tipo_mov_efectivo` = fondo_inicial | ingreso | retiro | venta | anulacion_venta | gasto | anulacion_gasto |
-apertura_turno | cierre_turno · `ambiente_arca` = homologacion | produccion ·
+apertura_turno | cierre_turno | faltante_cierre | sobrante_cierre (migración 58) · `ambiente_arca` = homologacion | produccion ·
 `tipo_comprobante` = factura | nota_credito ·
 `estado_comprobante` = pendiente | procesando | autorizado | rechazado | cancelado.
 
@@ -747,7 +751,7 @@ se registra antes del `FECAESolicitar`; si no hubo respuesta, el siguiente `emit
 | `v_compras_certificado` | Compras con certificado, usuario, estado de anulación y `editable` (regla de §4). Solo admin (RLS) |
 | `v_gastos_por_categoria` | Totales por fecha, rubro, subcategoría y fuente |
 | `v_movimientos_efectivo` | Libro de la caja de cambio con quién hizo cada movimiento (`usuario_nombre`). Solo admin (RLS de `movimientos_efectivo`) |
-| `v_movimientos_fondos` | **Solo admin** (`es_admin()` en la vista). Libro de Fondos de las dos cuentas (efectivo y transferencia): `cuenta`, `clave` (única), `fecha`, `fecha_local`, `origen` (venta, venta_anulada, gasto, gasto_anulado, compra, compra_anulada, manual, apertura_turno, cierre_turno), `tipo` (detalle: el tipo manual o el de `movimientos_efectivo`), `sentido` (ingreso/egreso), `descripcion`, `nota`, `monto` con signo, `usuario_id`/`usuario_nombre`, `venta_id`, `gasto_id`, `compra_id`, `movimiento_id`, `turno_id`, `caja_id`/`caja_nombre`, `pago_mixto`, `venta_pasada`. Efectivo = `movimientos_efectivo` fila por fila. Paginar por `(fecha desc, clave desc)` |
+| `v_movimientos_fondos` | **Solo admin** (`es_admin()` en la vista). Libro de Fondos de las dos cuentas (efectivo y transferencia): `cuenta`, `clave` (única), `fecha`, `fecha_local`, `origen` (venta, venta_anulada, gasto, gasto_anulado, compra, compra_anulada, manual, apertura_turno, cierre_turno, faltante_cierre, sobrante_cierre), `tipo` (detalle: el tipo manual o el de `movimientos_efectivo`), `sentido` (ingreso/egreso), `descripcion`, `nota`, `monto` con signo, `usuario_id`/`usuario_nombre`, `venta_id`, `gasto_id`, `compra_id`, `movimiento_id`, `turno_id`, `caja_id`/`caja_nombre`, `pago_mixto`, `venta_pasada`. Efectivo = `movimientos_efectivo` fila por fila. Paginar por `(fecha desc, clave desc)` |
 | `v_ventas_mixtas` | **Solo admin**. Ventas con pago mixto (con turno): fecha, caja, servicio, patente, quién vendió, `precio`, `pago_efectivo/transferencia`, `pagos` jsonb, anulación. Informativa (ya está en las cuentas). Paginar por `id desc` |
 | `venta_pagos` (tabla) | Cobro de cada venta por medio (misma RLS que `ventas`). Para mostrar el detalle de un pago mixto |
 | `v_comprobantes` | Facturas y NC con venta, turno, cliente, importes, `a_reconciliar`, comprobante asociado y `qr_url`; al final `creado_por`, `actualizado_por` (último que corrigió los datos del cliente con `preparar_factura`, NULL si nadie) y `actualizado_en` (último cambio de cualquier tipo) (RLS: el cajero, los de ventas de turnos abiertos) |

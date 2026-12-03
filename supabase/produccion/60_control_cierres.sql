@@ -6,7 +6,8 @@
     --   · Cada turno cerrado: lo que guardó el cierre (cantidad de ventas, efectivo, transferencia,
     --     gastos y efectivo esperado en el cajón) contra lo recalculado desde las ventas, sus pagos y
     --     los gastos que no estaban anulados al cerrar; y lo que salió y volvió de la caja de cambio
-    --     (vuelve lo contado al cerrar: un faltante o sobrante del conteo no es un error del sistema).
+    --     (queda lo contado al cerrar: el cierre por lo esperado más el faltante o sobrante de caja;
+    --     un faltante o sobrante del conteo no es un error del sistema).
     --   · Cada venta: sus pagos suman el precio.
     --   · Caja de cambio: el saldo es la suma de su libro, ningún saldo negativo y cada movimiento parte
     --     del saldo del anterior.
@@ -43,7 +44,9 @@
     caja_de_cambio as (
       select turno_id,
             -sum(monto) filter (where tipo = 'apertura_turno') as salio,
-            sum(monto) filter (where tipo = 'cierre_turno') as volvio
+            -- Desde la 58 el cierre entra por lo esperado y el faltante/sobrante va aparte: juntos son
+            -- lo contado. Como texto, así el script corre también en una base sin la 58.
+            sum(monto) filter (where tipo::text in ('cierre_turno', 'faltante_cierre', 'sobrante_cierre')) as volvio
       from public.movimientos_efectivo
       where turno_id is not null
       group by turno_id
