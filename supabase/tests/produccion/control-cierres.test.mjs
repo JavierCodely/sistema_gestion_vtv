@@ -22,7 +22,7 @@ const HELPERS = leer("supabase/tests/database/_helpers.psql");
 // · venta por transferencia anulada ANTES del cierre (no cuenta);
 // · gasto en efectivo de $ 1.000 pagado con el cajón.
 // Foto esperada: 2 ventas, efectivo 25.000, transferencia 15.000, gastos 1.000,
-// efectivo devuelto 100 + 25.000 − 1.000 = 24.100.
+// efectivo esperado 100 + 25.000 − 1.000 = 24.100 (y el admin cuenta lo mismo al cerrar).
 const ESCENARIO = String.raw`
 select * from pg_temp.escenario() \gset
 select pg_temp.abrir_turno_para(:'admin', :'cajero', :caja, 100) as turno \gset
@@ -35,7 +35,7 @@ select registrar_gasto((select id from categorias_gasto where nombre = 'Comida')
   'Almuerzo', :turno);
 reset role;
 select pg_temp.como(:'admin');
-select cerrar_turno(:turno);
+select cerrar_turno(:turno, 24100);
 select anular_venta(:v_efectivo, 'Anulada después del cierre');
 reset role;
 -- Todo el escenario es una sola transacción: anular_venta guarda anulada_en = now() (el inicio de
@@ -125,14 +125,47 @@ test("detecta un total del cierre adulterado y dice cuánto se guardó y cuánto
   assert.equal(r.filas[0].control, fila.control);
 });
 
-test("detecta un efectivo devuelto que no coincide con el cajón ni con la caja de cambio", () => {
+test("detecta un efectivo esperado que no coincide con el cajón", () => {
   const r = controlar(
-    "update public.turnos set efectivo_cierre = efectivo_cierre - 100 where id = :turno;",
+    "update public.turnos set efectivo_esperado = efectivo_esperado - 100 where id = :turno;",
   );
   const fila = delTurno(r);
   assert.equal(fila.ok, "f");
-  assert.match(fila.detalle, /efectivo devuelto: guardado 24000\.00, calculado 24100\.00/);
-  assert.match(fila.detalle, /volvió a la caja de cambio: guardado 24000\.00, calculado 24100\.00/);
+  assert.equal(fila.detalle, "efectivo esperado: guardado 24000.00, calculado 24100.00");
+});
+
+test("detecta un efectivo devuelto que no coincide con lo que volvió a la caja de cambio", () => {
+  const r = controlar(String.raw`
+    update public.turnos set efectivo_cierre = efectivo_cierre - 100, efectivo_contado = efectivo_contado - 100
+    where id = :turno;
+  `);
+  const fila = delTurno(r);
+  assert.equal(fila.ok, "f");
+  assert.equal(fila.detalle, "volvió a la caja de cambio: guardado 24000.00, calculado 24100.00");
+});
+
+test("un faltante en el conteo no es un error del sistema: vuelve lo contado y todo coincide", () => {
+  const r = controlar(String.raw`
+    select pg_temp.abrir_turno_para(:'admin', :'cajero', :caja2, 300) as turno_f \gset
+    reset role;
+    select pg_temp.como(:'admin');
+    select cerrar_turno(:turno_f, 250);
+    reset role;
+    \o
+    select 'turno_f', :turno_f;
+    select 'conteo_f', row(efectivo_esperado, efectivo_contado, diferencia_cierre, efectivo_cierre)::text
+    from public.turnos where id = :turno_f;
+    \o /dev/null
+  `);
+  const turnoF = r.filas.find((f) => f.control === "turno_f").detalle;
+  assert.equal(
+    r.filas.find((f) => f.control === "conteo_f").detalle,
+    "(300.00,250.00,-50.00,250.00)",
+  );
+  const fila = r.filas.find((f) => f.control.startsWith(`Turno ${turnoF} (`));
+  assert.equal(fila.detalle, "Todo coincide");
+  assert.equal(fila.ok, "t");
+  assert.equal(control(r, "Caja de cambio: saldo = suma del libro").ok, "t");
 });
 
 test("detecta un turno sin el movimiento de apertura en la caja de cambio", () => {
@@ -202,7 +235,7 @@ const MIXTAS_ANULADAS = String.raw`
   select anular_venta(:m_antes, 'Mixta anulada antes del cierre');
   reset role;
   select pg_temp.como(:'admin');
-  select cerrar_turno(:turno_m);
+  select cerrar_turno(:turno_m, 8300);
   select anular_venta(:m_despues, 'Mixta anulada después del cierre');
   reset role;
   update public.ventas set anulada_en = (select cerrado_en from public.turnos where id = :turno_m) + interval '1 minute'

@@ -9,6 +9,33 @@ export function sqlLocal(sql: string) {
   execSync(`npx supabase db query ${JSON.stringify(sql)}`, { stdio: ["ignore", "ignore", "pipe"] });
 }
 
+/** Consulta de solo lectura contra la BD **local** (como postgres): devuelve las filas. Nunca la nube. */
+export function consultaLocal<T>(sql: string): T[] {
+  // En una línea: JSON.stringify convierte los saltos en "\n", que la shell pasa tal cual a Postgres.
+  const enUnaLinea = sql.replace(/\s+/g, " ").trim();
+  const salida = execSync(`npx supabase db query ${JSON.stringify(enUnaLinea)} -o json`, {
+    stdio: ["ignore", "pipe", "pipe"],
+    encoding: "utf8",
+  });
+  const json = salida.slice(salida.indexOf("{"), salida.lastIndexOf("}") + 1);
+  return (JSON.parse(json) as { rows: T[] }).rows;
+}
+
+/**
+ * Efectivo que el sistema espera en el cajón del turno abierto de `caja`, en el formato que escribe
+ * el admin ("24100,00"). Para que los E2E que no prueban el conteo cierren cuadrando.
+ */
+export function efectivoEsperadoLocal(caja: string): string {
+  const literal = `'${caja.replace(/'/g, "''")}'`;
+  const fila = consultaLocal<{ esperado: string | number }>(
+    `select public._efectivo_en_caja(t.id) as esperado from public.turnos t
+     join public.cajas c on c.id = t.caja_id
+     where c.nombre = ${literal} and t.cerrado_en is null`,
+  ).at(0);
+  if (!fila) throw new Error(`La caja "${caja}" no tiene un turno abierto`);
+  return Number(fila.esperado).toFixed(2).replace(".", ",");
+}
+
 export const ADMIN = { email: "admin@vtv.local", password: "admin1234" };
 export const CAJERO = { email: "cajero@vtv.local", password: "cajero1234" };
 
@@ -86,14 +113,34 @@ export function opcionTurno(contenedor: Locator, caja: string) {
 /** El admin cierra, con "Cerrar turno" de la barra fija, el turno abierto de `caja`. */
 export async function cerrarTurnoDesdeBarra(
   page: Page,
-  { caja, observaciones = "" }: { caja: string; observaciones?: string },
+  {
+    caja,
+    observaciones = "",
+    contado,
+  }: {
+    caja: string;
+    observaciones?: string;
+    /** Efectivo contado en el cajón (obligatorio en la app). Sin él, cuenta lo que espera el sistema. */
+    contado?: string;
+  },
 ) {
+  const conteo = contado ?? efectivoEsperadoLocal(caja);
   await page.getByRole("banner").getByRole("button", { name: "Cerrar turno" }).click();
   const dialogo = page.getByRole("dialog", { name: "Cerrar turno" });
   await opcionTurno(dialogo, caja).check();
+  await dialogo.getByLabel("Efectivo contado en la caja ($)").fill(conteo);
   if (observaciones) await dialogo.getByLabel("Observaciones (opcional)").fill(observaciones);
   await dialogo.getByRole("button", { name: "Cerrar turno" }).click();
-  await expect(page.getByText(`Turno de ${caja} cerrado`, { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(
+      contado === undefined
+        ? `Turno de ${caja} cerrado: el efectivo cuadra`
+        : `Turno de ${caja} cerrado:`,
+      {
+        exact: contado === undefined,
+      },
+    ),
+  ).toBeVisible();
 }
 
 /**

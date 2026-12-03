@@ -74,7 +74,7 @@ reset role;
 -- Admin: totales en $ y turno cerrado; un servicio vendido y desactivado después sigue apareciendo
 update servicios set activo = false where id = :serv2;
 select pg_temp.como(:'admin');
-select cerrar_turno(:turno);
+select cerrar_turno(:turno, efectivo_en_caja_de_turno(:turno));
 select is((select row(efectivo_total, transferencia_total)::text
            from certificados_servicios_de_turno(:turno) where agrupacion = 'servicio' and id = :servicio),
   row(20000.00, 20000.00)::text, 'el admin ve lo cobrado en efectivo y por transferencia (sin mixtas ni anuladas)');

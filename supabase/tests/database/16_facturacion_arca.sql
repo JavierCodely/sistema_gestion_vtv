@@ -14,7 +14,7 @@ select (registrar_venta(:turno, :servicio, 'transferencia', p_patente => $p$AB12
 reset role;
 select pg_temp.abrir_turno_para(:'admin', :'admin', :caja2) as turno_admin \gset
 select (registrar_venta(:turno_admin, :servicio, 'transferencia', p_patente => $p$AB123CD$p$)).id as venta_admin \gset
-select cerrar_turno(:turno_admin);
+select cerrar_turno(:turno_admin, efectivo_en_caja_de_turno(:turno_admin));
 reset role;
 
 -- Condiciones frente al IVA como las devuelve ARCA (FEParamGetCondicionIvaReceptor).

@@ -72,6 +72,7 @@ test("ventas en vivo: el admin ve aparecer la venta del cajero y los totales al 
   const turno = await turnoAbiertoDe(page, caja);
   await expect(turno.getByTestId("vivo-Total ventas")).toHaveText(/\$\s0,00/);
   // El efectivo del cajón, dentro de los totales: el efectivo inicial
+  await expect(turno.getByTestId("vivo-efectivo-inicial")).toHaveText(/\$\s3\.000,00/);
   await expect(turno.getByTestId("vivo-efectivo-en-caja")).toHaveText(/\$\s3\.000,00/);
   await expect(turno.getByText("Todavía no hay ventas en este turno.")).toBeVisible();
 

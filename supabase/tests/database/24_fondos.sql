@@ -120,7 +120,7 @@ reset role;
 
 -- Cierre del turno: el efectivo del cajón vuelve a la caja de cambio -------------------------------
 select pg_temp.como(:'admin');
-select cerrar_turno(:turno);
+select cerrar_turno(:turno, efectivo_en_caja_de_turno(:turno));
 select is((select row(origen, monto)::text from v_movimientos_fondos where cuenta = 'efectivo' and tipo = 'cierre_turno' and turno_id = :turno),
   row('cierre_turno', 5100.00)::text, 'efectivo: el cierre trae 100 iniciales + 5.000 de la parte en efectivo de la mixta');
 -- Sin doble conteo: el total de todas las cuentas sube exactamente lo cobrado + el ingreso del turno − gastos.

@@ -25,6 +25,9 @@ export function turnoDePrueba(cambios: Partial<Turno> = {}): Turno {
     efectivo_en_caja: 35000,
     efectivo_cierre: null,
     total_efectivo: null,
+    efectivo_esperado: null,
+    efectivo_contado: null,
+    diferencia_cierre: null,
     ...cambios,
   };
 }

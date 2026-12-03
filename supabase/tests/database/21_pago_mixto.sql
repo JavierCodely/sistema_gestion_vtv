@@ -130,7 +130,7 @@ select is((select count(*)::int from movimientos_efectivo where venta_id = :mixt
 
 -- Cierre: fotos por medio desde los pagos -----------------------------------------------------------
 select pg_temp.como(:'admin');
-select cerrar_turno(:turno);
+select cerrar_turno(:turno, efectivo_en_caja_de_turno(:turno));
 reset role;
 select is((select row(cantidad_ventas, total_efectivo, total_transferencia, efectivo_cierre)::text
            from turnos where id = :turno),
@@ -157,7 +157,7 @@ select registrar_gasto((select id from categorias_gasto where nombre = 'Comida')
 select throws_ok(format($$select anular_venta(%s, 'error')$$, :mixta_admin),
   'P0001', 'La caja del turno no tiene efectivo suficiente para devolver esta venta (en el cajón hay $ 3.100,00)',
   'si el cajón no tiene la parte en efectivo, la anulación se rechaza con el monto en formato argentino');
-select cerrar_turno(:turno_admin);
+select cerrar_turno(:turno_admin, efectivo_en_caja_de_turno(:turno_admin));
 reset role;
 
 -- Venta pasada: un solo medio, con su fila de pago ---------------------------------------------------

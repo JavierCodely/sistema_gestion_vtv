@@ -68,6 +68,17 @@ export function validarObservaciones(texto: string): string | undefined {
   return undefined;
 }
 
+/**
+ * Efectivo que el admin contó en el cajón al cerrar (migración 57): obligatorio, puede ser 0 (cajón
+ * vacío). La diferencia con lo esperado la calcula la BD.
+ */
+export function validarEfectivoContado(
+  texto: string,
+): { valor: number; error?: undefined } | { valor?: undefined; error: string } {
+  if (!texto.trim()) return { error: "Contá el efectivo de la caja e ingresá cuánto hay." };
+  return parsearMonto(texto, { permitirCero: true, nombre: "efectivo contado" });
+}
+
 export interface FormularioAperturaTurno {
   cajaId: string;
   efectivoInicial: string;

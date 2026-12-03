@@ -91,7 +91,7 @@ reset role;
 
 -- Turno cerrado: ni efectivo ni anular ----------------------------------------------------------------------
 select pg_temp.como(:'admin');
-select cerrar_turno(:turno);
+select cerrar_turno(:turno, efectivo_en_caja_de_turno(:turno));
 reset role;
 select pg_temp.como(:'cajero');
 select throws_ok(format('select efectivo_en_caja_de_turno(%s)', :turno), 'P0001',

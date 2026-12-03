@@ -23,7 +23,9 @@ Además, en el Dashboard → Authentication:
 - **Minimum password length**: 8.
 - Activar **Secure password change**.
 
-Y desplegar la Edge Function: `npx supabase functions deploy admin-usuarios`.
+Y desplegar las Edge Functions: `npx supabase functions deploy admin-usuarios` y
+`npx supabase functions deploy arca`. El estado de la nube ya instalada está en
+[`docs/COMANDOS.md`](../../docs/COMANDOS.md) (Parte E).
 
 ## Controles (solo lectura)
 
@@ -42,11 +44,11 @@ Y desplegar la Edge Function: `npx supabase functions deploy admin-usuarios`.
 | `90_deshacer_primer_admin.sql` | Solo el usuario indicado (login + perfil). Se niega si ya tiene operaciones registradas | Repetir pasos 2 y 3 |
 | `99_borrar_todo.sql` | **Todo**: tablas y datos, funciones, tipos, usuarios de Authentication e historial de migraciones. Exige escribir `BORRAR TODO` en el script | Repetir desde el paso 1 |
 
-Los dos corren en una transacción: si algo falla, no se borra nada. **Nunca** uses `99` con datos reales.
+Todos corren en una transacción: si algo falla, no se borra nada. **Nunca** uses `99` con datos reales.
 
 ## Mantenimiento
 - `01_esquema_completo.sql` es **generado**: no editarlo. Tras cambiar `supabase/migrations/`,
   correr `npm run sql:produccion`. `npm run verificar` falla si quedó desactualizado.
 - Cambios futuros en una base ya instalada: ejecutar solo las migraciones nuevas
-  (o `npx supabase db push`), nunca de nuevo el esquema completo.
+  (o `npx supabase db push`, solo si el historial de migraciones está al día), nunca de nuevo el esquema completo.
 - `supabase/seed.sql` (usuarios `admin1234` / `cajero1234`) es solo para desarrollo local: **nunca** en producción.

@@ -25,8 +25,8 @@ Las reglas de negocio están en `CLAUDE.md` §9; el contrato técnico de la Edge
   condición del cliente la admite (consumidor final, exento); si no, **A** con CUIT (responsable
   inscripto, monotributista).
 - Precios con IVA 21 % incluido: la base calcula neto e IVA (redondeo a centavos).
-- Se factura **después de vender**, desde el historial: el cajero, las ventas de su turno abierto; el
-  admin, cualquier venta (Ventas → turno).
+- Se factura **después de vender**, desde el historial: el cajero, cualquier venta de un turno abierto (la
+  caja es compartida); el admin, cualquier venta (Ventas → turno).
 - Si ARCA rechaza, la factura queda **rechazada** con el motivo y se corrige/reintenta. Si ARCA no
   responde, queda **pendiente "a confirmar"**: el próximo intento primero consulta a ARCA si ese número
   ya se emitió (`FECompConsultar`), así **nunca hay dos CAE para una venta**. Si la consulta dice "sin

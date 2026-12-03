@@ -178,7 +178,7 @@ select results_eq(
 
 -- Turno cerrado: la corrección va contra la caja de cambio -----------------------------------------------
 select pg_temp.como(:'admin');
-select cerrar_turno(:turno, null);
+select cerrar_turno(:turno, efectivo_en_caja_de_turno(:turno), null);
 select saldo as saldo_cierre from caja_efectivo \gset
 select (corregir_gasto(:gt2, :papeleria, 400, 'efectivo', 'Dos resmas', 'Descuento')).id as gt3 \gset
 reset role;

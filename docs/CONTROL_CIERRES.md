@@ -44,7 +44,7 @@ y compara campo por campo:
 | efectivo | `total_efectivo` | Suma de `venta_pagos` en efectivo de esas ventas |
 | transferencia | `total_transferencia` | Ídem, transferencia |
 | gastos | `total_gastos` | Gastos del turno no anulados al cerrar |
-| efectivo devuelto | `efectivo_cierre` | Efectivo inicial + ventas en efectivo − gastos en efectivo |
+| efectivo esperado | `efectivo_esperado` | Efectivo inicial + ventas en efectivo − gastos en efectivo |
 | salió de la caja de cambio | `efectivo_inicial` | Movimiento `apertura_turno` del turno en `movimientos_efectivo` |
 | volvió a la caja de cambio | `efectivo_cierre` | Movimiento `cierre_turno` del turno |
 
@@ -58,6 +58,11 @@ Reglas que contempla:
   sale después de la caja de cambio, no del turno (ver §4 de `CLAUDE.md`, "Anular venta").
 - **Turnos anteriores a la migración 27** (sin efectivo inicial): no se comparan los movimientos de
   la caja de cambio porque esos turnos no los tenían.
+- **Conteo al cerrar** (migración 57): el admin carga el efectivo que contó y **eso** vuelve a la caja
+  de cambio (`efectivo_cierre` = `efectivo_contado`). Un faltante o sobrante (`diferencia_cierre`) no
+  es un error del sistema: el control compara lo esperado contra el cajón y lo devuelto contra el
+  movimiento `cierre_turno`, y los dos dan `true` aunque el conteo no cuadre. Los cierres anteriores a
+  la 57 no tienen conteo (`efectivo_esperado` = lo devuelto).
 - Los turnos **abiertos** no se controlan: todavía no tienen foto (sus totales en vivo están en
   `/admin/ventas`).
 - Las **ventas con fecha pasada** no tienen turno: no entran en ningún cierre.
@@ -101,20 +106,22 @@ arma su escenario en una transacción, adultera un dato si corresponde, corre el
 Escenario base: un turno con venta en efectivo anulada **después** del cierre, venta **mixta**
 ($ 5.000 efectivo + $ 15.000 transferencia), venta por transferencia anulada **antes** del cierre y
 un gasto en efectivo de $ 1.000. Foto esperada: 2 ventas, efectivo 25.000, transferencia 15.000,
-gastos 1.000, efectivo devuelto 24.100.
+gastos 1.000, efectivo esperado 24.100 (el escenario cuenta lo mismo al cerrar).
 
 | Test | Qué prueba |
 |---|---|
 | un cierre correcto da ok | El escenario base da "Todo coincide" y los controles globales en `true` |
 | la foto guardada es la esperada | Los números de la foto son los de arriba |
 | total del cierre adulterado | +$ 1 en `total_efectivo` → `false` con "guardado 25001.00, calculado 25000.00", y sale primero |
-| efectivo devuelto que no coincide | −$ 100 en `efectivo_cierre` → marca "efectivo devuelto" y "volvió a la caja de cambio" |
+| efectivo esperado que no coincide | −$ 100 en `efectivo_esperado` → "efectivo esperado: guardado 24000.00, calculado 24100.00" |
+| efectivo devuelto que no coincide | −$ 100 en `efectivo_cierre` (y en el conteo) → "volvió a la caja de cambio: guardado 24000.00, calculado 24100.00" |
+| faltante en el conteo | Se esperaban 300 y se contaron 250: vuelven 250, `diferencia_cierre` −50 y "Todo coincide" |
 | turno sin movimiento de apertura | Se le quita el turno al movimiento → "salió de la caja de cambio: guardado 100.00, calculado 0" |
 | venta cuyos pagos no suman el precio | −$ 1 a la transferencia de la mixta → marca la venta y el turno |
 | saldo de la caja de cambio distinto del libro | +$ 50 al saldo → `false`; el turno sigue bien |
 | movimiento que no parte del saldo anterior | +$ 1 al último saldo → "1 saltos" |
 | turno anterior a la migración 27 | Sin efectivo inicial ni devuelto → "Todo coincide" |
-| mixtas anuladas antes y después del cierre | Dos mixtas ($ 8.000 efectivo + $ 12.000 transferencia): la foto cuenta solo la anulada después (1 venta, 8.000 / 12.000, efectivo devuelto 8.300) y todo da `true` |
+| mixtas anuladas antes y después del cierre | Dos mixtas ($ 8.000 efectivo + $ 12.000 transferencia): la foto cuenta solo la anulada después (1 venta, 8.000 / 12.000, efectivo esperado y devuelto 8.300) y todo da `true` |
 | mixta anulada después del cierre | De la caja de cambio sale **solo** la parte en efectivo (−8.000, nunca el total); la anulada antes no toca la caja de cambio; en Fondos la transferencia entra una vez y se revierte una vez (12.000 / −12.000) |
 
 Nota de los tests: en una sola transacción `anular_venta` guarda `anulada_en = now()` (el inicio de

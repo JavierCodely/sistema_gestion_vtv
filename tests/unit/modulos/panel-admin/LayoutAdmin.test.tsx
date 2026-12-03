@@ -48,7 +48,7 @@ beforeEach(() => {
     ],
   });
   responderRpc("abrir_turno", { data: { id: 9, caja_id: 1 } });
-  responderRpc("cerrar_turno", { data: { id: 4 } });
+  responderRpc("cerrar_turno", { data: { id: 4, diferencia_cierre: 0 } });
 });
 
 function barra() {
@@ -163,13 +163,21 @@ describe("barra fija del admin", () => {
     const opcion = within(dialogo).getByRole("radio", { name: /Caja 1/ });
     expect(opcion).toBeChecked();
     expect(dialogo).toHaveTextContent("Atendieron: Ana Administradora y Carlos Demo");
+    await userEvent.type(
+      within(dialogo).getByLabelText("Efectivo contado en la caja ($)"),
+      "12.000",
+    );
     await userEvent.type(within(dialogo).getByLabelText("Observaciones (opcional)"), "Cierre");
     await userEvent.click(within(dialogo).getByRole("button", { name: "Cerrar turno" }));
     await waitFor(() => {
-      expect(argumentosRpc("cerrar_turno")).toEqual({ p_observaciones: "Cierre", p_turno_id: 4 });
+      expect(argumentosRpc("cerrar_turno")).toEqual({
+        p_observaciones: "Cierre",
+        p_turno_id: 4,
+        p_efectivo_contado: 12000,
+      });
     });
     await waitFor(() => {
-      expect(toast.success).toHaveBeenCalledWith("Turno de Caja 1 cerrado");
+      expect(toast.success).toHaveBeenCalledWith("Turno de Caja 1 cerrado: el efectivo cuadra");
     });
   });
 

@@ -120,7 +120,7 @@ reset role;
 
 -- Turno cerrado: el efectivo ya volvió a la caja general; anular lo saca de ahí
 select pg_temp.como(:'admin');
-select cerrar_turno(:turno);
+select cerrar_turno(:turno, efectivo_en_caja_de_turno(:turno));
 reset role;
 select is((select saldo from caja_efectivo), 10100.00::numeric,
   'al cerrar, el cajón (100 + 40.000 − 30.000) vuelve a la caja general');

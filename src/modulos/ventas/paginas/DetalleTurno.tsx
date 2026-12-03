@@ -16,6 +16,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/compartido/ui/card";
 import { DialogoCerrarTurno } from "@/modulos/caja/componentes/DialogoCerrarTurno";
 import { useTurno, type Turno } from "../api/consultas";
 import { useVentasEnVivo } from "../api/tiempo-real";
+import { DiferenciaCierre } from "../componentes/DiferenciaCierre";
 import { EstadoConexion } from "../componentes/EstadoConexion";
 import { TotalesVentas } from "../componentes/TotalesVentas";
 import { VentasDelTurno } from "../componentes/VentasDelTurno";
@@ -96,9 +97,19 @@ function EfectivoDeCaja({ turno }: { turno: Turno }) {
               filas={[
                 ["Efectivo inicial", "efectivo-inicial", turno.efectivo_inicial],
                 ["Ventas en efectivo al cerrar", "efectivo-ventas-cierre", turno.total_efectivo],
-                ["Efectivo devuelto al cerrar", "efectivo-en-caja", turno.efectivo_en_caja],
+                ["Efectivo esperado", "efectivo-esperado", turno.efectivo_esperado],
+                ["Efectivo contado y devuelto", "efectivo-en-caja", turno.efectivo_en_caja],
               ]}
             />
+            <p className="text-sm">
+              <span className="text-muted-foreground">Conteo al cerrar: </span>
+              <DiferenciaCierre
+                abierto={false}
+                contado={turno.efectivo_contado}
+                diferencia={turno.diferencia_cierre}
+                testId="diferencia-cierre"
+              />
+            </p>
             <DatosEfectivo
               titulo="Hoy, sin anuladas"
               filas={[
@@ -107,7 +118,7 @@ function EfectivoDeCaja({ turno }: { turno: Turno }) {
               ]}
             />
             <p className="text-xs text-muted-foreground">
-              El efectivo devuelto volvió a la caja de cambio al cerrar el turno y no cambia. Lo que
+              Al cerrar se contó el cajón: lo contado volvió a la caja de cambio y no cambia. Lo que
               se anuló después del cierre salió de la caja de cambio: por eso los valores de hoy
               pueden no coincidir con los del cierre.
             </p>

@@ -54,18 +54,19 @@ reset role;
 select pg_temp.como(:'otro');
 select registrar_venta(:turno, :servicio, 'transferencia', p_patente => $p$AB123CD$p$);
 select registrar_venta(:turno, :servicio, 'transferencia', p_patente => $p$AB123CD$p$);
-select throws_ok(format('select cerrar_turno(%s)', :turno), '42501', null,
+select throws_ok(format('select cerrar_turno(%s, 0)', :turno), '42501', null,
   'un cajero no cierra turnos');
 reset role;
 select is((select cerrado_en from turnos where id = :turno), null, 'el turno sigue abierto');
 
 select pg_temp.como(:'admin');
-select throws_ok('select cerrar_turno(null)', '22023', 'Elegí el turno que vas a cerrar',
+select throws_ok('select cerrar_turno(null, 0)', '22023', 'Elegí el turno que vas a cerrar',
   'hay que indicar el turno a cerrar');
-select throws_ok('select cerrar_turno(999999999)', '22023', 'El turno no existe',
+select throws_ok('select cerrar_turno(999999999, 0)', '22023', 'El turno no existe',
   'no se cierra un turno inexistente');
-select lives_ok(format('select cerrar_turno(%s, %L)', :turno, 'Todo en orden'), 'el admin cierra el turno');
-select throws_ok(format('select cerrar_turno(%s)', :turno), 'P0001', 'El turno ya estaba cerrado',
+select lives_ok(format('select cerrar_turno(%s, efectivo_en_caja_de_turno(%s), %L)', :turno, :turno, 'Todo en orden'),
+  'el admin cierra el turno');
+select throws_ok(format('select cerrar_turno(%s, 0)', :turno), 'P0001', 'El turno ya estaba cerrado',
   'no se cierra dos veces');
 reset role;
 

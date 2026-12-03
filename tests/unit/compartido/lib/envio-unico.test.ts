@@ -6,7 +6,7 @@ describe("useEnvioUnico", () => {
   it("ignora un segundo envío mientras el primero sigue en curso", async () => {
     const { result } = renderHook(() => useEnvioUnico());
     let llamadas = 0;
-    let terminar = () => {};
+    let terminar: () => void = () => undefined;
     const accion = () =>
       new Promise<void>((resolve) => {
         llamadas++;
@@ -29,14 +29,19 @@ describe("useEnvioUnico", () => {
     const { result } = renderHook(() => useEnvioUnico());
     let llamadas = 0;
     await act(async () => {
-      await result
-        .current(() => {
+      await expect(
+        result.current(() => {
           llamadas++;
           return Promise.reject(new Error("falló"));
-        })
-        .catch(() => {});
+        }),
+      ).rejects.toThrow("falló");
     });
-    await act(() => result.current(() => Promise.resolve(void llamadas++)));
+    await act(() =>
+      result.current(() => {
+        llamadas++;
+        return Promise.resolve();
+      }),
+    );
     expect(llamadas).toBe(2);
   });
 });
