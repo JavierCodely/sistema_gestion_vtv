@@ -214,17 +214,32 @@ test("turno completo: el admin abre la caja con efectivo inicial, el cajero vend
   await expect(ventasCajero.getByRole("row").filter({ hasText: "Anulada" })).toHaveCount(2);
   await expect(pc.getByTestId("efectivo-en-caja")).toHaveText(/\$\s?35\.000,00/);
 
-  // --- Admin: cierra el turno desde el detalle ("Cerrar este turno"). El conteo es obligatorio y a
-  // ciegas (sin totales ni lo esperado en el diálogo); cuenta $ 500 menos de lo que espera el sistema.
+  // --- Admin: cierra el turno desde el detalle ("Cerrar este turno"). El diálogo ocupa la pantalla
+  // sin scroll, con los totales y el efectivo inicial; el conteo es obligatorio y, al escribirlo, se ve
+  // la diferencia: cuenta $ 500 menos de lo que espera el sistema.
   await page.getByRole("button", { name: "Cerrar este turno" }).click();
   const cierre = page.getByRole("dialog", { name: "Cerrar turno" });
-  await expect(cierre.getByText(/total|\$\s?\d/i)).toHaveCount(0);
+  await expect(cierre.getByTestId("cierre-efectivo-inicial")).toHaveText(/\$\s?10\.000,00/);
+  await expect(cierre.getByTestId("cierre-efectivo-esperado")).toHaveText(/\$\s?35\.000,00/);
+  // Sin scroll: el contenido entra entero. Tipado a mano: los tests E2E no cargan los tipos del DOM.
+  interface Medidas {
+    scrollHeight: number;
+    clientHeight: number;
+    scrollWidth: number;
+    clientWidth: number;
+  }
+  expect(
+    await cierre.evaluate(
+      (d: Medidas) => d.scrollHeight <= d.clientHeight && d.scrollWidth <= d.clientWidth,
+    ),
+  ).toBe(true);
   await cierre.getByLabel("Observaciones (opcional)").fill("Sin novedades");
   await cierre.getByRole("button", { name: "Cerrar turno" }).click();
   await expect(
     cierre.getByText("Contá el efectivo de la caja e ingresá cuánto hay."),
   ).toBeVisible();
   await cierre.getByLabel("Efectivo contado en la caja ($)").fill("34.500");
+  await expect(cierre.getByTestId("cierre-diferencia")).toHaveText(/^Faltan \$\s?500,00$/);
   await cierre.getByRole("button", { name: "Cerrar turno" }).click();
   await expect(page.getByText(/^Turno cerrado: faltan \$\s?500,00$/)).toBeVisible();
 

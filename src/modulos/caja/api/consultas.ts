@@ -33,6 +33,23 @@ export type TurnoAbiertoResumen = Pick<
   "id" | "caja_nombre" | "abierto_en" | "atendido_por"
 >;
 
+/**
+ * Totales en vivo de un turno abierto para cerrarlo (solo admin: `v_turnos`, RLS). Los calcula la BD;
+ * `efectivo_en_caja` = lo que el sistema espera en el cajón (inicial + ventas − gastos, en efectivo).
+ */
+export type TotalesParaCierre = Pick<
+  Database["public"]["Views"]["v_turnos"]["Row"],
+  | "id"
+  | "caja_nombre"
+  | "efectivo_inicial"
+  | "ventas_cantidad"
+  | "ventas_efectivo"
+  | "ventas_transferencia"
+  | "ventas_total"
+  | "gastos_efectivo"
+  | "efectivo_en_caja"
+>;
+
 /** Caja activa para abrir turno (`cajas_para_turno`, solo admin): libre u ocupada, sin persona. */
 export type CajaParaTurno = Database["public"]["Functions"]["cajas_para_turno"]["Returns"][number];
 
@@ -94,6 +111,8 @@ export const claves = {
    */
   cajasAbiertas: ["turnos", "cajas-abiertas"] as const,
   turnosAbiertos: ["turnos", "abiertos"] as const,
+  /** Totales del turno que se va a cerrar (bajo `["turnos"]`: vender, gastar y anular lo invalidan). */
+  totalesParaCierre: (turnoId: number) => ["turnos", "cierre", turnoId] as const,
   /**
    * Efectivo del cajón de un turno abierto (migración 47; bajo `["caja"]`: vender, gastar y anular lo
    * invalidan).
@@ -233,6 +252,30 @@ export function useTurnosAbiertos() {
         .select("id, caja_nombre, abierto_en, atendido_por")
         .eq("abierto", true)
         .order("abierto_en", { ascending: true });
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+/**
+ * Solo admin: totales en vivo del turno elegido para cerrar. Se releen cada 10 s mientras el diálogo
+ * está abierto (en la caja se puede seguir vendiendo); al cerrar, la BD vuelve a calcular lo esperado.
+ */
+export function useTotalesParaCierre(turnoId: number | undefined) {
+  return useQuery({
+    queryKey: claves.totalesParaCierre(turnoId ?? 0),
+    enabled: turnoId !== undefined,
+    staleTime: 0,
+    refetchInterval: 10_000,
+    queryFn: async (): Promise<TotalesParaCierre | null> => {
+      const { data, error } = await supabase
+        .from("v_turnos")
+        .select(
+          "id, caja_nombre, efectivo_inicial, ventas_cantidad, ventas_efectivo, ventas_transferencia, ventas_total, gastos_efectivo, efectivo_en_caja",
+        )
+        .eq("id", turnoId ?? 0)
+        .maybeSingle();
       if (error) throw error;
       return data;
     },

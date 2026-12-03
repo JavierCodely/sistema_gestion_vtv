@@ -448,11 +448,17 @@ Reglas que no son obvias leyendo una sola tabla:
   lee `turnos` ni `v_turnos` (RLS, auditoría 2026-11-22): del cajón ve, por RPC, solo el efectivo inicial
   (migración 56) y el efectivo en caja (migración 47) de una caja **abierta**; los de un turno cerrado
   son solo del admin. El admin atendiendo una caja carga gastos en cualquier subcategoría.
-  **Conteo al cerrar** (decisión 2026-12-02, migración 57): el diálogo de cierre (`DialogoCerrarTurno`)
-  pide **obligatoriamente** el "Efectivo contado en la caja ($)" (`validarEfectivoContado`, acepta 0) y es
-  **a ciegas** (no muestra lo esperado); en la caja de cambio queda lo contado —el `cierre_turno` por lo
-  esperado y el **"Faltante de caja"** (egreso) o **"Sobrante de caja"** (ingreso) aparte, migración 58— y el aviso dice "el
-  efectivo cuadra" o "faltan / sobran $ X" (`diferencia_cierre` de la BD). El detalle muestra
+  **Conteo al cerrar** (decisiones 2026-12-02 y 2026-12-03, migraciones 57 y 58): el diálogo de cierre
+  (`DialogoCerrarTurno`) **ocupa toda la pantalla, sin scroll** (en el celular, una columna). A la
+  izquierda se elige la caja y, al elegirla, sus **totales en vivo** (`TotalesCierre`,
+  `useTotalesParaCierre` sobre `v_turnos`, releídos cada 10 s): efectivo inicial, ventas en efectivo y
+  por transferencia, gastos en efectivo, cantidad y total vendido y, en grande, el **efectivo que
+  debería haber en la caja** (`efectivo_en_caja`). A la derecha, el "Efectivo contado en la caja ($)"
+  **obligatorio** (campo grande, acepta 0) y, mientras se escribe, la **diferencia** en grande
+  ("Cuadra" / "Faltan $ X" en rojo / "Sobran $ X"; vista previa de `revisarConteo`,
+  `caja/lib/conteo-cierre.ts`). En la caja de cambio queda lo contado: el `cierre_turno` por lo
+  esperado y el **"Faltante de caja"** (egreso) o **"Sobrante de caja"** (ingreso) aparte (migración
+  58); el aviso final usa la `diferencia_cierre` que registró la BD. El detalle muestra
   "Efectivo esperado", "Efectivo contado y devuelto" y "Conteo al cerrar" (`DiferenciaCierre`,
   `ventas/componentes`: "Cuadra", "Faltan $ X" en rojo, "Sobran $ X", "Sin conteo" en los cierres
   anteriores a la 57) y el historial de turnos, la columna "Conteo". En los E2E,

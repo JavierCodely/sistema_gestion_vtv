@@ -2,12 +2,14 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { TurnoAbiertoResumen } from "@/modulos/caja/api/consultas";
+import type { TotalesParaCierre, TurnoAbiertoResumen } from "@/modulos/caja/api/consultas";
 import { DialogoCerrarTurno } from "@/modulos/caja/componentes/DialogoCerrarTurno";
 import { renderConQuery } from "@tests/soporte/render";
 import {
   argumentosRpc,
+  conFiltro,
   reiniciarSupabaseFalso,
+  responder,
   responderRpc,
   supabaseFalso,
 } from "@tests/soporte/supabase-falso";
@@ -36,7 +38,31 @@ beforeEach(() => {
   vi.mocked(toast.success).mockClear();
   vi.mocked(toast.warning).mockClear();
   responderRpc("cerrar_turno", { data: { id: 7, diferencia_cierre: 0 } });
+  responder("v_turnos", "select", { data: totalesDe(CAJA_1) });
+  responder(
+    "v_turnos",
+    "select",
+    { data: totalesDe(CAJA_2) },
+    { cuando: conFiltro("eq", "id", 7) },
+  );
 });
+
+/** Totales en vivo de `v_turnos` (los calcula la BD): se esperan $ 35.000 en el cajón. */
+function totalesDe(turno: TurnoAbiertoResumen): TotalesParaCierre {
+  return {
+    id: turno.id,
+    caja_nombre: turno.caja_nombre,
+    efectivo_inicial: 10000,
+    ventas_cantidad: 2,
+    ventas_efectivo: 30000,
+    ventas_transferencia: 20000,
+    ventas_total: 50000,
+    gastos_efectivo: 5000,
+    efectivo_en_caja: 35000,
+  };
+}
+
+const normal = (texto: string | null) => (texto ?? "").replace(/\s+/g, " ");
 
 /** Escribe el efectivo contado en el cajón (obligatorio). */
 async function contar(dialogo: HTMLElement, monto: string) {
@@ -62,15 +88,40 @@ describe("DialogoCerrarTurno con elección de turno", () => {
     expect(grupo).toHaveTextContent("Todavía nadie vendió ni cargó gastos");
     // Hora argentina (UTC−3)
     expect(grupo).toHaveTextContent(/Desde 21\/11\/2026,? 08:00/);
-    // Sin totales ni lo que espera el sistema: el conteo es a ciegas.
-    expect(dialogo).not.toHaveTextContent(/total|\$\s?\d/i);
+    // Hasta elegir la caja no hay totales ni conteo.
+    expect(dialogo).not.toHaveTextContent(/\$\s?\d/);
+    expect(within(dialogo).queryByLabelText("Efectivo contado en la caja ($)")).toBeNull();
+    expect(dialogo).toHaveTextContent("Elegí la caja para ver sus totales y contar el efectivo.");
 
     await userEvent.click(within(dialogo).getByRole("button", { name: "Cerrar turno" }));
     expect(within(dialogo).getByText("Elegí el turno que querés cerrar.")).toBeInTheDocument();
     expect(argumentosRpc("cerrar_turno")).toBeUndefined();
 
     await userEvent.click(within(grupo).getByRole("radio", { name: /Caja 2/ }));
+    // Al elegirla: sus totales y con cuánto se inició
+    expect(await within(dialogo).findByRole("region", { name: "Totales de Caja 2" })).toBeVisible();
+    expect(normal(within(dialogo).getByTestId("cierre-efectivo-inicial").textContent)).toBe(
+      "$ 10.000,00",
+    );
+    expect(normal(within(dialogo).getByTestId("cierre-ventas-efectivo").textContent)).toBe(
+      "$ 30.000,00",
+    );
+    expect(normal(within(dialogo).getByTestId("cierre-ventas-transferencia").textContent)).toBe(
+      "$ 20.000,00",
+    );
+    expect(normal(within(dialogo).getByTestId("cierre-gastos-efectivo").textContent)).toBe(
+      "$ 5.000,00",
+    );
+    expect(normal(within(dialogo).getByTestId("cierre-ventas-total").textContent)).toBe(
+      "2 ventas · $ 50.000,00 vendido",
+    );
+    expect(normal(within(dialogo).getByTestId("cierre-efectivo-esperado").textContent)).toBe(
+      "$ 35.000,00",
+    );
     await contar(dialogo, "48.250,50");
+    expect(normal(within(dialogo).getByTestId("cierre-diferencia").textContent)).toBe(
+      "Sobran $ 13.250,50",
+    );
     await userEvent.type(within(dialogo).getByLabelText("Observaciones (opcional)"), "Fin del día");
     await userEvent.click(within(dialogo).getByRole("button", { name: "Cerrar turno" }));
     await waitFor(() => {
@@ -94,6 +145,29 @@ describe("DialogoCerrarTurno con elección de turno", () => {
     await waitFor(() => {
       expect(argumentosRpc("cerrar_turno")).toEqual({ p_turno_id: 4, p_efectivo_contado: 0 });
     });
+  });
+
+  it("mientras se escribe lo contado muestra en grande si cuadra, falta o sobra", async () => {
+    const { dialogo } = abrir([CAJA_1]);
+    const diferencia = await within(dialogo).findByTestId("cierre-diferencia");
+    expect(diferencia).toHaveTextContent("—");
+    const campo = within(dialogo).getByLabelText("Efectivo contado en la caja ($)");
+    await userEvent.type(campo, "35.000");
+    expect(diferencia).toHaveTextContent("Cuadra");
+    expect(diferencia).toHaveClass("text-primary");
+    await userEvent.clear(campo);
+    await userEvent.type(campo, "34.500");
+    expect(normal(diferencia.textContent)).toBe("Faltan $ 500,00");
+    expect(diferencia).toHaveClass("text-destructive");
+    await userEvent.clear(campo);
+    await userEvent.type(campo, "0");
+    expect(normal(diferencia.textContent)).toBe("Faltan $ 35.000,00");
+    // Mal escrito: no hay diferencia y el error recién aparece al intentar cerrar
+    await userEvent.clear(campo);
+    await userEvent.type(campo, "abc");
+    expect(diferencia).toHaveTextContent("—");
+    expect(within(dialogo).queryByText("El efectivo contado no es válido.")).toBeNull();
+    expect(argumentosRpc("cerrar_turno")).toBeUndefined();
   });
 
   it("el conteo es obligatorio y se valida antes de enviar", async () => {

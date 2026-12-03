@@ -27,7 +27,7 @@ export function ElegirTurnoAbierto({
       {turnos.length === 0 ? (
         <p className="text-sm text-muted-foreground">No hay turnos abiertos.</p>
       ) : (
-        <ul className="flex max-h-64 flex-col gap-2 overflow-y-auto">
+        <ul className="flex max-h-48 flex-col gap-2 overflow-y-auto">
           {turnos.map((t) => (
             <li key={t.id}>
               <label
