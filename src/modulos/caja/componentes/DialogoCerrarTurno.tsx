@@ -6,6 +6,7 @@ import { propsError } from "@/compartido/lib/accesibilidad";
 import { useEnvioUnico } from "@/compartido/lib/envio-unico";
 import { mensajeDeError } from "@/compartido/lib/errores";
 import { formatearMoneda } from "@/compartido/lib/formato";
+import { cn } from "@/compartido/lib/utils";
 import { Button } from "@/compartido/ui/button";
 import {
   Dialog,
@@ -16,13 +17,12 @@ import {
   DialogTitle,
 } from "@/compartido/ui/dialog";
 import { Input } from "@/compartido/ui/input";
-import { useCerrarTurno, type TurnoAbiertoResumen } from "../api/consultas";
-import {
-  LARGO_MAXIMO_OBSERVACIONES,
-  validarEfectivoContado,
-  validarObservaciones,
-} from "../lib/validaciones";
+import { Label } from "@/compartido/ui/label";
+import { useCerrarTurno, useTotalesParaCierre, type TurnoAbiertoResumen } from "../api/consultas";
+import { revisarConteo } from "../lib/conteo-cierre";
+import { LARGO_MAXIMO_OBSERVACIONES, validarObservaciones } from "../lib/validaciones";
 import { ElegirTurnoAbierto } from "./ElegirTurnoAbierto";
+import { TotalesCierre } from "./TotalesCierre";
 
 type Destino =
   /** Cierra ese turno (ej. "Cerrar este turno" en el detalle). */
@@ -30,19 +30,19 @@ type Destino =
   /** Elige cuál de los turnos abiertos cierra (si hay uno solo, ya queda elegido). */
   | { turnos: TurnoAbiertoResumen[]; turnoId?: undefined };
 
-/** Resultado del conteo para el aviso: la diferencia la calcula la BD (contado − esperado). */
-function avisoDeConteo(diferencia: number | null): { texto: string; faltaOSobra: boolean } {
-  if (diferencia === null || diferencia === 0)
-    return { texto: "el efectivo cuadra", faltaOSobra: false };
+/** "Cuadra", "Faltan $ X" o "Sobran $ X" para una diferencia (contado − esperado). */
+function textoDiferencia(diferencia: number): string {
+  if (diferencia === 0) return "Cuadra";
   return diferencia < 0
-    ? { texto: `faltan ${formatearMoneda(-diferencia)}`, faltaOSobra: true }
-    : { texto: `sobran ${formatearMoneda(diferencia)}`, faltaOSobra: true };
+    ? `Faltan ${formatearMoneda(-diferencia)}`
+    : `Sobran ${formatearMoneda(diferencia)}`;
 }
 
 /**
  * Cierra el turno de una caja (solo admin): uno dado o uno elegido de la lista de turnos abiertos.
- * El conteo del cajón es obligatorio y a ciegas (no se muestra lo esperado): lo contado vuelve a la
- * caja de cambio y la BD guarda el faltante o sobrante (migración 57).
+ * Al elegirlo se ven sus totales en vivo y el efectivo que debería haber en el cajón; el conteo es
+ * obligatorio y, mientras se escribe, se ve en grande si cuadra, falta o sobra (vista previa). En la
+ * caja de cambio queda lo contado y la BD registra el faltante o sobrante (migraciones 57 y 58).
  */
 export function DialogoCerrarTurno({
   descripcion,
@@ -61,7 +61,7 @@ export function DialogoCerrarTurno({
   );
   const [observaciones, setObservaciones] = useState("");
   const [contado, setContado] = useState("");
-  const [errorContado, setErrorContado] = useState<string | undefined>();
+  const [mostrarErrorContado, setMostrarErrorContado] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [errorTurno, setErrorTurno] = useState<string | undefined>();
   const [errorServidor, setErrorServidor] = useState<string | null>(null);
@@ -69,37 +69,43 @@ export function DialogoCerrarTurno({
   // El elegido tiene que seguir en la lista (otro pudo cerrarlo mientras tanto).
   const turnoElegido = turnos?.find((t) => t.id === elegido);
   const turnoId = turnos ? turnoElegido?.id : destino.turnoId;
+  const totales = useTotalesParaCierre(turnoId);
+  const esperado = totales.data?.efectivo_en_caja ?? null;
+  const revision = revisarConteo(contado, esperado);
+  const errorContado = mostrarErrorContado ? (revision.error ?? undefined) : undefined;
 
   const unaVez = useEnvioUnico();
 
   async function enviar() {
     const problema = validarObservaciones(observaciones);
-    const conteo = validarEfectivoContado(contado);
     const faltaTurno =
       turnos && turnoId === undefined ? "Elegí el turno que querés cerrar." : undefined;
     setError(problema);
-    setErrorContado(conteo.error);
     setErrorTurno(faltaTurno);
-    if (problema || faltaTurno || turnoId === undefined || conteo.valor === undefined) return;
+    setMostrarErrorContado(true);
+    if (problema || faltaTurno || turnoId === undefined || revision.contado === null) return;
     setErrorServidor(null);
     try {
       const turno = await cerrar.mutateAsync({
         observaciones: observaciones.trim(),
         turnoId,
-        efectivoContado: conteo.valor,
+        efectivoContado: revision.contado,
       });
       const titulo = turnoElegido
         ? `Turno de ${turnoElegido.caja_nombre} cerrado`
         : "Turno cerrado";
-      const aviso = avisoDeConteo(turno.diferencia_cierre);
-      if (aviso.faltaOSobra) toast.warning(`${titulo}: ${aviso.texto}`);
-      else toast.success(`${titulo}: ${aviso.texto}`);
+      // La diferencia del aviso es la que registró la BD, no la vista previa.
+      const diferencia = turno.diferencia_cierre ?? 0;
+      if (diferencia === 0) toast.success(`${titulo}: el efectivo cuadra`);
+      else toast.warning(`${titulo}: ${textoDiferencia(diferencia).toLowerCase()}`);
       onCerrado?.();
       onCerrar();
     } catch (e) {
       setErrorServidor(mensajeDeError(e));
     }
   }
+
+  const diferencia = revision.diferencia;
 
   return (
     <Dialog
@@ -109,68 +115,134 @@ export function DialogoCerrarTurno({
         if (!abierto && !cerrar.isPending) onCerrar();
       }}
     >
-      <DialogContent>
+      {/* Ocupa toda la pantalla y reparte en dos columnas para que todo entre sin scroll (en el celular,
+          una columna: ahí sí puede hacer falta). */}
+      <DialogContent className="flex h-[calc(100svh-2rem)] flex-col gap-4 sm:max-w-[calc(100%-2rem)] md:p-6 max-md:overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Cerrar turno</DialogTitle>
+          <DialogTitle className="text-2xl">Cerrar turno</DialogTitle>
           <DialogDescription>{descripcion}</DialogDescription>
         </DialogHeader>
         <form
-          className="flex flex-col gap-4"
+          className="flex min-h-0 flex-1 flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault();
             void unaVez(enviar);
           }}
           noValidate
         >
-          {turnos && (
-            <ElegirTurnoAbierto
-              turnos={turnos}
-              elegido={turnoElegido?.id ?? null}
-              error={errorTurno}
-              onElegir={(id) => {
-                setElegido(id);
-                setErrorTurno(undefined);
-              }}
-            />
-          )}
-          <Campo
-            id="cierre-efectivo-contado"
-            etiqueta="Efectivo contado en la caja ($)"
-            error={errorContado}
-          >
-            <Input
-              id="cierre-efectivo-contado"
-              inputMode="decimal"
-              autoComplete="off"
-              autoFocus={!turnos || turnos.length <= 1}
-              placeholder="Ej. 50.000"
-              value={contado}
-              onChange={(e) => {
-                setContado(e.target.value);
-              }}
-              {...propsError("cierre-efectivo-contado", errorContado)}
-            />
-            <p className="text-xs text-muted-foreground">
-              Contá la plata del cajón y escribí cuánto hay: eso vuelve a la caja de cambio. Si no
-              coincide con lo que espera el sistema, queda registrado el faltante o el sobrante.
-            </p>
-          </Campo>
-          <Campo id="cierre-observaciones" etiqueta="Observaciones (opcional)" error={error}>
-            <textarea
-              id="cierre-observaciones"
-              rows={3}
-              maxLength={LARGO_MAXIMO_OBSERVACIONES}
-              className="rounded-md border bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-              value={observaciones}
-              onChange={(e) => {
-                setObservaciones(e.target.value);
-              }}
-              {...propsError("cierre-observaciones", error)}
-            />
-          </Campo>
+          <div className="grid min-h-0 flex-1 gap-6 md:grid-cols-2">
+            <div className="flex min-h-0 flex-col gap-4">
+              {turnos && (
+                <ElegirTurnoAbierto
+                  turnos={turnos}
+                  elegido={turnoElegido?.id ?? null}
+                  error={errorTurno}
+                  onElegir={(id) => {
+                    setElegido(id);
+                    setErrorTurno(undefined);
+                  }}
+                />
+              )}
+              {turnoId !== undefined && (
+                <TotalesCierre
+                  totales={totales.data}
+                  cargando={totales.isPending}
+                  error={totales.error}
+                />
+              )}
+            </div>
+            <div className="flex flex-col gap-4">
+              {turnoId === undefined ? (
+                <p className="rounded-lg border border-dashed p-6 text-center text-lg text-muted-foreground">
+                  Elegí la caja para ver sus totales y contar el efectivo.
+                </p>
+              ) : (
+                <>
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="cierre-efectivo-contado" className="text-xl font-semibold">
+                      Efectivo contado en la caja ($)
+                    </Label>
+                    <Input
+                      id="cierre-efectivo-contado"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      autoFocus
+                      maxLength={16}
+                      placeholder="0"
+                      className="h-16 text-4xl font-semibold tabular-nums md:h-20 md:text-5xl"
+                      value={contado}
+                      onChange={(e) => {
+                        setContado(e.target.value);
+                      }}
+                      {...propsError("cierre-efectivo-contado", errorContado)}
+                    />
+                    {errorContado && (
+                      <p
+                        id="cierre-efectivo-contado-error"
+                        className="text-base font-medium text-destructive"
+                      >
+                        {errorContado}
+                      </p>
+                    )}
+                  </div>
+                  <div
+                    className={cn(
+                      "rounded-lg border-2 p-4",
+                      diferencia === null && "border-border",
+                      diferencia === 0 && "border-primary",
+                      diferencia !== null && diferencia < 0 && "border-destructive",
+                      diferencia !== null && diferencia > 0 && "border-amber-500",
+                    )}
+                    aria-live="polite"
+                  >
+                    <p className="text-base text-muted-foreground">Diferencia con lo esperado</p>
+                    <p
+                      className={cn(
+                        "text-4xl font-bold tabular-nums md:text-5xl",
+                        diferencia === 0 && "text-primary",
+                        diferencia !== null && diferencia < 0 && "text-destructive",
+                        diferencia !== null &&
+                          diferencia > 0 &&
+                          "text-amber-600 dark:text-amber-400",
+                      )}
+                      data-testid="cierre-diferencia"
+                    >
+                      {diferencia === null ? "—" : textoDiferencia(diferencia)}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      En la caja de cambio queda lo contado; el faltante o sobrante queda registrado
+                      aparte.
+                    </p>
+                  </div>
+                  <Campo
+                    id="cierre-observaciones"
+                    etiqueta="Observaciones (opcional)"
+                    error={error}
+                  >
+                    <textarea
+                      id="cierre-observaciones"
+                      rows={2}
+                      maxLength={LARGO_MAXIMO_OBSERVACIONES}
+                      className="rounded-md border bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                      value={observaciones}
+                      onChange={(e) => {
+                        setObservaciones(e.target.value);
+                      }}
+                      {...propsError("cierre-observaciones", error)}
+                    />
+                  </Campo>
+                </>
+              )}
+            </div>
+          </div>
           <ErrorFormulario mensaje={errorServidor} />
           <DialogFooter>
-            <Button type="submit" disabled={cerrar.isPending || turnos?.length === 0}>
+            <Button
+              type="submit"
+              size="lg"
+              className="h-12 px-8 text-lg"
+              disabled={cerrar.isPending || turnos?.length === 0}
+            >
               {cerrar.isPending ? "Cerrando…" : "Cerrar turno"}
             </Button>
           </DialogFooter>
