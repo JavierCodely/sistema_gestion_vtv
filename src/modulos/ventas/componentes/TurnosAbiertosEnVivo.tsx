@@ -34,6 +34,7 @@ function TurnoAbierto({ turno }: { turno: Turno }) {
         titulo={`Totales del turno (${formatearNumero(turno.ventas_cantidad ?? 0)} ventas, sin anuladas)`}
         valores={turno}
         prefijoTestId="vivo"
+        efectivoInicial={turno.efectivo_inicial}
         efectivoEnCaja={turno.efectivo_en_caja}
       />
       <section className="flex flex-col gap-2" aria-label={`Ventas de ${turno.caja_nombre}`}>

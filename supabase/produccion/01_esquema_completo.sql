@@ -63,10 +63,12 @@
 --   53. 20261127000053_certificados_servicios_de_turno.sql
 --   54. 20261127000054_quitar_tarjeta.sql
 --   55. 20261127000055_certificados_servicios_volatile.sql
+--   56. 20261130000056_efectivo_inicial_de_turno.sql
+--   57. 20261202000057_conteo_cierre_turno.sql
 --
 -- Después de ejecutarlo, registrá las migraciones como aplicadas para que
 -- `supabase db push` no intente aplicarlas de nuevo:
---   npx supabase migration repair --status applied 20261119000001 20261119000002 20261119000003 20261119000004 20261119000005 20261119000006 20261119000007 20261119000008 20261119000009 20261119000010 20261119000011 20261119000012 20261119000013 20261120000014 20261120000015 20261120000016 20261120000017 20261120000018 20261120000019 20261120000020 20261120000021 20261120000022 20261120000023 20261120000024 20261120000025 20261121000026 20261121000027 20261121000028 20261121000029 20261122000030 20261122000031 20261122000032 20261122000033 20261122000034 20261123000035 20261123000036 20261123000037 20261123000038 20261123000039 20261123000040 20261123000041 20261123000042 20261124000043 20261124000044 20261124000045 20261124000046 20261124000047 20261124000048 20261125000049 20261125000050 20261125000051 20261127000052 20261127000053 20261127000054 20261127000055
+--   npx supabase migration repair --status applied 20261119000001 20261119000002 20261119000003 20261119000004 20261119000005 20261119000006 20261119000007 20261119000008 20261119000009 20261119000010 20261119000011 20261119000012 20261119000013 20261120000014 20261120000015 20261120000016 20261120000017 20261120000018 20261120000019 20261120000020 20261120000021 20261120000022 20261120000023 20261120000024 20261120000025 20261121000026 20261121000027 20261121000028 20261121000029 20261122000030 20261122000031 20261122000032 20261122000033 20261122000034 20261123000035 20261123000036 20261123000037 20261123000038 20261123000039 20261123000040 20261123000041 20261123000042 20261124000043 20261124000044 20261124000045 20261124000046 20261124000047 20261124000048 20261125000049 20261125000050 20261125000051 20261127000052 20261127000053 20261127000054 20261127000055 20261130000056 20261202000057
 -- =====================================================================
 
 begin;
@@ -12308,313 +12310,313 @@ grant execute on function public.resumen_ventas_de_turno(bigint) to authenticate
 -- ---------------------------------------------------------------------
 -- 20261125000051_estadisticas.sql
 -- ---------------------------------------------------------------------
--- =====================================================================
--- Migración 51: Estadísticas del admin (decisión del negocio, 2026-11-25)
---
--- Solo lectura y solo admin. La BD arma todos los números; el frontend los dibuja.
--- Rango por día de negocio (hora AR), ambas fechas obligatorias. Las ventas anuladas no cuentan
--- (salvo en `anuladas_*`). Las ventas con fecha pasada cuentan en su fecha (sin patente no suman
--- vehículos), salvo en los horarios: su hora es opcional (00:00) y deformaría las horas pico.
--- El rango se filtra por `creado_en` entre el inicio de `desde` y el de `hasta + 1` en hora AR
--- (`_inicio_dia_local`): así usa el índice `ventas_creado` en vez de recorrer todas las ventas.
---
--- * `estadisticas_vehiculos(desde, hasta)`: 1 fila. Ventas, total, ticket promedio, ventas sin
---   patente, **vehículos** (patentes distintas), **nuevos** (primera venta de la patente) y **que
---   vuelven** (la patente ya tenía una venta antes del rango), **repetidos** (más de una venta en el
---   rango sin contar la vuelta de una condicional) y anuladas (cantidad y monto).
--- * `estadisticas_categorias(desde, hasta)`: tipo de vehículo = categoría de servicio (nombre
---   actual): ventas, vehículos distintos y total, de más a menos vehículos.
--- * `estadisticas_condicionales(desde, hasta)`: 1 fila sobre las condicionales vendidas en el rango:
---   cuántas, al 50%, volvieron en plazo, volvieron fuera de plazo, se cobraron de nuevo
---   (`condicional_vencida_de`), siguen vigentes sin volver y vencieron sin volver.
--- * `estadisticas_horarios(desde, hasta)`: `agrupacion` = `dia` (los 7 días, 1 = lunes) y `hora`
---   (de la primera a la última hora con ventas, sin huecos), con cantidad y total.
--- * `comparacion_anual(anio)`: 12 filas (una por mes) con ventas, total y vehículos del año y del
---   anterior.
--- =====================================================================
+  -- =====================================================================
+  -- Migración 51: Estadísticas del admin (decisión del negocio, 2026-11-25)
+  --
+  -- Solo lectura y solo admin. La BD arma todos los números; el frontend los dibuja.
+  -- Rango por día de negocio (hora AR), ambas fechas obligatorias. Las ventas anuladas no cuentan
+  -- (salvo en `anuladas_*`). Las ventas con fecha pasada cuentan en su fecha (sin patente no suman
+  -- vehículos), salvo en los horarios: su hora es opcional (00:00) y deformaría las horas pico.
+  -- El rango se filtra por `creado_en` entre el inicio de `desde` y el de `hasta + 1` en hora AR
+  -- (`_inicio_dia_local`): así usa el índice `ventas_creado` en vez de recorrer todas las ventas.
+  --
+  -- * `estadisticas_vehiculos(desde, hasta)`: 1 fila. Ventas, total, ticket promedio, ventas sin
+  --   patente, **vehículos** (patentes distintas), **nuevos** (primera venta de la patente) y **que
+  --   vuelven** (la patente ya tenía una venta antes del rango), **repetidos** (más de una venta en el
+  --   rango sin contar la vuelta de una condicional) y anuladas (cantidad y monto).
+  -- * `estadisticas_categorias(desde, hasta)`: tipo de vehículo = categoría de servicio (nombre
+  --   actual): ventas, vehículos distintos y total, de más a menos vehículos.
+  -- * `estadisticas_condicionales(desde, hasta)`: 1 fila sobre las condicionales vendidas en el rango:
+  --   cuántas, al 50%, volvieron en plazo, volvieron fuera de plazo, se cobraron de nuevo
+  --   (`condicional_vencida_de`), siguen vigentes sin volver y vencieron sin volver.
+  -- * `estadisticas_horarios(desde, hasta)`: `agrupacion` = `dia` (los 7 días, 1 = lunes) y `hora`
+  --   (de la primera a la última hora con ventas, sin huecos), con cantidad y total.
+  -- * `comparacion_anual(anio)`: 12 filas (una por mes) con ventas, total y vehículos del año y del
+  --   anterior.
+  -- =====================================================================
 
-create function public._inicio_dia_local(p_dia date)
-returns timestamptz
-language sql
-immutable
-parallel safe
-set search_path = ''
-as $$
-  select p_dia::timestamp at time zone 'America/Argentina/Buenos_Aires'
-$$;
+  create function public._inicio_dia_local(p_dia date)
+  returns timestamptz
+  language sql
+  immutable
+  parallel safe
+  set search_path = ''
+  as $$
+    select p_dia::timestamp at time zone 'America/Argentina/Buenos_Aires'
+  $$;
 
-revoke all on function public._inicio_dia_local(date) from public, authenticated, anon;
+  revoke all on function public._inicio_dia_local(date) from public, authenticated, anon;
 
-create function public._validar_rango_estadisticas(p_desde date, p_hasta date)
-returns void
-language plpgsql
-immutable
-set search_path = ''
-as $$
-begin
-  if p_desde is null or p_hasta is null then
-    raise exception 'Indicá las fechas desde y hasta' using errcode = '22023';
-  end if;
-  perform public._validar_rango_reporte(p_desde, p_hasta);
-end;
-$$;
+  create function public._validar_rango_estadisticas(p_desde date, p_hasta date)
+  returns void
+  language plpgsql
+  immutable
+  set search_path = ''
+  as $$
+  begin
+    if p_desde is null or p_hasta is null then
+      raise exception 'Indicá las fechas desde y hasta' using errcode = '22023';
+    end if;
+    perform public._validar_rango_reporte(p_desde, p_hasta);
+  end;
+  $$;
 
-revoke all on function public._validar_rango_estadisticas(date, date) from public, authenticated, anon;
+  revoke all on function public._validar_rango_estadisticas(date, date) from public, authenticated, anon;
 
--- Vehículos ----------------------------------------------------------------------------------------
-create function public.estadisticas_vehiculos(p_desde date, p_hasta date)
-returns table (
-  ventas_cantidad       bigint,
-  ventas_total          numeric(14,2),
-  ticket_promedio       numeric(14,2),
-  ventas_sin_patente    bigint,
-  vehiculos             bigint,
-  vehiculos_nuevos      bigint,
-  vehiculos_que_vuelven bigint,
-  vehiculos_repetidos   bigint,
-  anuladas_cantidad     bigint,
-  anuladas_total        numeric(14,2)
-)
-language plpgsql
-stable
-security definer
-set search_path = ''
-as $$
-declare
-  v_inicio timestamptz;
-  v_fin    timestamptz;
-begin
-  perform public._exigir_admin();
-  perform public._validar_rango_estadisticas(p_desde, p_hasta);
-  v_inicio := public._inicio_dia_local(p_desde);
-  v_fin := public._inicio_dia_local(p_hasta + 1);
-
-  return query
-  with del_rango as (
-    select v.patente, v.precio, v.anulada, v.vuelta_de
-    from public.ventas v
-    where v.creado_en >= v_inicio and v.creado_en < v_fin
-  ),
-  validas as (
-    select * from del_rango where not anulada
-  ),
-  patentes as (
-    select d.patente,
-           count(*) filter (where d.vuelta_de is null) as visitas,
-           exists (
-             select 1 from public.ventas a
-             where a.patente = d.patente and not a.anulada and a.creado_en < v_inicio
-           ) as ya_vino
-    from validas d
-    where d.patente is not null
-    group by d.patente
+  -- Vehículos ----------------------------------------------------------------------------------------
+  create function public.estadisticas_vehiculos(p_desde date, p_hasta date)
+  returns table (
+    ventas_cantidad       bigint,
+    ventas_total          numeric(14,2),
+    ticket_promedio       numeric(14,2),
+    ventas_sin_patente    bigint,
+    vehiculos             bigint,
+    vehiculos_nuevos      bigint,
+    vehiculos_que_vuelven bigint,
+    vehiculos_repetidos   bigint,
+    anuladas_cantidad     bigint,
+    anuladas_total        numeric(14,2)
   )
-  select
-    (select count(*) from validas),
-    (select coalesce(sum(precio), 0) from validas)::numeric(14,2),
-    (select coalesce(round(avg(precio), 2), 0) from validas)::numeric(14,2),
-    (select count(*) from validas where patente is null),
-    (select count(*) from patentes),
-    (select count(*) from patentes where not ya_vino),
-    (select count(*) from patentes where ya_vino),
-    (select count(*) from patentes where visitas > 1),
-    (select count(*) from del_rango where anulada),
-    (select coalesce(sum(precio), 0) from del_rango where anulada)::numeric(14,2);
-end;
-$$;
+  language plpgsql
+  stable
+  security definer
+  set search_path = ''
+  as $$
+  declare
+    v_inicio timestamptz;
+    v_fin    timestamptz;
+  begin
+    perform public._exigir_admin();
+    perform public._validar_rango_estadisticas(p_desde, p_hasta);
+    v_inicio := public._inicio_dia_local(p_desde);
+    v_fin := public._inicio_dia_local(p_hasta + 1);
 
-revoke execute on function public.estadisticas_vehiculos(date, date) from public, anon;
-grant execute on function public.estadisticas_vehiculos(date, date) to authenticated;
+    return query
+    with del_rango as (
+      select v.patente, v.precio, v.anulada, v.vuelta_de
+      from public.ventas v
+      where v.creado_en >= v_inicio and v.creado_en < v_fin
+    ),
+    validas as (
+      select * from del_rango where not anulada
+    ),
+    patentes as (
+      select d.patente,
+            count(*) filter (where d.vuelta_de is null) as visitas,
+            exists (
+              select 1 from public.ventas a
+              where a.patente = d.patente and not a.anulada and a.creado_en < v_inicio
+            ) as ya_vino
+      from validas d
+      where d.patente is not null
+      group by d.patente
+    )
+    select
+      (select count(*) from validas),
+      (select coalesce(sum(precio), 0) from validas)::numeric(14,2),
+      (select coalesce(round(avg(precio), 2), 0) from validas)::numeric(14,2),
+      (select count(*) from validas where patente is null),
+      (select count(*) from patentes),
+      (select count(*) from patentes where not ya_vino),
+      (select count(*) from patentes where ya_vino),
+      (select count(*) from patentes where visitas > 1),
+      (select count(*) from del_rango where anulada),
+      (select coalesce(sum(precio), 0) from del_rango where anulada)::numeric(14,2);
+  end;
+  $$;
 
--- Tipo de vehículo (categoría) ---------------------------------------------------------------------
-create function public.estadisticas_categorias(p_desde date, p_hasta date)
-returns table (
-  categoria_id bigint,
-  nombre       text,
-  ventas       bigint,
-  vehiculos    bigint,
-  total        numeric(14,2)
-)
-language plpgsql
-stable
-security definer
-set search_path = ''
-as $$
-begin
-  perform public._exigir_admin();
-  perform public._validar_rango_estadisticas(p_desde, p_hasta);
+  revoke execute on function public.estadisticas_vehiculos(date, date) from public, anon;
+  grant execute on function public.estadisticas_vehiculos(date, date) to authenticated;
 
-  return query
-  select v.categoria_id,
-         coalesce(max(c.nombre), 'Sin categoría'),
-         count(*),
-         count(distinct v.patente),
-         sum(v.precio)::numeric(14,2)
-  from public.ventas v
-  left join public.categorias_servicio c on c.id = v.categoria_id
-  where not v.anulada
-    and v.creado_en >= public._inicio_dia_local(p_desde)
-    and v.creado_en < public._inicio_dia_local(p_hasta + 1)
-  group by v.categoria_id
-  order by 4 desc, 3 desc, 2;
-end;
-$$;
-
-revoke execute on function public.estadisticas_categorias(date, date) from public, anon;
-grant execute on function public.estadisticas_categorias(date, date) to authenticated;
-
--- Condicionales ------------------------------------------------------------------------------------
-create function public.estadisticas_condicionales(p_desde date, p_hasta date)
-returns table (
-  condicionales          bigint,
-  al_50                  bigint,
-  volvieron_en_plazo     bigint,
-  volvieron_fuera_plazo  bigint,
-  cobradas_de_nuevo      bigint,
-  vigentes_sin_volver    bigint,
-  vencidas_sin_volver    bigint
-)
-language plpgsql
-stable
-security definer
-set search_path = ''
-as $$
-declare
-  v_hoy date := public.fecha_local(now());
-begin
-  perform public._exigir_admin();
-  perform public._validar_rango_estadisticas(p_desde, p_hasta);
-
-  return query
-  with condicionales as (
-    select c.condicional_vence, c.condicional_saldo,
-           vu.vuelta_fuera_de_plazo as fuera_de_plazo,
-           vu.id is not null as volvio,
-           exists (
-             select 1 from public.ventas r
-             where r.condicional_vencida_de = c.id and not r.anulada
-           ) as recobrada
-    from public.ventas c
-    left join public.ventas vu on vu.vuelta_de = c.id and not vu.anulada
-    where not c.anulada
-      and c.condicional_vence is not null
-      and c.creado_en >= public._inicio_dia_local(p_desde)
-      and c.creado_en < public._inicio_dia_local(p_hasta + 1)
+  -- Tipo de vehículo (categoría) ---------------------------------------------------------------------
+  create function public.estadisticas_categorias(p_desde date, p_hasta date)
+  returns table (
+    categoria_id bigint,
+    nombre       text,
+    ventas       bigint,
+    vehiculos    bigint,
+    total        numeric(14,2)
   )
-  select
-    count(*),
-    count(*) filter (where condicional_saldo > 0),
-    count(*) filter (where volvio and not fuera_de_plazo),
-    count(*) filter (where volvio and fuera_de_plazo),
-    count(*) filter (where not volvio and recobrada),
-    count(*) filter (where not volvio and not recobrada and condicional_vence >= v_hoy),
-    count(*) filter (where not volvio and not recobrada and condicional_vence < v_hoy)
-  from condicionales;
-end;
-$$;
+  language plpgsql
+  stable
+  security definer
+  set search_path = ''
+  as $$
+  begin
+    perform public._exigir_admin();
+    perform public._validar_rango_estadisticas(p_desde, p_hasta);
 
-revoke execute on function public.estadisticas_condicionales(date, date) from public, anon;
-grant execute on function public.estadisticas_condicionales(date, date) to authenticated;
-
--- Horarios pico ------------------------------------------------------------------------------------
-create function public.estadisticas_horarios(p_desde date, p_hasta date)
-returns table (
-  agrupacion text,
-  valor      integer,
-  cantidad   bigint,
-  total      numeric(14,2)
-)
-language plpgsql
-stable
-security definer
-set search_path = ''
-as $$
-begin
-  perform public._exigir_admin();
-  perform public._validar_rango_estadisticas(p_desde, p_hasta);
-
-  return query
-  with del_rango as (
-    select (v.creado_en at time zone 'America/Argentina/Buenos_Aires') as local, v.precio
+    return query
+    select v.categoria_id,
+          coalesce(max(c.nombre), 'Sin categoría'),
+          count(*),
+          count(distinct v.patente),
+          sum(v.precio)::numeric(14,2)
     from public.ventas v
+    left join public.categorias_servicio c on c.id = v.categoria_id
     where not v.anulada
-      and v.cargada_en is null
       and v.creado_en >= public._inicio_dia_local(p_desde)
       and v.creado_en < public._inicio_dia_local(p_hasta + 1)
-  ),
-  por_dia as (
-    select extract(isodow from d.local)::integer as dia, count(*) as cant, sum(d.precio) as monto
-    from del_rango d group by 1
-  ),
-  por_hora as (
-    select extract(hour from d.local)::integer as hora, count(*) as cant, sum(d.precio) as monto
-    from del_rango d group by 1
+    group by v.categoria_id
+    order by 4 desc, 3 desc, 2;
+  end;
+  $$;
+
+  revoke execute on function public.estadisticas_categorias(date, date) from public, anon;
+  grant execute on function public.estadisticas_categorias(date, date) to authenticated;
+
+  -- Condicionales ------------------------------------------------------------------------------------
+  create function public.estadisticas_condicionales(p_desde date, p_hasta date)
+  returns table (
+    condicionales          bigint,
+    al_50                  bigint,
+    volvieron_en_plazo     bigint,
+    volvieron_fuera_plazo  bigint,
+    cobradas_de_nuevo      bigint,
+    vigentes_sin_volver    bigint,
+    vencidas_sin_volver    bigint
   )
-  select 'dia'::text, g.dia, coalesce(p.cant, 0), coalesce(p.monto, 0)::numeric(14,2)
-  from generate_series(1, 7) as g(dia)
-  left join por_dia p on p.dia = g.dia
-  union all
-  select 'hora'::text, g.hora, coalesce(p.cant, 0), coalesce(p.monto, 0)::numeric(14,2)
-  from generate_series(
-         coalesce((select min(hora) from por_hora), 0),
-         coalesce((select max(hora) from por_hora), -1)
-       ) as g(hora)
-  left join por_hora p on p.hora = g.hora
-  order by 1, 2;
-end;
-$$;
+  language plpgsql
+  stable
+  security definer
+  set search_path = ''
+  as $$
+  declare
+    v_hoy date := public.fecha_local(now());
+  begin
+    perform public._exigir_admin();
+    perform public._validar_rango_estadisticas(p_desde, p_hasta);
 
-revoke execute on function public.estadisticas_horarios(date, date) from public, anon;
-grant execute on function public.estadisticas_horarios(date, date) to authenticated;
+    return query
+    with condicionales as (
+      select c.condicional_vence, c.condicional_saldo,
+            vu.vuelta_fuera_de_plazo as fuera_de_plazo,
+            vu.id is not null as volvio,
+            exists (
+              select 1 from public.ventas r
+              where r.condicional_vencida_de = c.id and not r.anulada
+            ) as recobrada
+      from public.ventas c
+      left join public.ventas vu on vu.vuelta_de = c.id and not vu.anulada
+      where not c.anulada
+        and c.condicional_vence is not null
+        and c.creado_en >= public._inicio_dia_local(p_desde)
+        and c.creado_en < public._inicio_dia_local(p_hasta + 1)
+    )
+    select
+      count(*),
+      count(*) filter (where condicional_saldo > 0),
+      count(*) filter (where volvio and not fuera_de_plazo),
+      count(*) filter (where volvio and fuera_de_plazo),
+      count(*) filter (where not volvio and recobrada),
+      count(*) filter (where not volvio and not recobrada and condicional_vence >= v_hoy),
+      count(*) filter (where not volvio and not recobrada and condicional_vence < v_hoy)
+    from condicionales;
+  end;
+  $$;
 
--- Año contra año -----------------------------------------------------------------------------------
-create function public.comparacion_anual(p_anio integer)
-returns table (
-  mes                integer,
-  ventas             bigint,
-  total              numeric(14,2),
-  vehiculos          bigint,
-  ventas_anterior    bigint,
-  total_anterior     numeric(14,2),
-  vehiculos_anterior bigint
-)
-language plpgsql
-stable
-security definer
-set search_path = ''
-as $$
-begin
-  perform public._exigir_admin();
-  if p_anio is null or p_anio < 2000 or p_anio > 2100 then
-    raise exception 'Elegí un año entre 2000 y 2100' using errcode = '22023';
-  end if;
+  revoke execute on function public.estadisticas_condicionales(date, date) from public, anon;
+  grant execute on function public.estadisticas_condicionales(date, date) to authenticated;
 
-  return query
-  with del_rango as (
-    select extract(year from public.fecha_local(v.creado_en))::integer as anio,
-           extract(month from public.fecha_local(v.creado_en))::integer as m,
-           v.patente, v.precio
-    from public.ventas v
-    where not v.anulada
-      and v.creado_en >= public._inicio_dia_local(make_date(p_anio - 1, 1, 1))
-      and v.creado_en < public._inicio_dia_local(make_date(p_anio + 1, 1, 1))
-  ),
-  por_mes as (
-    select d.anio, d.m, count(*) as cant, sum(d.precio) as monto, count(distinct d.patente) as autos
-    from del_rango d group by 1, 2
+  -- Horarios pico ------------------------------------------------------------------------------------
+  create function public.estadisticas_horarios(p_desde date, p_hasta date)
+  returns table (
+    agrupacion text,
+    valor      integer,
+    cantidad   bigint,
+    total      numeric(14,2)
   )
-  select g.m,
-         coalesce(a.cant, 0), coalesce(a.monto, 0)::numeric(14,2), coalesce(a.autos, 0),
-         coalesce(b.cant, 0), coalesce(b.monto, 0)::numeric(14,2), coalesce(b.autos, 0)
-  from generate_series(1, 12) as g(m)
-  left join por_mes a on a.anio = p_anio and a.m = g.m
-  left join por_mes b on b.anio = p_anio - 1 and b.m = g.m
-  order by g.m;
-end;
-$$;
+  language plpgsql
+  stable
+  security definer
+  set search_path = ''
+  as $$
+  begin
+    perform public._exigir_admin();
+    perform public._validar_rango_estadisticas(p_desde, p_hasta);
 
-revoke execute on function public.comparacion_anual(integer) from public, anon;
-grant execute on function public.comparacion_anual(integer) to authenticated;
+    return query
+    with del_rango as (
+      select (v.creado_en at time zone 'America/Argentina/Buenos_Aires') as local, v.precio
+      from public.ventas v
+      where not v.anulada
+        and v.cargada_en is null
+        and v.creado_en >= public._inicio_dia_local(p_desde)
+        and v.creado_en < public._inicio_dia_local(p_hasta + 1)
+    ),
+    por_dia as (
+      select extract(isodow from d.local)::integer as dia, count(*) as cant, sum(d.precio) as monto
+      from del_rango d group by 1
+    ),
+    por_hora as (
+      select extract(hour from d.local)::integer as hora, count(*) as cant, sum(d.precio) as monto
+      from del_rango d group by 1
+    )
+    select 'dia'::text, g.dia, coalesce(p.cant, 0), coalesce(p.monto, 0)::numeric(14,2)
+    from generate_series(1, 7) as g(dia)
+    left join por_dia p on p.dia = g.dia
+    union all
+    select 'hora'::text, g.hora, coalesce(p.cant, 0), coalesce(p.monto, 0)::numeric(14,2)
+    from generate_series(
+          coalesce((select min(hora) from por_hora), 0),
+          coalesce((select max(hora) from por_hora), -1)
+        ) as g(hora)
+    left join por_hora p on p.hora = g.hora
+    order by 1, 2;
+  end;
+  $$;
+
+  revoke execute on function public.estadisticas_horarios(date, date) from public, anon;
+  grant execute on function public.estadisticas_horarios(date, date) to authenticated;
+
+  -- Año contra año -----------------------------------------------------------------------------------
+  create function public.comparacion_anual(p_anio integer)
+  returns table (
+    mes                integer,
+    ventas             bigint,
+    total              numeric(14,2),
+    vehiculos          bigint,
+    ventas_anterior    bigint,
+    total_anterior     numeric(14,2),
+    vehiculos_anterior bigint
+  )
+  language plpgsql
+  stable
+  security definer
+  set search_path = ''
+  as $$
+  begin
+    perform public._exigir_admin();
+    if p_anio is null or p_anio < 2000 or p_anio > 2100 then
+      raise exception 'Elegí un año entre 2000 y 2100' using errcode = '22023';
+    end if;
+
+    return query
+    with del_rango as (
+      select extract(year from public.fecha_local(v.creado_en))::integer as anio,
+            extract(month from public.fecha_local(v.creado_en))::integer as m,
+            v.patente, v.precio
+      from public.ventas v
+      where not v.anulada
+        and v.creado_en >= public._inicio_dia_local(make_date(p_anio - 1, 1, 1))
+        and v.creado_en < public._inicio_dia_local(make_date(p_anio + 1, 1, 1))
+    ),
+    por_mes as (
+      select d.anio, d.m, count(*) as cant, sum(d.precio) as monto, count(distinct d.patente) as autos
+      from del_rango d group by 1, 2
+    )
+    select g.m,
+          coalesce(a.cant, 0), coalesce(a.monto, 0)::numeric(14,2), coalesce(a.autos, 0),
+          coalesce(b.cant, 0), coalesce(b.monto, 0)::numeric(14,2), coalesce(b.autos, 0)
+    from generate_series(1, 12) as g(m)
+    left join por_mes a on a.anio = p_anio and a.m = g.m
+    left join por_mes b on b.anio = p_anio - 1 and b.m = g.m
+    order by g.m;
+  end;
+  $$;
+
+  revoke execute on function public.comparacion_anual(integer) from public, anon;
+  grant execute on function public.comparacion_anual(integer) to authenticated;
 
 -- ---------------------------------------------------------------------
 -- 20261127000052_arreglos_auditoria_contable.sql
@@ -13822,5 +13824,231 @@ grant execute on function public.movimiento_fondos(public.cuenta_fondos, public.
 -- =====================================================================
 
 alter function public.certificados_servicios_de_turno(bigint) volatile;
+
+-- ---------------------------------------------------------------------
+-- 20261130000056_efectivo_inicial_de_turno.sql
+-- ---------------------------------------------------------------------
+-- Efectivo con el que se inició la caja (decisión del negocio, 2026-11-30).
+--
+-- * `efectivo_inicial_de_turno(p_turno_id)`: cualquier usuario activo, de un turno **abierto**, ve el
+--   efectivo inicial de la caja donde trabaja (se muestra en el historial, al lado del efectivo en
+--   caja). Devuelve solo ese monto: `turnos` y `v_turnos` siguen siendo solo del admin. Un turno cerrado
+--   o inexistente se rechaza (como `registrar_venta`).
+-- * `volatile` (por defecto): `_turno_para_trabajar` bloquea el turno y PostgREST corre las `stable` en
+--   solo lectura (migración 55).
+
+create function public.efectivo_inicial_de_turno(p_turno_id bigint)
+returns numeric
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_turno public.turnos;
+begin
+  perform public._exigir_usuario();
+  v_turno := public._turno_para_trabajar(p_turno_id, false);
+  return v_turno.efectivo_inicial;
+end;
+$$;
+
+revoke execute on function public.efectivo_inicial_de_turno(bigint) from public, anon;
+grant execute on function public.efectivo_inicial_de_turno(bigint) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 20261202000057_conteo_cierre_turno.sql
+-- ---------------------------------------------------------------------
+-- Conteo del efectivo al cerrar un turno (decisión del negocio, 2026-12-02).
+--
+-- Hasta acá `cerrar_turno` devolvía a la caja de cambio exactamente el efectivo que el sistema esperaba
+-- en el cajón (`_efectivo_en_caja`): nadie cargaba cuánta plata había de verdad, así que nunca se veía
+-- un faltante ni un sobrante. Ahora el conteo es **obligatorio**:
+--
+-- * `cerrar_turno(p_turno_id, p_efectivo_contado, p_observaciones)`: el admin carga el efectivo que
+--   contó en el cajón (>= 0, dos decimales, sin NaN; NULL → 22023 "Contá el efectivo de la caja…").
+--   La firma vieja se borra: un cierre sin conteo ya no es posible.
+-- * A la caja de cambio vuelve **lo contado** (es la plata que existe); si es 0 no se mueve nada.
+-- * Foto del cierre en `turnos`: `efectivo_esperado` (lo que calculaba el sistema), `efectivo_contado`
+--   y `diferencia_cierre` = contado − esperado (generada: negativa = faltante, positiva = sobrante).
+--   `efectivo_cierre` sigue siendo lo que volvió a la caja de cambio (= contado en los cierres nuevos).
+-- * Los turnos cerrados antes de esta migración quedan con `efectivo_esperado` = lo devuelto y
+--   `efectivo_contado` NULL: no se contaron, así que no tienen diferencia (no se inventa que cuadraron).
+-- * `v_turnos` suma al final `efectivo_esperado`, `efectivo_contado`, `diferencia_cierre`.
+-- * El movimiento `cierre_turno` de la caja de cambio anota el faltante o sobrante en la nota.
+
+alter table public.turnos
+  add column efectivo_esperado numeric(12,2),
+  add column efectivo_contado  numeric(12,2),
+  add column diferencia_cierre numeric(12,2)
+    generated always as (efectivo_contado - efectivo_esperado) stored;
+
+alter table public.turnos
+  add constraint turnos_efectivo_esperado_no_nan check (efectivo_esperado <> 'NaN'::numeric),
+  add constraint turnos_efectivo_contado_valido
+    check (efectivo_contado <> 'NaN'::numeric and efectivo_contado >= 0),
+  -- Un conteo solo existe en un turno cerrado, con lo esperado al lado y devolviendo lo contado.
+  add constraint turnos_conteo_coherente
+    check (efectivo_contado is null
+           or (cerrado_en is not null
+               and efectivo_esperado is not null
+               and efectivo_cierre = efectivo_contado));
+
+-- Cierres anteriores: lo esperado es lo que se devolvió (no hubo conteo).
+update public.turnos
+set efectivo_esperado = efectivo_cierre
+where cerrado_en is not null and efectivo_cierre is not null;
+
+drop function public.cerrar_turno(bigint, text);
+
+create function public.cerrar_turno(
+  p_turno_id         bigint,
+  p_efectivo_contado numeric,
+  p_observaciones    text default null
+)
+returns public.turnos
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_turno      public.turnos;
+  v_esperado   numeric(12,2);
+  v_diferencia numeric(12,2);
+  v_nota       text;
+begin
+  perform public._exigir_admin();
+
+  if p_turno_id is null then
+    raise exception 'Elegí el turno que vas a cerrar' using errcode = '22023';
+  end if;
+  if p_efectivo_contado is null then
+    raise exception 'Contá el efectivo de la caja e ingresá cuánto hay' using errcode = '22023';
+  end if;
+  -- 0 es válido (cajón vacío); cualquier otro monto pasa por las reglas de siempre (NaN incluido:
+  -- Postgres lo ordena por encima de todo, así que llega a _validar_monto).
+  if p_efectivo_contado < 0 then
+    raise exception 'El efectivo contado no puede ser negativo' using errcode = '22023';
+  end if;
+  if p_efectivo_contado <> 0 then
+    perform public._validar_monto(p_efectivo_contado, 'El efectivo contado');
+  end if;
+
+  -- for update: espera a las ventas y gastos en curso (toman el turno con for share / for update).
+  select * into v_turno from public.turnos where id = p_turno_id for update;
+  if v_turno.id is null then
+    raise exception 'El turno no existe' using errcode = '22023';
+  end if;
+  if v_turno.cerrado_en is not null then
+    raise exception 'El turno ya estaba cerrado' using errcode = 'P0001';
+  end if;
+
+  v_esperado := public._efectivo_en_caja(v_turno.id);
+
+  update public.turnos t
+  -- clock_timestamp(): la hora real del cierre, posterior a toda venta o gasto que se esperó con el
+  -- for update (now() es el inicio de la transacción y podría quedar antes de la última venta).
+  set cerrado_en          = clock_timestamp(),
+      observaciones       = nullif(btrim(p_observaciones), ''),
+      cantidad_ventas     = r.cantidad,
+      total_efectivo      = r.efectivo,
+      total_transferencia = r.transferencia,
+      total_gastos        = r.gastos,
+      efectivo_esperado   = v_esperado,
+      efectivo_contado    = p_efectivo_contado,
+      efectivo_cierre     = p_efectivo_contado
+  from (
+    select
+      (select count(*) from public.ventas v
+        where v.turno_id = v_turno.id and not v.anulada)                         as cantidad,
+      coalesce(sum(p.monto) filter (where p.medio = 'efectivo'), 0)               as efectivo,
+      coalesce(sum(p.monto) filter (where p.medio = 'transferencia'), 0)          as transferencia,
+      (select coalesce(sum(g.monto), 0) from public.gastos g
+        where g.turno_id = v_turno.id and not g.anulado)                         as gastos
+    from public.ventas v
+    join public.venta_pagos p on p.venta_id = v.id
+    where v.turno_id = v_turno.id and not v.anulada
+  ) r
+  where t.id = v_turno.id
+  returning t.* into v_turno;
+
+  if p_efectivo_contado > 0 then
+    v_diferencia := v_turno.diferencia_cierre;
+    v_nota := format('Cierre del turno #%s', v_turno.id)
+      || case
+           when v_diferencia < 0 then format(' (faltante de $ %s)', public._pesos(-v_diferencia))
+           when v_diferencia > 0 then format(' (sobrante de $ %s)', public._pesos(v_diferencia))
+           else ''
+         end;
+    perform public._mover_efectivo('cierre_turno', p_efectivo_contado, v_nota, v_turno.id);
+  end if;
+
+  return v_turno;
+end;
+$$;
+
+revoke execute on function public.cerrar_turno(bigint, numeric, text) from public, anon;
+grant execute on function public.cerrar_turno(bigint, numeric, text) to authenticated;
+
+create or replace view public.v_turnos
+with (security_invoker = true) as
+select
+  t.id,
+  t.caja_id,
+  t.abierto_en,
+  t.cerrado_en,
+  t.observaciones,
+  t.cantidad_ventas,
+  t.total_efectivo,
+  t.total_transferencia,
+  t.total_gastos,
+  c.nombre                                                   as caja_nombre,
+  (t.cerrado_en is null)                                     as abierto,
+  coalesce(v.cantidad, 0)                                    as ventas_cantidad,
+  coalesce(vp.efectivo, 0)::numeric(14,2)                    as ventas_efectivo,
+  coalesce(vp.transferencia, 0)::numeric(14,2)               as ventas_transferencia,
+  coalesce(v.total, 0)::numeric(14,2)                        as ventas_total,
+  coalesce(g.total, 0)::numeric(14,2)                        as gastos_total,
+  (coalesce(v.total, 0) - coalesce(g.total, 0))::numeric(14,2) as neto,
+  t.efectivo_inicial,
+  coalesce(g.efectivo, 0)::numeric(14,2)                     as gastos_efectivo,
+  (case when t.cerrado_en is null
+        then coalesce(t.efectivo_inicial, 0) + coalesce(vp.efectivo, 0) - coalesce(g.efectivo, 0)
+        else t.efectivo_cierre end)::numeric(14,2)           as efectivo_en_caja,
+  t.efectivo_cierre,
+  t.abierto_por,
+  ap.nombre_completo                                         as abierto_por_nombre,
+  coalesce(a.nombres, '{}'::text[])                          as atendido_por,
+  public.fecha_local(t.abierto_en)                           as fecha_apertura,
+  t.efectivo_esperado,
+  t.efectivo_contado,
+  t.diferencia_cierre
+from public.turnos t
+join public.cajas c on c.id = t.caja_id
+left join public.perfiles ap on ap.id = t.abierto_por
+left join lateral (
+  select count(*) as cantidad, sum(ventas.precio) as total
+  from public.ventas
+  where ventas.turno_id = t.id and not ventas.anulada
+) v on true
+left join lateral (
+  select sum(pg.monto) filter (where pg.medio = 'efectivo') as efectivo,
+         sum(pg.monto) filter (where pg.medio = 'transferencia') as transferencia
+  from public.ventas
+  join public.venta_pagos pg on pg.venta_id = ventas.id
+  where ventas.turno_id = t.id and not ventas.anulada
+) vp on true
+left join lateral (
+  select sum(gastos.monto) as total,
+         sum(gastos.monto) filter (where gastos.fuente = 'efectivo') as efectivo
+  from public.gastos
+  where gastos.turno_id = t.id and not gastos.anulado
+) g on true
+left join lateral (
+  select array_agg(pp.nombre_completo order by pp.nombre_completo) as nombres
+  from public.perfiles pp
+  where pp.id = t.usuario_id
+     or exists (select 1 from public.ventas vv where vv.turno_id = t.id and vv.usuario_id = pp.id)
+     or exists (select 1 from public.gastos gg where gg.turno_id = t.id and gg.usuario_id = pp.id)
+) a on true;
 
 commit;

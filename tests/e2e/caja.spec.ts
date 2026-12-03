@@ -105,9 +105,10 @@ test("turno completo: el admin abre la caja con efectivo inicial, el cajero vend
   const ventasCajero = pc.getByRole("region", { name: "Ventas de la caja" });
   await expect(ventasCajero.getByRole("row").filter({ hasText: servicio })).toHaveCount(2);
   await expect(ventasCajero).toContainText("AB123CD");
-  // Decisión del negocio: en la caja no se ven totales por medio ni gastos; solo el efectivo en caja
+  // Decisión del negocio: en la caja no se ven totales por medio ni gastos; solo el efectivo inicial, en caja
   // (10.000 + 25.000) y el total de realizadas y anuladas (2026-11-25, lo calcula la BD)
   await expect(pc.getByText(/total/i)).toHaveCount(0);
+  await expect(pc.getByTestId("efectivo-inicial")).toHaveText(/Efectivo inicial\s*\$\s?10\.000,00/);
   await expect(pc.getByTestId("efectivo-en-caja")).toHaveText(/Efectivo en caja\s*\$\s?35\.000,00/);
   await expect(pc.getByTestId("total-realizadas")).toHaveText(/\$\s?50\.000,00\s*2 ventas/);
   await expect(pc.getByTestId("total-anuladas")).toHaveText(/\$\s?0,00\s*0 ventas/);
@@ -147,6 +148,7 @@ test("turno completo: el admin abre la caja con efectivo inicial, el cajero vend
   await pc.getByRole("tab", { name: "Ventas" }).click();
   await venderEnCaja(pc, { categoria, servicio, medio: "Efectivo", patente: "ZZ 999 YY" });
   await pc.getByRole("tab", { name: "Historial" }).click();
+  await expect(pc.getByTestId("efectivo-inicial")).toHaveText(/\$\s?10\.000,00/);
   await expect(pc.getByTestId("efectivo-en-caja")).toHaveText(/\$\s?60\.000,00/);
   const ventaZZ = ventasCajero.getByRole("row").filter({ hasText: "ZZ999YY" });
   await ventaZZ.getByRole("button", { name: /^Anular venta/ }).click();
@@ -212,20 +214,28 @@ test("turno completo: el admin abre la caja con efectivo inicial, el cajero vend
   await expect(ventasCajero.getByRole("row").filter({ hasText: "Anulada" })).toHaveCount(2);
   await expect(pc.getByTestId("efectivo-en-caja")).toHaveText(/\$\s?35\.000,00/);
 
-  // --- Admin: cierra el turno desde el detalle ("Cerrar este turno"), sin totales en el diálogo
+  // --- Admin: cierra el turno desde el detalle ("Cerrar este turno"). El conteo es obligatorio y a
+  // ciegas (sin totales ni lo esperado en el diálogo); cuenta $ 500 menos de lo que espera el sistema.
   await page.getByRole("button", { name: "Cerrar este turno" }).click();
   const cierre = page.getByRole("dialog", { name: "Cerrar turno" });
-  await expect(cierre.getByText(/total|\$/i)).toHaveCount(0);
+  await expect(cierre.getByText(/total|\$\s?\d/i)).toHaveCount(0);
   await cierre.getByLabel("Observaciones (opcional)").fill("Sin novedades");
   await cierre.getByRole("button", { name: "Cerrar turno" }).click();
-  await expect(page.getByText("Turno cerrado")).toBeVisible();
+  await expect(
+    cierre.getByText("Contá el efectivo de la caja e ingresá cuánto hay."),
+  ).toBeVisible();
+  await cierre.getByLabel("Efectivo contado en la caja ($)").fill("34.500");
+  await cierre.getByRole("button", { name: "Cerrar turno" }).click();
+  await expect(page.getByText(/^Turno cerrado: faltan \$\s?500,00$/)).toBeVisible();
 
-  // --- Admin: el turno figura cerrado, con las observaciones y el efectivo devuelto
+  // --- Admin: el turno figura cerrado, con las observaciones, lo esperado, lo contado y el faltante
   await page.reload();
   await expect(page.getByRole("heading", { name: new RegExp(caja) })).toContainText("Cerrado");
   await expect(page.getByText("Observaciones: Sin novedades")).toBeVisible();
-  await expect(page.getByText("Efectivo devuelto al cerrar")).toBeVisible();
-  await expect(page.getByTestId("efectivo-en-caja")).toHaveText(/35\.000,00/);
+  await expect(page.getByTestId("efectivo-esperado")).toHaveText(/35\.000,00/);
+  await expect(page.getByText("Efectivo contado y devuelto")).toBeVisible();
+  await expect(page.getByTestId("efectivo-en-caja")).toHaveText(/34\.500,00/);
+  await expect(page.getByTestId("diferencia-cierre")).toHaveText(/^Faltan \$\s?500,00$/);
 
   // --- La caja se vuelve a abrir; el admin la cierra mientras el cajero trabaja en ella
   await abrirTurnoComoAdmin(page, { caja, efectivo: "5.000" });
@@ -239,8 +249,9 @@ test("turno completo: el admin abre la caja con efectivo inicial, el cajero vend
     .click();
   await page.getByRole("button", { name: "Cerrar este turno" }).click();
   const cierreAdmin = page.getByRole("dialog", { name: "Cerrar turno" });
+  await cierreAdmin.getByLabel("Efectivo contado en la caja ($)").fill("5.000");
   await cierreAdmin.getByRole("button", { name: "Cerrar turno" }).click();
-  await expect(page.getByText("Turno cerrado")).toBeVisible();
+  await expect(page.getByText("Turno cerrado: el efectivo cuadra")).toBeVisible();
   // El cajero, sin recargar, intenta vender: la BD lo rechaza y la pantalla vuelve a la elección
   // de caja con el aviso (sin la venta).
   await iniciarVentaEnCaja(pc, { categoria, servicio, medio: "Efectivo" });

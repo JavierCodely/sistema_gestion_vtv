@@ -67,6 +67,16 @@ async function funcion(token, payload) {
   }
 }
 
+/** Cierra un turno contando exactamente el efectivo que espera el sistema (migración 57). */
+async function cerrarTurno(token, turnoId, observaciones) {
+  const contado = await rpc(token, "efectivo_en_caja_de_turno", { p_turno_id: turnoId });
+  return rpc(token, "cerrar_turno", {
+    p_turno_id: turnoId,
+    p_efectivo_contado: contado,
+    ...(observaciones && { p_observaciones: observaciones }),
+  });
+}
+
 async function rpc(token, nombre, args = {}) {
   const r = await fetch(`${API}/rest/v1/rpc/${nombre}`, {
     method: "POST",
@@ -150,9 +160,7 @@ async function abrirCaja() {
 
 after(async () => {
   if (turnoId) {
-    await rpc(admin, "cerrar_turno", { p_turno_id: turnoId, p_observaciones: "tests arca" }).catch(
-      () => {},
-    );
+    await cerrarTurno(admin, turnoId, "tests arca").catch(() => {});
   }
   await simulador.cerrar();
 });
@@ -407,13 +415,13 @@ test("el cajero emite la factura de una venta ajena de una caja abierta, no de u
     // Turno cerrado: ya no.
     const venta = await nuevaVenta(admin, "transferencia", otraCaja);
     const comp = await facturarConsumidorFinal(admin, venta);
-    await rpc(admin, "cerrar_turno", { p_turno_id: otraCaja });
+    await cerrarTurno(admin, otraCaja);
     cerrada = true;
     const r = await funcion(cajero, { accion: "emitir", comprobante_id: comp.id });
     assert.equal(r.status, 403);
     assert.equal(r.body.error, "Solo podés facturar ventas de una caja con el turno abierto");
   } finally {
-    if (!cerrada) await rpc(admin, "cerrar_turno", { p_turno_id: otraCaja }).catch(() => {});
+    if (!cerrada) await cerrarTurno(admin, otraCaja).catch(() => {});
   }
 });
 

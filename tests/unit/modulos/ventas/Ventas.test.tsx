@@ -126,12 +126,33 @@ describe("Ventas (admin)", () => {
       ]),
     );
     expect(screen.getByTestId("turno-4")).toHaveTextContent("Cerrado");
+    // Conteo del cierre: abierto "—"; cerrado antes del conteo obligatorio, "Sin conteo".
+    expect(screen.getByRole("columnheader", { name: "Conteo" })).toBeInTheDocument();
+    expect(screen.getByTestId("conteo-5")).toHaveTextContent("—");
+    expect(screen.getByTestId("conteo-4")).toHaveTextContent("Sin conteo");
     expect(within(fila).getByRole("link", { name: /^Ver turno de Caja 1/ })).toHaveAttribute(
       "href",
       "/admin/ventas/turnos/5",
     );
     // Página incompleta: no hay más
     expect(screen.queryByRole("button", { name: "Ver más turnos" })).not.toBeInTheDocument();
+  });
+
+  it("el historial muestra el faltante, el sobrante o si cuadró el conteo de cada cierre", async () => {
+    const cerrado = { abierto: false, cerrado_en: "2026-11-20T20:00:00Z", efectivo_esperado: 1000 };
+    responder("v_turnos", "select", {
+      data: [
+        turnoDePrueba({ ...cerrado, id: 3, efectivo_contado: 500, diferencia_cierre: -500 }),
+        turnoDePrueba({ ...cerrado, id: 2, efectivo_contado: 1050.5, diferencia_cierre: 50.5 }),
+        turnoDePrueba({ ...cerrado, id: 1, efectivo_contado: 1000, diferencia_cierre: 0 }),
+      ],
+    });
+    renderRuta("/admin/ventas", admin());
+    const faltante = await screen.findByTestId("conteo-3");
+    expect(normal(faltante.textContent)).toBe("Faltan $ 500,00");
+    expect(faltante).toHaveClass("text-destructive");
+    expect(normal(screen.getByTestId("conteo-2").textContent)).toBe("Sobran $ 50,50");
+    expect(screen.getByTestId("conteo-1")).toHaveTextContent("Cuadra");
   });
 
   it("filtra el historial por fecha de apertura (por defecto el mes actual) y muestra los totales del período", async () => {
@@ -212,6 +233,9 @@ describe("Ventas (admin): turnos abiertos en vivo", () => {
     const turno = await screen.findByTestId("turno-abierto-5");
     expect(normal(within(turno).getByTestId("vivo-Total ventas").textContent)).toBe("$ 50.000,00");
     expect(normal(within(turno).getByTestId("vivo-Neto").textContent)).toBe("$ 45.000,00");
+    expect(normal(within(turno).getByTestId("vivo-efectivo-inicial").textContent)).toBe(
+      "$ 10.000,00",
+    );
     expect(normal(within(turno).getByTestId("vivo-efectivo-en-caja").textContent)).toBe(
       "$ 35.000,00",
     );

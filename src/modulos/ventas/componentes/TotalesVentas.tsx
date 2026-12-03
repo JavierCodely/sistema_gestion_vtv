@@ -14,17 +14,20 @@ export interface ValoresTotales {
  * Tarjeta de totales por medio de pago, gastos y neto. `prefijoTestId` arma los `data-testid`
  * (`<prefijo>-Efectivo`, …) para distinguir varias tarjetas en la misma pantalla.
  * `efectivoEnCaja` (turno abierto): el efectivo del cajón en vivo (`v_turnos.efectivo_en_caja`),
- * destacado al final (`<prefijo>-efectivo-en-caja`).
+ * destacado al final (`<prefijo>-efectivo-en-caja`). `efectivoInicial`: con cuánto se inició la caja
+ * (`<prefijo>-efectivo-inicial`), justo antes.
  */
 export function TotalesVentas({
   titulo,
   valores,
   prefijoTestId = "total",
+  efectivoInicial,
   efectivoEnCaja,
 }: {
   titulo: string;
   valores: ValoresTotales;
   prefijoTestId?: string;
+  efectivoInicial?: number | null;
   efectivoEnCaja?: number | null;
 }) {
   const conCajon = efectivoEnCaja !== undefined && efectivoEnCaja !== null;
@@ -57,6 +60,17 @@ export function TotalesVentas({
               </dd>
             </div>
           ))}
+          {efectivoInicial !== undefined && efectivoInicial !== null && (
+            <div>
+              <dt className="text-xs text-muted-foreground">Efectivo inicial</dt>
+              <dd
+                className="font-medium tabular-nums"
+                data-testid={`${prefijoTestId}-efectivo-inicial`}
+              >
+                {formatearMoneda(efectivoInicial)}
+              </dd>
+            </div>
+          )}
           {conCajon && (
             <div className="rounded-md bg-primary/10 px-2 py-1">
               <dt className="text-xs font-medium text-primary">Efectivo en caja</dt>

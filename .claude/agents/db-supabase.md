@@ -20,8 +20,8 @@ Antes de tocar nada, leé `CLAUDE.md` (§3 a §7) y las migraciones relevantes d
   El efectivo solo se mueve con `public._mover_efectivo()`.
 - Mensajes de error en español claro para un cajero, con SQLSTATE `42501` (permiso),
   `22023` (dato inválido) o `P0001` (regla de negocio).
-- Si cambiás la firma de una RPC o una vista, actualizá `CLAUDE.md` §5/§6 y regenerá los
-  tipos del frontend cuando exista (`npx supabase gen types typescript --local`).
+- Si cambiás la firma de una RPC o una vista, actualizá `CLAUDE.md` §5/§6. Tras cada migración:
+  `npm run db:types` y `npm run sql:produccion`.
 
 ## Tests (obligatorios)
 - pgTAP en `supabase/tests/database/NN_area.sql`: `begin; \ir _helpers.psql; select plan(N); ... select * from finish(); rollback;`

@@ -99,6 +99,8 @@ export const claves = {
    * invalidan).
    */
   efectivoEnCaja: (turnoId: number) => ["caja", "efectivo", turnoId] as const,
+  /** Efectivo con el que se inició la caja (migración 56). */
+  efectivoInicial: (turnoId: number) => ["caja", "efectivo-inicial", turnoId] as const,
   /** Historial de la caja: las ventas de un turno, de todos los que vendieron. */
   ventasDeTurno: (turnoId: number) => ["caja", "ventas", turnoId] as const,
   /**
@@ -285,8 +287,8 @@ export function useVentasDeTurno(turnoId: number) {
 
 /**
  * Efectivo del cajón de la caja donde se trabaja (`efectivo_en_caja_de_turno`: inicial + parte en
- * efectivo de las ventas − gastos en efectivo, sin anulados). Es lo único de dinero del turno que ve el
- * cajero. Se reconsulta cada 15 s: otros usuarios venden en la misma caja.
+ * efectivo de las ventas − gastos en efectivo, sin anulados). Se reconsulta cada 15 s: otros usuarios
+ * venden en la misma caja.
  */
 export function useEfectivoEnCaja(turnoId: number) {
   return useQuery({
@@ -296,6 +298,25 @@ export function useEfectivoEnCaja(turnoId: number) {
     refetchInterval: INTERVALO_CAJAS_ABIERTAS_MS,
     queryFn: async (): Promise<number> => {
       const { data, error } = await supabase.rpc("efectivo_en_caja_de_turno", {
+        p_turno_id: turnoId,
+      });
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+/**
+ * Efectivo con el que se inició la caja donde se trabaja (`efectivo_inicial_de_turno`, migración 56).
+ * No cambia mientras el turno está abierto: alcanza con leerlo una vez por turno.
+ */
+export function useEfectivoInicial(turnoId: number) {
+  return useQuery({
+    queryKey: claves.efectivoInicial(turnoId),
+    enabled: turnoId > 0,
+    staleTime: Infinity,
+    queryFn: async (): Promise<number> => {
+      const { data, error } = await supabase.rpc("efectivo_inicial_de_turno", {
         p_turno_id: turnoId,
       });
       if (error) throw error;
@@ -523,13 +544,26 @@ export function useAbrirTurno() {
   });
 }
 
-/** Solo admin (lo controla la RPC): cierra el turno de una caja; el efectivo vuelve a la caja de cambio. */
+/**
+ * Solo admin (lo controla la RPC): cierra el turno de una caja con el efectivo que se contó en el cajón
+ * (obligatorio, migración 57). Lo contado vuelve a la caja de cambio; la fila devuelta trae
+ * `diferencia_cierre` (negativa = faltante), calculada por la BD.
+ */
 export function useCerrarTurno() {
   const invalidar = useInvalidarCaja();
   return useMutation({
-    mutationFn: async ({ observaciones, turnoId }: { observaciones: string; turnoId: number }) => {
+    mutationFn: async ({
+      observaciones,
+      turnoId,
+      efectivoContado,
+    }: {
+      observaciones: string;
+      turnoId: number;
+      efectivoContado: number;
+    }) => {
       const { data, error } = await supabase.rpc("cerrar_turno", {
         p_turno_id: turnoId,
+        p_efectivo_contado: efectivoContado,
         ...(observaciones && { p_observaciones: observaciones }),
       });
       if (error) throw error;

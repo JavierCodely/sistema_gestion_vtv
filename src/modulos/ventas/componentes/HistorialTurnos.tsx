@@ -24,6 +24,7 @@ import {
 } from "@/compartido/ui/table";
 import { useResumenTurnos, useTurnos } from "../api/consultas";
 import { TotalesVentas } from "./TotalesVentas";
+import { DiferenciaCierre } from "./DiferenciaCierre";
 
 /** Totales de los turnos abiertos en el rango: los suma la BD (`resumen_turnos`). */
 function ResumenDelRango({ rango }: { rango: RangoFechas }) {
@@ -82,7 +83,9 @@ function TablaTurnos({ rango }: { rango: RangoFechas }) {
                   <TableHead className="text-right">Total</TableHead>
                   <TableHead className="text-right">Gastos</TableHead>
                   <TableHead className="text-right">Neto</TableHead>
+                  <TableHead className="text-right">Efectivo inicial</TableHead>
                   <TableHead className="text-right">Efectivo en caja</TableHead>
+                  <TableHead className="text-right">Conteo</TableHead>
                   <TableHead className="text-right">Detalle</TableHead>
                 </TableRow>
               </TableHeader>
@@ -132,8 +135,19 @@ function TablaTurnos({ rango }: { rango: RangoFechas }) {
                     <TableCell data-label="Neto" className="text-right font-medium tabular-nums">
                       {formatearMoneda(t.neto)}
                     </TableCell>
+                    <TableCell data-label="Efectivo inicial" className="text-right tabular-nums">
+                      {t.efectivo_inicial === null ? "—" : formatearMoneda(t.efectivo_inicial)}
+                    </TableCell>
                     <TableCell data-label="Efectivo en caja" className="text-right tabular-nums">
                       {t.efectivo_en_caja === null ? "—" : formatearMoneda(t.efectivo_en_caja)}
+                    </TableCell>
+                    <TableCell data-label="Conteo" className="text-right tabular-nums">
+                      <DiferenciaCierre
+                        abierto={t.abierto}
+                        contado={t.efectivo_contado}
+                        diferencia={t.diferencia_cierre}
+                        testId={`conteo-${String(t.id)}`}
+                      />
                     </TableCell>
                     <TableCell data-acciones="" className="text-right">
                       <Button asChild variant="ghost" size="sm">

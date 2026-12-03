@@ -15,6 +15,7 @@ import { useCategorias, useServicios } from "@/modulos/servicios/api/consultas";
 import {
   useCajasAbiertas,
   useEfectivoEnCaja,
+  useEfectivoInicial,
   useVentasDeTurno,
   type CajaAbierta,
   type Venta,
@@ -150,32 +151,51 @@ function PanelVentas({
   );
 }
 
-/**
- * Efectivo del cajón de la caja donde se trabaja (decisión 2026-11-24, migración 47). Con el total de
- * realizadas y anuladas (migración 50), es lo único de dinero del turno que ve el cajero; los totales
- * por medio siguen siendo del admin.
- */
-function EfectivoEnCaja({ turnoId }: { turnoId: number }) {
-  const efectivo = useEfectivoEnCaja(turnoId);
+/** Un monto de la caja donde se trabaja, calculado por la BD. */
+function MontoDeCaja({
+  etiqueta,
+  testId,
+  consulta,
+}: {
+  etiqueta: string;
+  testId: string;
+  consulta: ReturnType<typeof useEfectivoEnCaja>;
+}) {
   return (
     <div
       className="flex flex-col gap-1 rounded-md border bg-muted/40 px-5 py-3"
-      data-testid="efectivo-en-caja"
+      data-testid={testId}
     >
-      <span className="text-base text-muted-foreground">Efectivo en caja</span>
-      {efectivo.isPending ? (
+      <span className="text-base text-muted-foreground">{etiqueta}</span>
+      {consulta.isPending ? (
         <span className="text-xl text-muted-foreground">Cargando…</span>
-      ) : efectivo.isError ? (
-        <span className="text-base text-destructive">{mensajeDeError(efectivo.error)}</span>
+      ) : consulta.isError ? (
+        <span className="text-base text-destructive">{mensajeDeError(consulta.error)}</span>
       ) : (
-        <span className="text-3xl font-bold tabular-nums">{formatearMoneda(efectivo.data)}</span>
+        <span className="text-3xl font-bold tabular-nums">{formatearMoneda(consulta.data)}</span>
       )}
     </div>
   );
 }
 
 /**
- * Historial de la caja: efectivo en caja, búsqueda por patente (desde 3 caracteres, solo las ventas de
+ * Efectivo con el que se inició la caja (decisión 2026-11-30, migración 56) y efectivo del cajón
+ * (decisión 2026-11-24, migración 47). Con el total de realizadas y anuladas (migración 50), es lo
+ * único de dinero del turno que ve el cajero; los totales por medio siguen siendo del admin.
+ */
+function EfectivoDeLaCaja({ turnoId }: { turnoId: number }) {
+  const inicial = useEfectivoInicial(turnoId);
+  const enCaja = useEfectivoEnCaja(turnoId);
+  return (
+    <>
+      <MontoDeCaja etiqueta="Efectivo inicial" testId="efectivo-inicial" consulta={inicial} />
+      <MontoDeCaja etiqueta="Efectivo en caja" testId="efectivo-en-caja" consulta={enCaja} />
+    </>
+  );
+}
+
+/**
+ * Historial de la caja: efectivo inicial y en caja, búsqueda por patente (desde 3 caracteres, solo las ventas de
  * este turno) y las ventas con factura y "Anular". El cajero anula solo las suyas (la BD lo controla);
  * el admin, cualquiera.
  */
@@ -205,7 +225,7 @@ function PanelHistorial({
           Ventas de la caja
         </h2>
         <div className="flex flex-wrap items-stretch gap-3">
-          <EfectivoEnCaja turnoId={turnoId} />
+          <EfectivoDeLaCaja turnoId={turnoId} />
           <ResumenVentasTurno turnoId={turnoId} grande />
           <DialogoCertificadosServicios turnoId={turnoId} grande />
         </div>

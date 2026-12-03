@@ -82,8 +82,9 @@ npm run verificar         # TODO junto. Debe pasar antes de entregar/commitear c
 | 6 | `npm run build` | Que la app compile |
 | 7 | `npm run db:reset` | Base local limpia |
 | 8 | `npm run test:db` | Tests de base de datos (pgTAP) |
-| 9 | `npm run test:functions` | Tests de las Edge Functions `admin-usuarios` y `arca` (contra el simulador de ARCA) |
-| 10 | `npm run test:e2e` | Tests de punta a punta en el navegador (Playwright), siempre contra Supabase local y el simulador de ARCA |
+| 9 | `npm run test:produccion` | Tests del script `60_control_cierres.sql` (en una transacción con ROLLBACK) |
+| 10 | `npm run test:functions` | Tests de las Edge Functions `admin-usuarios` y `arca` (contra el simulador de ARCA) |
+| 11 | `npm run test:e2e` | Tests de punta a punta en el navegador (Playwright), siempre contra Supabase local y el simulador de ARCA |
 
 Correr un solo test:
 
@@ -155,6 +156,10 @@ npx supabase functions deploy arca
 npm run dev:remoto
 ```
 
+10. En la app: Fondos → pestaña Efectivo → "Fondo inicial" con el efectivo disponible para cambio (y, si
+    hace falta, "Saldo inicial" en Transferencia); después "Abrir turno" de cada caja con su efectivo
+    inicial. Si algún usuario figura con "Falta el apellido", completarlo en Usuarios.
+
 ## Parte E — Cambios futuros en la base de datos
 
 ```bash
@@ -182,27 +187,35 @@ npx supabase functions deploy arca
 
 > En una base ya instalada **nunca** se vuelve a correr `01_esquema_completo.sql`.
 
-**Estado de la nube (`gestion_vtv`), verificado el 2026-11-22** (cuerpos de todas las funciones,
-columnas, restricciones, índices y vistas comparados contra los archivos): migraciones 001–028
-aplicadas y registradas; la **029 está aplicada** (corrida desde el SQL Editor, idéntica al archivo)
-**pero no registrada** en el historial. Por eso 026–029 ya no se editan: todo cambio va en una
-migración nueva. Para registrar la 029 y aplicar las siguientes:
+**Estado de la nube (`gestion_vtv`), verificado el 2026-11-30** (solo lectura: funciones con su cuerpo y
+permisos, columnas, restricciones, índices, vistas, enums, triggers, políticas, grants y Realtime,
+comparados contra una base local con las 55 migraciones):
+
+| Qué | Estado |
+|---|---|
+| Migraciones 001–055 | Todas aplicadas: el esquema coincide con el repo |
+| Migración 056 (`efectivo_inicial_de_turno`, posterior a esa verificación) | **Falta aplicarla**, antes de publicar el frontend que la usa |
+| Migración 057 (`conteo_cierre_turno`) | **Falta aplicarla**. Borra la firma vieja de `cerrar_turno`: aplicarla y publicar el frontend nuevo **juntos** (con el frontend viejo, "Cerrar turno" falla hasta publicar el nuevo) |
+| Historial de migraciones | Registradas solo 001–028. Las aplicadas desde el SQL Editor (029 en adelante) **no están registradas** |
+| Edge Functions `admin-usuarios` y `arca` | Publicadas e idénticas al repo |
+
+La única otra diferencia es esperada: en la nube `service_role` no tiene EXECUTE por defecto sobre las
+funciones (el local sí); las `_arca_*` que usa la Edge Function lo tienen explícito.
+
+Falta solo registrar el historial. **No correr `db push` antes**: intentaría repetir de la 029 en adelante.
+Este comando solo anota las versiones, no vuelve a ejecutar nada:
 
 ```bash
-npx supabase migration repair --linked --status applied 20261121000029
-npx supabase migration list --linked     # deben faltar solo las nuevas (030 a 044)
-npx supabase db push
-npx supabase functions deploy admin-usuarios   # si cambió desde la última publicación
+npx supabase migration repair --linked --status applied 20261121000029 20261122000030 20261122000031 20261122000032 20261122000033 20261122000034 20261123000035 20261123000036 20261123000037 20261123000038 20261123000039 20261123000040 20261123000041 20261123000042 20261124000043 20261124000044 20261124000045 20261124000046 20261124000047 20261124000048 20261125000049 20261125000050 20261125000051 20261127000052 20261127000053 20261127000054 20261127000055
+npx supabase migration list --linked     # no debe faltar ninguna
 ```
-
-Después, en la app:
-1. Usuarios → editar a quien figure con "Falta el apellido" (ej. el primer admin).
-2. Fondos → pestaña Efectivo → "Fondo inicial" con el efectivo disponible para cambio (y, si hace falta, "Saldo inicial" en Transferencia y Crédito/Débito).
-3. Ventas → "Abrir turno" de cada caja, con su efectivo inicial (el turno es de la caja: cualquier usuario activo trabaja en una caja abierta).
 
 > Si alguna vez se aplica una migración desde el SQL Editor, hay que registrarla después con
 > `npx supabase migration repair --linked --status applied <versión>`: el SQL Editor no escribe el
 > historial y `db push` intentaría aplicarla de nuevo.
+
+**Control de los cierres** (solo lectura, SQL Editor): `supabase/produccion/60_control_cierres.sql`. Ver
+[`CONTROL_CIERRES.md`](CONTROL_CIERRES.md).
 
 ## Parte F — Volver a probar la instalación desde cero (solo proyecto de prueba)
 
@@ -242,4 +255,7 @@ Se trabaja en la rama `desarrollo`; `main` queda para lo estable.
 | `npm run db:types` | Regenerar `src/types/database.ts` (tras cada migración) |
 | `npm run env:local` | Generar `.env.local` del Supabase local |
 | `npm run sql:produccion` | Regenerar `supabase/produccion/01_esquema_completo.sql` |
+| `npm run typecheck` / `lint` / `format:check` | Tipos, ESLint y formato (`npm run format` corrige) |
+| `npm run test` / `test:db` / `test:produccion` / `test:functions` / `test:e2e` | Cada suite de tests por separado |
+| `npm run arca:simulador` | Simulador de ARCA para probar la facturación en local |
 | `npm run verificar` | Todos los chequeos y tests |

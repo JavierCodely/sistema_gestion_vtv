@@ -68,6 +68,7 @@ beforeEach(() => {
     ],
   });
   responderRpc("descuentos_para_servicio", { data: [] });
+  responderRpc("efectivo_inicial_de_turno", { data: 10000 });
   responderRpc("efectivo_en_caja_de_turno", { data: 12500 });
   responderRpc("resumen_ventas_de_turno", {
     data: [
@@ -310,7 +311,7 @@ describe("Caja: historial y gastos de la caja (de todos; el único total es el e
     expect(normal(mixta.textContent)).toContain("Jubilados−$ 3.000,00 · lista $ 30.000,00");
     expect(normal(mixta.textContent)).toContain("$ 27.000,00");
     // Decisiones del negocio (2026-11-24 y 2026-11-25): de dinero del turno, el cajero ve solo el
-    // efectivo en caja y el total de realizadas y anuladas (los calcula la BD). El resto del dinero en
+    // efectivo inicial (2026-11-30), el efectivo en caja y el total de realizadas y anuladas (los calcula la BD). El resto del dinero en
     // pantalla es el de cada venta, dentro de su fila: nada de totales por medio, gastos ni neto.
     await waitFor(() => {
       expect(normal(screen.getByTestId("efectivo-en-caja").textContent)).toBe(
@@ -318,6 +319,12 @@ describe("Caja: historial y gastos de la caja (de todos; el único total es el e
       );
     });
     expect(argumentosRpc("efectivo_en_caja_de_turno")).toEqual({ p_turno_id: 5 });
+    await waitFor(() => {
+      expect(normal(screen.getByTestId("efectivo-inicial").textContent)).toBe(
+        "Efectivo inicial$ 10.000,00",
+      );
+    });
+    expect(argumentosRpc("efectivo_inicial_de_turno")).toEqual({ p_turno_id: 5 });
     expect(normal(screen.getByTestId("total-realizadas").textContent)).toBe(
       "Realizadas$ 57.000,002 ventas",
     );
@@ -329,11 +336,11 @@ describe("Caja: historial y gastos de la caja (de todos; el único total es el e
     expect(screen.queryByText(/total/i)).not.toBeInTheDocument();
     // (las <option> del <select> nativo oculto de Radix no se ven ni las lee el lector de pantalla)
     const montos = screen.getAllByText(/\$/, { ignore: "script, style, option" });
-    expect(montos).toHaveLength(8);
+    expect(montos).toHaveLength(9);
     for (const monto of montos) {
       expect(
         monto.closest("[data-testid^='venta-']") ??
-          monto.closest("[data-testid='efectivo-en-caja']") ??
+          monto.closest("[data-testid^='efectivo-']") ??
           monto.closest("[data-testid^='total-']"),
       ).not.toBeNull();
     }

@@ -4,8 +4,9 @@
     -- Pegalo entero en el SQL Editor y ejecutalo: no modifica nada.
     -- Devuelve una fila por control, con los que fallan primero (ok = false):
     --   · Cada turno cerrado: lo que guardó el cierre (cantidad de ventas, efectivo, transferencia,
-    --     gastos y efectivo devuelto) contra lo recalculado desde las ventas, sus pagos y los
-    --     gastos que no estaban anulados al cerrar; y lo que salió y volvió de la caja de cambio.
+    --     gastos y efectivo esperado en el cajón) contra lo recalculado desde las ventas, sus pagos y
+    --     los gastos que no estaban anulados al cerrar; y lo que salió y volvió de la caja de cambio
+    --     (vuelve lo contado al cerrar: un faltante o sobrante del conteo no es un error del sistema).
     --   · Cada venta: sus pagos suman el precio.
     --   · Caja de cambio: el saldo es la suma de su libro, ningún saldo negativo y cada movimiento parte
     --     del saldo del anterior.
@@ -68,10 +69,11 @@
         ('efectivo', t.total_efectivo, coalesce(p.efectivo, 0)),
         ('transferencia', t.total_transferencia, coalesce(p.transferencia, 0)),
         ('gastos', t.total_gastos, coalesce(g.total, 0)),
-        ('efectivo devuelto', t.efectivo_cierre,
+        ('efectivo esperado', t.efectivo_esperado,
           t.efectivo_inicial + coalesce(p.efectivo, 0) - coalesce(g.efectivo, 0)),
         -- Los turnos anteriores a la migración 27 no sacaban ni devolvían efectivo de la caja de cambio
-        -- (efectivo_inicial y efectivo_cierre vacíos): no hay nada que comparar.
+        -- (efectivo_inicial y efectivo_cierre vacíos): no hay nada que comparar. Desde la 57 vuelve lo
+        -- contado (efectivo_cierre = efectivo_contado); antes, lo esperado.
         ('salió de la caja de cambio', t.efectivo_inicial,
           case when t.efectivo_inicial is not null then coalesce(cc.salio, 0) end),
         ('volvió a la caja de cambio', t.efectivo_cierre,

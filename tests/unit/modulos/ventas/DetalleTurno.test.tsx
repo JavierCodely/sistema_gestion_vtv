@@ -65,8 +65,12 @@ describe("DetalleTurno (admin)", () => {
         observaciones: "Sin novedad",
         // Foto del cierre: después se anuló una venta en efectivo de 5.000 (en vivo quedan 30.000)
         total_efectivo: 35000,
-        efectivo_cierre: 40000,
-        efectivo_en_caja: 40000,
+        // Conteo: se esperaban 40.000 y se contaron 39.500 (lo que volvió a la caja de cambio).
+        efectivo_esperado: 40000,
+        efectivo_contado: 39500,
+        diferencia_cierre: -500,
+        efectivo_cierre: 39500,
+        efectivo_en_caja: 39500,
       }),
     });
     renderRuta("/admin/ventas/turnos/5", admin());
@@ -80,8 +84,10 @@ describe("DetalleTurno (admin)", () => {
     expect(screen.getByRole("heading", { name: "Al cerrar el turno" })).toBeInTheDocument();
     expect(normal(screen.getByTestId("efectivo-inicial").textContent)).toBe("$ 10.000,00");
     expect(normal(screen.getByTestId("efectivo-ventas-cierre").textContent)).toBe("$ 35.000,00");
-    expect(normal(screen.getByTestId("efectivo-en-caja").textContent)).toBe("$ 40.000,00");
-    expect(screen.getByText("Efectivo devuelto al cerrar")).toBeInTheDocument();
+    expect(normal(screen.getByTestId("efectivo-esperado").textContent)).toBe("$ 40.000,00");
+    expect(normal(screen.getByTestId("efectivo-en-caja").textContent)).toBe("$ 39.500,00");
+    expect(screen.getByText("Efectivo contado y devuelto")).toBeInTheDocument();
+    expect(normal(screen.getByTestId("diferencia-cierre").textContent)).toBe("Faltan $ 500,00");
     expect(screen.getByRole("heading", { name: "Hoy, sin anuladas" })).toBeInTheDocument();
     expect(normal(screen.getByTestId("efectivo-ventas").textContent)).toBe("$ 30.000,00");
     expect(normal(screen.getByTestId("efectivo-gastos").textContent)).toBe("$ 5.000,00");
@@ -110,14 +116,18 @@ describe("DetalleTurno (admin)", () => {
 
   it("cierra el turno ajeno que quedó abierto (sin observaciones no las manda)", async () => {
     responder("v_turnos", "select", { data: turnoDePrueba() });
-    responderRpc("cerrar_turno", { data: { id: 5 } });
+    responderRpc("cerrar_turno", { data: { id: 5, diferencia_cierre: 0 } });
     renderRuta("/admin/ventas/turnos/5", admin());
 
     await userEvent.click(await screen.findByRole("button", { name: "Cerrar este turno" }));
     const dialogo = screen.getByRole("dialog", { name: "Cerrar turno" });
+    await userEvent.type(
+      within(dialogo).getByLabelText("Efectivo contado en la caja ($)"),
+      "35.000",
+    );
     await userEvent.click(within(dialogo).getByRole("button", { name: "Cerrar turno" }));
     await waitFor(() => {
-      expect(argumentosRpc("cerrar_turno")).toEqual({ p_turno_id: 5 });
+      expect(argumentosRpc("cerrar_turno")).toEqual({ p_turno_id: 5, p_efectivo_contado: 35000 });
     });
   });
 

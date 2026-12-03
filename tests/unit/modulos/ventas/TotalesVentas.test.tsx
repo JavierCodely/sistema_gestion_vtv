@@ -13,12 +13,13 @@ const VALORES = {
 const normal = (texto: string | null) => (texto ?? "").replace(/\s/g, " ");
 
 describe("TotalesVentas", () => {
-  it("en un turno abierto muestra el efectivo en caja dentro de los totales", () => {
+  it("en un turno abierto muestra el efectivo inicial y en caja dentro de los totales", () => {
     render(
       <TotalesVentas
         titulo="Totales del turno"
         valores={VALORES}
         prefijoTestId="vivo"
+        efectivoInicial={10000}
         efectivoEnCaja={35000}
       />,
     );
@@ -28,6 +29,10 @@ describe("TotalesVentas", () => {
     expect(tarjeta).not.toBeNull();
     const cajon = within(tarjeta as HTMLElement).getByTestId("vivo-efectivo-en-caja");
     expect(normal(cajon.textContent)).toBe("$ 35.000,00");
+    expect(
+      normal(within(tarjeta as HTMLElement).getByTestId("vivo-efectivo-inicial").textContent),
+    ).toBe("$ 10.000,00");
+    expect(within(tarjeta as HTMLElement).getByText("Efectivo inicial")).toBeInTheDocument();
     expect(within(tarjeta as HTMLElement).getByText("Efectivo en caja")).toBeInTheDocument();
   });
 
@@ -39,7 +44,15 @@ describe("TotalesVentas", () => {
   it("sin efectivo en caja (historial, totales del período) no lo muestra", () => {
     render(<TotalesVentas titulo="Totales del período" valores={VALORES} />);
     expect(screen.queryByText("Efectivo en caja")).not.toBeInTheDocument();
-    render(<TotalesVentas titulo="Otro" valores={VALORES} efectivoEnCaja={null} />);
+    render(
+      <TotalesVentas
+        titulo="Otro"
+        valores={VALORES}
+        efectivoInicial={null}
+        efectivoEnCaja={null}
+      />,
+    );
+    expect(screen.queryByText("Efectivo inicial")).not.toBeInTheDocument();
     expect(screen.queryByText("Efectivo en caja")).not.toBeInTheDocument();
   });
 });

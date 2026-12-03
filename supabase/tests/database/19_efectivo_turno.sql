@@ -19,7 +19,7 @@ select is((select row(efectivo_en_caja, (select turno_id from gastos where id = 
 
 -- Cierre con el cajón en $0: no hay nada que devolver
 select pg_temp.como(:'admin');
-select cerrar_turno(:turno_admin);
+select cerrar_turno(:turno_admin, efectivo_en_caja_de_turno(:turno_admin));
 reset role;
 select is((select count(*)::int from movimientos_efectivo where turno_id = :turno_admin and tipo = 'cierre_turno'),
   0, 'un cierre con el cajón vacío no genera movimiento');
@@ -39,7 +39,7 @@ select pg_temp.abrir_turno_para(:'admin', :'cajero', :caja2, 100) as turno_cajer
 select (registrar_venta(:turno_cajero, :servicio, 'efectivo', p_patente => $p$AB123CD$p$)).id as venta \gset
 reset role;
 select pg_temp.como(:'admin');
-select cerrar_turno(:turno_cajero);
+select cerrar_turno(:turno_cajero, efectivo_en_caja_de_turno(:turno_cajero));
 reset role;
 select (efectivo_cierre) as cierre from turnos where id = :turno_cajero \gset
 select pg_temp.como(:'admin');

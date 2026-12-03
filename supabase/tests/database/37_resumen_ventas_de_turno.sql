@@ -38,7 +38,7 @@ reset role;
 
 -- Turno cerrado: solo el admin.
 select pg_temp.como(:'admin');
-select cerrar_turno(:turno);
+select cerrar_turno(:turno, efectivo_en_caja_de_turno(:turno));
 select is((select row(r.*)::text from resumen_ventas_de_turno(:turno) r),
   row(2, 40000.00, 1, 20000.00)::text, 'el admin ve el resumen de un turno cerrado');
 select throws_ok('select * from resumen_ventas_de_turno(999999)', '22023', 'El turno elegido no existe',

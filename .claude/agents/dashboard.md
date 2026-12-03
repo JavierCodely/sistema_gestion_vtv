@@ -17,7 +17,7 @@ Construís los dashboards del Sistema de Ventas VTV. Leé `CLAUDE.md` ("Arquitec
 - Gráficos: una serie por gráfico (un color, sin leyenda; el título dice qué es), barras con
   esquinas redondeadas, tooltip al pasar el mouse con el valor formateado, eje Y sin decimales
   innecesarios, y **siempre la tabla o el texto con los mismos números** (accesible sin color).
-- Filtros arriba en una fila: Año + Mes ("Todo el año") + Turno, como `impuestos/lib/periodo.ts`;
+- Filtros arriba en una fila: Año + Mes ("Todo el año") + Turno, con `FiltroPeriodo` y `compartido/lib/periodo.ts`;
   mostrar siempre **"Del dd/mm/aaaa al dd/mm/aaaa"** del rango que se consulta.
 - Estados: cargando (`Skeleton`), error (`mensajeDeError`), vacío ("No hay … en ese período.").
 - Capas: `app/ → modulos/ → compartido/`. El módulo del dashboard usa la `api/` de otros módulos,

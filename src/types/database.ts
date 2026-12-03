@@ -715,14 +715,14 @@ isOneToOne: false
                   ]
                 },"turnos": {
                   Row: {
-                    "abierto_en": string,"abierto_por": string | null,"caja_id": number,"cantidad_ventas": number | null,"cerrado_en": string | null,"efectivo_cierre": number | null,"efectivo_inicial": number | null,"id": number,"observaciones": string | null,"total_efectivo": number | null,"total_gastos": number | null,"total_transferencia": number | null,"usuario_id": string | null
+                    "abierto_en": string,"abierto_por": string | null,"caja_id": number,"cantidad_ventas": number | null,"cerrado_en": string | null,"diferencia_cierre": number | null,"efectivo_cierre": number | null,"efectivo_contado": number | null,"efectivo_esperado": number | null,"efectivo_inicial": number | null,"id": number,"observaciones": string | null,"total_efectivo": number | null,"total_gastos": number | null,"total_transferencia": number | null,"usuario_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "abierto_en"?: string,"abierto_por"?: string | null,"caja_id": number,"cantidad_ventas"?: number | null,"cerrado_en"?: string | null,"efectivo_cierre"?: number | null,"efectivo_inicial"?: number | null,"id"?: never,"observaciones"?: string | null,"total_efectivo"?: number | null,"total_gastos"?: number | null,"total_transferencia"?: number | null,"usuario_id"?: string | null
+                    "abierto_en"?: string,"abierto_por"?: string | null,"caja_id": number,"cantidad_ventas"?: number | null,"cerrado_en"?: string | null,"diferencia_cierre"?: never,"efectivo_cierre"?: number | null,"efectivo_contado"?: number | null,"efectivo_esperado"?: number | null,"efectivo_inicial"?: number | null,"id"?: never,"observaciones"?: string | null,"total_efectivo"?: number | null,"total_gastos"?: number | null,"total_transferencia"?: number | null,"usuario_id"?: string | null
                   }
                   Update: {
-                    "abierto_en"?: string,"abierto_por"?: string | null,"caja_id"?: number,"cantidad_ventas"?: number | null,"cerrado_en"?: string | null,"efectivo_cierre"?: number | null,"efectivo_inicial"?: number | null,"id"?: never,"observaciones"?: string | null,"total_efectivo"?: number | null,"total_gastos"?: number | null,"total_transferencia"?: number | null,"usuario_id"?: string | null
+                    "abierto_en"?: string,"abierto_por"?: string | null,"caja_id"?: number,"cantidad_ventas"?: number | null,"cerrado_en"?: string | null,"diferencia_cierre"?: never,"efectivo_cierre"?: number | null,"efectivo_contado"?: number | null,"efectivo_esperado"?: number | null,"efectivo_inicial"?: number | null,"id"?: never,"observaciones"?: string | null,"total_efectivo"?: number | null,"total_gastos"?: number | null,"total_transferencia"?: number | null,"usuario_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -1082,7 +1082,7 @@ isOneToOne: false
                   ]
                 },"v_turnos": {
                   Row: {
-                    "abierto": boolean | null,"abierto_en": string,"abierto_por": string | null,"abierto_por_nombre": string | null,"atendido_por": (string)[] | null,"caja_id": number,"caja_nombre": string,"cantidad_ventas": number | null,"cerrado_en": string | null,"efectivo_cierre": number | null,"efectivo_en_caja": number | null,"efectivo_inicial": number | null,"fecha_apertura": string | null,"gastos_efectivo": number | null,"gastos_total": number | null,"id": number,"neto": number | null,"observaciones": string | null,"total_efectivo": number | null,"total_gastos": number | null,"total_transferencia": number | null,"ventas_cantidad": number | null,"ventas_efectivo": number | null,"ventas_total": number | null,"ventas_transferencia": number | null
+                    "abierto": boolean | null,"abierto_en": string,"abierto_por": string | null,"abierto_por_nombre": string | null,"atendido_por": (string)[] | null,"caja_id": number,"caja_nombre": string,"cantidad_ventas": number | null,"cerrado_en": string | null,"diferencia_cierre": number | null,"efectivo_cierre": number | null,"efectivo_contado": number | null,"efectivo_en_caja": number | null,"efectivo_esperado": number | null,"efectivo_inicial": number | null,"fecha_apertura": string | null,"gastos_efectivo": number | null,"gastos_total": number | null,"id": number,"neto": number | null,"observaciones": string | null,"total_efectivo": number | null,"total_gastos": number | null,"total_transferencia": number | null,"ventas_cantidad": number | null,"ventas_efectivo": number | null,"ventas_total": number | null,"ventas_transferencia": number | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -1638,7 +1638,10 @@ isOneToOne: false
 "caja_id": number,
 "cantidad_ventas": number | null,
 "cerrado_en": string | null,
+"diferencia_cierre": number | null,
 "efectivo_cierre": number | null,
+"efectivo_contado": number | null,
+"efectivo_esperado": number | null,
 "efectivo_inicial": number | null,
 "id": number,
 "observaciones": string | null,
@@ -1678,7 +1681,10 @@ isOneToOne: false
 "caja_id": number,
 "cantidad_ventas": number | null,
 "cerrado_en": string | null,
+"diferencia_cierre": number | null,
 "efectivo_cierre": number | null,
+"efectivo_contado": number | null,
+"efectivo_esperado": number | null,
 "efectivo_inicial": number | null,
 "id": number,
 "observaciones": string | null,
@@ -1785,13 +1791,16 @@ isOneToOne: false
             }[]
                            },
 "cerrar_turno":
-{ Args: { "p_observaciones"?: string,"p_turno_id": number }; Returns: {
+{ Args: { "p_efectivo_contado": number,"p_observaciones"?: string,"p_turno_id": number }; Returns: {
               "abierto_en": string,
 "abierto_por": string | null,
 "caja_id": number,
 "cantidad_ventas": number | null,
 "cerrado_en": string | null,
+"diferencia_cierre": number | null,
 "efectivo_cierre": number | null,
+"efectivo_contado": number | null,
+"efectivo_esperado": number | null,
 "efectivo_inicial": number | null,
 "id": number,
 "observaciones": string | null,
@@ -1886,6 +1895,9 @@ isOneToOne: false
             }[]
                            },
 "efectivo_en_caja_de_turno":
+{ Args: { "p_turno_id": number }; Returns: number
+                           },
+"efectivo_inicial_de_turno":
 { Args: { "p_turno_id": number }; Returns: number
                            },
 "eliminar_categoria_gasto":

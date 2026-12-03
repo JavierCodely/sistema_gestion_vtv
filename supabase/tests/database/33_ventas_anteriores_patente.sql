@@ -39,7 +39,7 @@ update ventas set creado_en = ((fecha_local(now()) - 1) + time '23:59')
 update ventas set creado_en = now() - interval '1 year' where id = :v_hace_un_anio;
 select pg_temp.como(:'admin');
 select anular_venta(:v_anulada, 'error de carga');
-select cerrar_turno(:turno);
+select cerrar_turno(:turno, efectivo_en_caja_de_turno(:turno));
 select (registrar_venta_pasada('2025-06-01', '10:00', :caja, :servicio, 'efectivo', 20000, 'TP901XQ')).id as v_pasada \gset
 select (registrar_venta_pasada('2025-06-02', '10:00', :caja, :servicio, 'efectivo', 20000, 'TP901XQ')).id as v_pasada_hoy \gset
 reset role;
