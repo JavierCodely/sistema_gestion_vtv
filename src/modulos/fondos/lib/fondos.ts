@@ -41,6 +41,9 @@ const ORIGENES = {
   manual: "Manual",
   apertura_turno: "Apertura de turno",
   cierre_turno: "Cierre de turno",
+  /** Conteo al cerrar un turno que no cuadró (migración 58): egreso / ingreso aparte del cierre. */
+  faltante_cierre: "Faltante de caja",
+  sobrante_cierre: "Sobrante de caja",
 } as const;
 
 export type Origen = keyof typeof ORIGENES;

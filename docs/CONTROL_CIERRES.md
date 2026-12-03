@@ -46,7 +46,7 @@ y compara campo por campo:
 | gastos | `total_gastos` | Gastos del turno no anulados al cerrar |
 | efectivo esperado | `efectivo_esperado` | Efectivo inicial + ventas en efectivo − gastos en efectivo |
 | salió de la caja de cambio | `efectivo_inicial` | Movimiento `apertura_turno` del turno en `movimientos_efectivo` |
-| volvió a la caja de cambio | `efectivo_cierre` | Movimiento `cierre_turno` del turno |
+| volvió a la caja de cambio | `efectivo_cierre` | Movimientos `cierre_turno` + `faltante_cierre` / `sobrante_cierre` del turno |
 
 Reglas que contempla:
 
@@ -58,8 +58,9 @@ Reglas que contempla:
   sale después de la caja de cambio, no del turno (ver §4 de `CLAUDE.md`, "Anular venta").
 - **Turnos anteriores a la migración 27** (sin efectivo inicial): no se comparan los movimientos de
   la caja de cambio porque esos turnos no los tenían.
-- **Conteo al cerrar** (migración 57): el admin carga el efectivo que contó y **eso** vuelve a la caja
-  de cambio (`efectivo_cierre` = `efectivo_contado`). Un faltante o sobrante (`diferencia_cierre`) no
+- **Conteo al cerrar** (migraciones 57 y 58): el admin carga el efectivo que contó y **eso** queda en la
+  caja de cambio (`efectivo_cierre` = `efectivo_contado`): el `cierre_turno` entra por lo esperado y la
+  diferencia va aparte como `faltante_cierre` (egreso) o `sobrante_cierre` (ingreso). Un faltante o sobrante (`diferencia_cierre`) no
   es un error del sistema: el control compara lo esperado contra el cajón y lo devuelto contra el
   movimiento `cierre_turno`, y los dos dan `true` aunque el conteo no cuadre. Los cierres anteriores a
   la 57 no tienen conteo (`efectivo_esperado` = lo devuelto).
@@ -115,7 +116,9 @@ gastos 1.000, efectivo esperado 24.100 (el escenario cuenta lo mismo al cerrar).
 | total del cierre adulterado | +$ 1 en `total_efectivo` → `false` con "guardado 25001.00, calculado 25000.00", y sale primero |
 | efectivo esperado que no coincide | −$ 100 en `efectivo_esperado` → "efectivo esperado: guardado 24000.00, calculado 24100.00" |
 | efectivo devuelto que no coincide | −$ 100 en `efectivo_cierre` (y en el conteo) → "volvió a la caja de cambio: guardado 24000.00, calculado 24100.00" |
-| faltante en el conteo | Se esperaban 300 y se contaron 250: vuelven 250, `diferencia_cierre` −50 y "Todo coincide" |
+| faltante en el conteo | Se esperaban 300 y se contaron 250: cierre 300 + faltante −50, `diferencia_cierre` −50 y "Todo coincide" |
+| sobrante en el conteo | Se esperaban 300 y se contaron 320: cierre 300 + sobrante 20 y "Todo coincide" |
+| faltante que falta en la caja de cambio | Se le quita el turno al `faltante_cierre` → "volvió a la caja de cambio: guardado 250.00, calculado 300.00" |
 | turno sin movimiento de apertura | Se le quita el turno al movimiento → "salió de la caja de cambio: guardado 100.00, calculado 0" |
 | venta cuyos pagos no suman el precio | −$ 1 a la transferencia de la mixta → marca la venta y el turno |
 | saldo de la caja de cambio distinto del libro | +$ 50 al saldo → `false`; el turno sigue bien |

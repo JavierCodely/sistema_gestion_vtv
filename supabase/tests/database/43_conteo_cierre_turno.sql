@@ -1,8 +1,9 @@
--- Migración 57: al cerrar un turno el admin carga obligatoriamente el efectivo que contó en la caja.
--- Vuelve a la caja de cambio lo contado y queda la diferencia (faltante o sobrante).
+-- Migraciones 57 y 58: al cerrar un turno el admin carga obligatoriamente el efectivo que contó en la
+-- caja. En la caja de cambio queda lo contado: entra lo esperado y la diferencia va aparte (faltante o
+-- sobrante de caja).
 begin;
 \ir _helpers.psql
-select plan(27);
+select plan(30);
 
 select * from pg_temp.escenario() \gset
 
@@ -47,34 +48,60 @@ reset role;
 select is((select efectivo_cierre from turnos where id = :turno), 19600.00::numeric,
   'efectivo_cierre = lo contado');
 select is((select saldo from caja_efectivo), :saldo_antes + 19600.00,
-  'a la caja de cambio vuelve lo contado, no lo esperado');
-select is((select nota from movimientos_efectivo where turno_id = :turno and tipo = 'cierre_turno'),
-  format('Cierre del turno #%s (faltante de $ 500,00)', :turno),
-  'el libro de la caja de cambio anota el faltante');
-select is((select monto from movimientos_efectivo where turno_id = :turno and tipo = 'cierre_turno'),
-  19600.00::numeric, 'el movimiento es por lo contado');
+  'a la caja de cambio queda lo contado, no lo esperado');
+-- Migración 58: el cierre entra por lo esperado y el faltante sale como movimiento propio.
+select is((select array_agg(row(tipo, monto, nota)::text order by id) from movimientos_efectivo
+           where turno_id = :turno and tipo in ('cierre_turno', 'faltante_cierre', 'sobrante_cierre')),
+  array[row('cierre_turno', 20100.00, format('Cierre del turno #%s', :turno))::text,
+        row('faltante_cierre', -500.00,
+            format('Turno #%s: se esperaban $ 20.100,00 y se contaron $ 19.600,00', :turno))::text],
+  'el libro: cierre por lo esperado y después el faltante, con lo esperado y lo contado');
+select pg_temp.como(:'admin');
+select is((select array_agg(row(origen, sentido, descripcion, monto)::text order by clave)
+           from v_movimientos_fondos where cuenta = 'efectivo' and turno_id = :turno
+             and origen in ('cierre_turno', 'faltante_cierre')),
+  array[row('cierre_turno', 'ingreso', 'Cierre de turno', 20100.00)::text,
+        row('faltante_cierre', 'egreso', 'Faltante de caja', -500.00)::text],
+  'Fondos muestra el faltante de caja como egreso aparte');
+select is((select ingresos - egresos from resumen_fondos(fecha_local(now()), fecha_local(now()))
+           where cuenta = 'efectivo')
+          - (select coalesce(sum(monto), 0) from v_movimientos_fondos
+             where cuenta = 'efectivo' and fecha_local = fecha_local(now())),
+  0.00::numeric, 'resumen_fondos suma el faltante (neto = suma del libro)');
+reset role;
 
--- Sobrante: contó 150 de 100.
+-- Sobrante: contó 150,50 de 100.
 select pg_temp.abrir_turno_para(:'admin', :'cajero', :caja, 100) as turno2 \gset
 reset role;
+select saldo as saldo_antes2 from caja_efectivo \gset
 select pg_temp.como(:'admin');
 select cerrar_turno(:turno2, 150.5);
 reset role;
 select is((select diferencia_cierre from turnos where id = :turno2), 50.50::numeric, 'sobrante positivo');
-select is((select nota from movimientos_efectivo where turno_id = :turno2 and tipo = 'cierre_turno'),
-  format('Cierre del turno #%s (sobrante de $ 50,50)', :turno2), 'el libro anota el sobrante');
+select is((select array_agg(row(tipo, monto)::text order by id) from movimientos_efectivo
+           where turno_id = :turno2 and tipo in ('cierre_turno', 'faltante_cierre', 'sobrante_cierre')),
+  array[row('cierre_turno', 100.00)::text, row('sobrante_cierre', 50.50)::text],
+  'el sobrante entra como movimiento propio');
+select is((select saldo from caja_efectivo), :saldo_antes2 + 150.50, 'y la caja de cambio suma lo contado');
+select pg_temp.como(:'admin');
+select is((select row(sentido, descripcion)::text from v_movimientos_fondos
+           where cuenta = 'efectivo' and turno_id = :turno2 and origen = 'sobrante_cierre'),
+  row('ingreso', 'Sobrante de caja')::text, 'Fondos muestra el sobrante como ingreso');
+reset role;
 
--- Cuadra: la nota no dice nada más.
+-- Cuadra: solo el cierre, con la nota de siempre.
 select pg_temp.abrir_turno_para(:'admin', :'cajero', :caja, 100) as turno3 \gset
 reset role;
 select pg_temp.como(:'admin');
 select cerrar_turno(:turno3, 100);
 reset role;
 select is((select diferencia_cierre from turnos where id = :turno3), 0.00::numeric, 'cuadra: diferencia 0');
-select is((select nota from movimientos_efectivo where turno_id = :turno3 and tipo = 'cierre_turno'),
-  format('Cierre del turno #%s', :turno3), 'sin diferencia, la nota de siempre');
+select is((select array_agg(row(tipo, nota)::text) from movimientos_efectivo
+           where turno_id = :turno3 and tipo in ('cierre_turno', 'faltante_cierre', 'sobrante_cierre')),
+  array[row('cierre_turno', format('Cierre del turno #%s', :turno3))::text],
+  'sin diferencia, solo el cierre');
 
--- Cajón vacío: contó 0, no vuelve nada a la caja de cambio.
+-- Cajón vacío: contó 0. Entra lo esperado y sale todo como faltante (la caja de cambio no cambia).
 select pg_temp.abrir_turno_para(:'admin', :'cajero', :caja, 100) as turno4 \gset
 reset role;
 select saldo as saldo_antes4 from caja_efectivo \gset
@@ -82,8 +109,10 @@ select pg_temp.como(:'admin');
 select lives_ok(format('select cerrar_turno(%s, 0)', :turno4), 'se puede cerrar con el cajón vacío');
 reset role;
 select is((select diferencia_cierre from turnos where id = :turno4), -100.00::numeric, 'faltante de todo');
-select is((select count(*)::int from movimientos_efectivo where turno_id = :turno4 and tipo = 'cierre_turno'),
-  0, 'con 0 contado no hay movimiento de cierre');
+select is((select array_agg(row(tipo, monto)::text order by id) from movimientos_efectivo
+           where turno_id = :turno4 and tipo in ('cierre_turno', 'faltante_cierre', 'sobrante_cierre')),
+  array[row('cierre_turno', 100.00)::text, row('faltante_cierre', -100.00)::text],
+  'con 0 contado: cierre por lo esperado y faltante por todo');
 select is((select saldo from caja_efectivo), :saldo_antes4, 'y la caja de cambio no cambia');
 
 -- Integridad: un conteo solo existe en un turno cerrado y coincide con lo devuelto.

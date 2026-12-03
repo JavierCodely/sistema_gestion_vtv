@@ -144,17 +144,25 @@ test("detecta un efectivo devuelto que no coincide con lo que volvió a la caja 
   assert.equal(fila.detalle, "volvió a la caja de cambio: guardado 24000.00, calculado 24100.00");
 });
 
-test("un faltante en el conteo no es un error del sistema: vuelve lo contado y todo coincide", () => {
-  const r = controlar(String.raw`
+// Turno en la otra caja con $ 300 de efectivo inicial y ninguna venta: se cierra contando `contado`.
+const CIERRE_CONTADO = (contado) => String.raw`
     select pg_temp.abrir_turno_para(:'admin', :'cajero', :caja2, 300) as turno_f \gset
     reset role;
     select pg_temp.como(:'admin');
-    select cerrar_turno(:turno_f, 250);
+    select cerrar_turno(:turno_f, ${contado});
     reset role;
+`;
+
+test("un faltante en el conteo no es un error del sistema: queda lo contado y todo coincide", () => {
+  const r = controlar(String.raw`
+    ${CIERRE_CONTADO(250)}
     \o
     select 'turno_f', :turno_f;
     select 'conteo_f', row(efectivo_esperado, efectivo_contado, diferencia_cierre, efectivo_cierre)::text
     from public.turnos where id = :turno_f;
+    select 'libro_f', string_agg(tipo || ' ' || monto, ', ' order by id)
+    from public.movimientos_efectivo
+    where turno_id = :turno_f and tipo::text in ('cierre_turno', 'faltante_cierre', 'sobrante_cierre');
     \o /dev/null
   `);
   const turnoF = r.filas.find((f) => f.control === "turno_f").detalle;
@@ -165,7 +173,48 @@ test("un faltante en el conteo no es un error del sistema: vuelve lo contado y t
   const fila = r.filas.find((f) => f.control.startsWith(`Turno ${turnoF} (`));
   assert.equal(fila.detalle, "Todo coincide");
   assert.equal(fila.ok, "t");
+  // Migración 58: el cierre entra por lo esperado y el faltante sale aparte.
+  assert.equal(
+    r.filas.find((f) => f.control === "libro_f").detalle,
+    "cierre_turno 300.00, faltante_cierre -50.00",
+  );
   assert.equal(control(r, "Caja de cambio: saldo = suma del libro").ok, "t");
+  assert.equal(control(r, "Caja de cambio: cada movimiento parte del saldo anterior").ok, "t");
+});
+
+test("un sobrante en el conteo entra aparte y todo coincide", () => {
+  const r = controlar(String.raw`
+    ${CIERRE_CONTADO(320)}
+    \o
+    select 'turno_f', :turno_f;
+    select 'libro_f', string_agg(tipo || ' ' || monto, ', ' order by id)
+    from public.movimientos_efectivo
+    where turno_id = :turno_f and tipo::text in ('cierre_turno', 'faltante_cierre', 'sobrante_cierre');
+    \o /dev/null
+  `);
+  const turnoF = r.filas.find((f) => f.control === "turno_f").detalle;
+  assert.equal(
+    r.filas.find((f) => f.control === "libro_f").detalle,
+    "cierre_turno 300.00, sobrante_cierre 20.00",
+  );
+  const fila = r.filas.find((f) => f.control.startsWith(`Turno ${turnoF} (`));
+  assert.equal(fila.detalle, "Todo coincide");
+  assert.equal(fila.ok, "t");
+});
+
+test("detecta un faltante de caja que falta en la caja de cambio", () => {
+  const r = controlar(String.raw`
+    ${CIERRE_CONTADO(250)}
+    update public.movimientos_efectivo set turno_id = null
+    where turno_id = :turno_f and tipo = 'faltante_cierre';
+    \o
+    select 'turno_f', :turno_f;
+    \o /dev/null
+  `);
+  const turnoF = r.filas.find((f) => f.control === "turno_f").detalle;
+  const fila = r.filas.find((f) => f.control.startsWith(`Turno ${turnoF} (`));
+  assert.equal(fila.ok, "f");
+  assert.equal(fila.detalle, "volvió a la caja de cambio: guardado 250.00, calculado 300.00");
 });
 
 test("detecta un turno sin el movimiento de apertura en la caja de cambio", () => {
