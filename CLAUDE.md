@@ -70,7 +70,7 @@ src/
   app/                     composición: App (providers), rutas.tsx, diferidas.tsx (lazy), páginas genéricas, index.css
   compartido/              sin lógica de negocio de un módulo concreto
     ui/                    componentes shadcn (npx shadcn@latest add <x> los deja acá; `chart` = gráficos sobre Recharts)
-    componentes/           Cargando, Campo, ErrorFormulario, SelectorRango (Desde/Hasta de los reportes), FiltroPeriodo (Año + Mes + Turno)…
+    componentes/           Cargando, Campo, ErrorFormulario, SelectorRango (Desde/Hasta de los reportes), FiltroPeriodo (Año + Mes + Turno), TextoLargo…
     lib/                   supabase, formato (ARS / hora AR / hoyEnArgentina), errores, validaciones, query-client, salud, claves-descuentos, claves-impuestos, periodo (Año/Mes y semana actual), paginacion, rango-fechas (mesActual, revisarRango)
     tipos.ts               Rol, Perfil, Tablas, Enums (derivados de types/database.ts)
   modulos/<modulo>/        una carpeta por área de negocio: auth, usuarios, panel-admin, caja, cajas, servicios, certificados, ventas, gastos, fondos (caja de cambio + transferencia), descuentos, impuestos, dashboard, estadisticas
@@ -179,6 +179,12 @@ supabase/tests/            pgTAP y tests de Edge Functions (la CLI de Supabase e
   anulada lleva `max-md:no-underline` (si no, también se tacha la etiqueta). El contenedor de la tabla
   es `md:overflow-x-auto md:rounded-md md:border`. E2E: `tests/e2e/responsive.spec.ts` (390 px: todas
   las pantallas sin desborde, ventas como tarjetas).
+- **Textos libres largos en las tablas** (decisión 2026-12-15): nota, descripción y motivo usan
+  `TextoLargo` (`compartido/componentes`; `esTextoLargo` en `compartido/lib/texto-largo.ts`): hasta
+  40 caracteres y sin saltos de línea, tal cual; si no, una sola línea con "…" (no agranda la fila) que
+  al tocarla abre una ventana con el texto completo (`texto-completo`) y los demás datos del movimiento
+  (`detalles`). Lo usan `TablaGastos` (nota y motivo de anulación), el libro de Fondos (descripción y
+  nota) y las ventas mixtas (motivo).
 - **PWA instalable en Android** (decisión 2026-11-26): `public/manifest.webmanifest` ("Sistema VTV",
   `standalone`, verde `#16a34a`, íconos 192/512 y maskable en `public/iconos/`), `public/sw.js` y
   `public/offline.html`. El service worker **no guarda datos ni pantallas** (la app trabaja siempre

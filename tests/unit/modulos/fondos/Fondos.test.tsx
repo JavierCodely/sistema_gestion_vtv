@@ -305,6 +305,38 @@ describe("Fondos (admin)", () => {
     );
   });
 
+  it("una nota larga del libro ocupa una línea y se abre entera con los datos del movimiento", async () => {
+    const nota =
+      "Retiro para pagar el arreglo del portón de entrada, la factura la trae el lunes el proveedor.";
+    responder("v_movimientos_fondos", "select", {
+      data: [
+        movimiento({
+          cuenta: "efectivo",
+          clave: "efectivo:0000000000000000009",
+          origen: "manual",
+          tipo: "retiro",
+          sentido: "egreso",
+          descripcion: "Retiro",
+          nota,
+          monto: -20000,
+          movimiento_id: 9,
+          venta_id: null,
+          caja_nombre: null,
+          usuario_nombre: "Ana Administradora",
+        }),
+      ],
+    });
+    renderRuta("/admin/fondos", admin);
+    const fila = await screen.findByTestId("movimiento-efectivo:0000000000000000009");
+    // La descripción corta queda como está; la nota larga es un botón de una línea.
+    expect(within(fila).getByText("Retiro")).toBeInTheDocument();
+    await userEvent.click(within(fila).getByRole("button", { name: /^Nota del movimiento:/ }));
+    const ventana = screen.getByRole("dialog", { name: "Nota del movimiento" });
+    expect(within(ventana).getByTestId("texto-completo")).toHaveTextContent(nota);
+    expect(within(ventana).getByText("Ana Administradora")).toBeInTheDocument();
+    expect(normal(ventana.textContent)).toContain("−$ 20.000,00");
+  });
+
   it("recuerda la pestaña elegida en la URL y para la próxima vez", async () => {
     const { router } = renderRuta("/admin/fondos", admin);
     await userEvent.click(await screen.findByRole("tab", { name: "Transferencia" }));

@@ -1,4 +1,5 @@
 import { Cargando } from "@/compartido/componentes/Cargando";
+import { TextoLargo } from "@/compartido/componentes/TextoLargo";
 import { mensajeDeError } from "@/compartido/lib/errores";
 import { formatearDia, formatearFechaHora, formatearMoneda } from "@/compartido/lib/formato";
 import type { RangoFechas } from "@/compartido/lib/rango-fechas";
@@ -79,7 +80,23 @@ export function ListaVentasMixtas({ rango }: { rango: RangoFechas }) {
                           <div className="mt-1 flex flex-col gap-0.5">
                             <Badge variant="destructive">Anulada</Badge>
                             {v.anulada_motivo && (
-                              <span className="text-xs whitespace-normal">{v.anulada_motivo}</span>
+                              <TextoLargo
+                                texto={v.anulada_motivo}
+                                titulo={`Motivo de la anulación de la venta N° ${String(v.id)}`}
+                                detalles={[
+                                  { etiqueta: "Fecha", valor: formatearFechaHora(v.creado_en) },
+                                  { etiqueta: "Caja", valor: v.caja_nombre ?? "—" },
+                                  {
+                                    etiqueta: "Servicio",
+                                    valor: v.patente
+                                      ? `${v.servicio_nombre} — ${v.patente}`
+                                      : v.servicio_nombre,
+                                  },
+                                  { etiqueta: "Vendió", valor: v.usuario_nombre ?? "—" },
+                                  { etiqueta: "Total", valor: formatearMoneda(v.precio) },
+                                ]}
+                                className="text-xs"
+                              />
                             )}
                           </div>
                         )}

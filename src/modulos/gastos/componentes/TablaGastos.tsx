@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { TextoLargo, type DetalleTexto } from "@/compartido/componentes/TextoLargo";
 import { formatearFechaHora, formatearMoneda } from "@/compartido/lib/formato";
 import { cn } from "@/compartido/lib/utils";
 import { Badge } from "@/compartido/ui/badge";
@@ -14,6 +15,33 @@ import { FUENTES, type FuenteFondos, type Gasto } from "../api/consultas";
 
 function nombreFuente(medio: string | null): string {
   return medio && medio in FUENTES ? FUENTES[medio as FuenteFondos] : "—";
+}
+
+function estadoGasto(gasto: Gasto): string | null {
+  if (gasto.anulada) return gasto.reemplazado_por !== null ? "Corregido" : "Anulado";
+  if (gasto.corrige_a !== null) return "Corrección";
+  return null;
+}
+
+/** Datos del gasto para la ventana del texto completo (nota o motivo largos). */
+function detallesGasto(gasto: Gasto, conUsuario: boolean, completo: boolean): DetalleTexto[] {
+  const estado = estadoGasto(gasto);
+  return [
+    { etiqueta: "Fecha", valor: gasto.fecha ? formatearFechaHora(gasto.fecha) : "—" },
+    {
+      etiqueta: "Categoría",
+      valor: gasto.detalle ? `${gasto.concepto ?? ""} › ${gasto.detalle}` : (gasto.concepto ?? "—"),
+    },
+    { etiqueta: "Pagado con", valor: nombreFuente(gasto.medio) },
+    ...(conUsuario ? [{ etiqueta: "Cargó", valor: gasto.usuario_nombre ?? "—" }] : []),
+    ...(completo ? [{ etiqueta: "Caja", valor: gasto.caja_nombre ?? "—" }] : []),
+    { etiqueta: "Monto", valor: formatearMoneda(Math.abs(gasto.monto ?? 0)) },
+    ...(estado ? [{ etiqueta: "Estado", valor: estado }] : []),
+    ...(gasto.anulada && gasto.motivo_anulacion
+      ? [{ etiqueta: "Motivo", valor: gasto.motivo_anulacion }]
+      : []),
+    ...(gasto.nota ? [{ etiqueta: "Nota", valor: gasto.nota }] : []),
+  ];
 }
 
 /**
@@ -70,8 +98,14 @@ export function TablaGastos({
                     <div className="text-xs text-muted-foreground">{gasto.detalle}</div>
                   )}
                 </TableCell>
-                <TableCell data-label="Nota" className={cn("max-w-xs break-words", tachado)}>
-                  {gasto.nota}
+                <TableCell data-label="Nota" className={cn("max-w-xs", tachado)}>
+                  <TextoLargo
+                    texto={gasto.nota}
+                    titulo="Nota del gasto"
+                    detalles={detallesGasto(gasto, conUsuario, completo).filter(
+                      (d) => d.etiqueta !== "Nota",
+                    )}
+                  />
                 </TableCell>
                 <TableCell data-label="Pagado con" className={tachado}>
                   {nombreFuente(gasto.medio)}
@@ -100,7 +134,16 @@ export function TablaGastos({
                     <Badge variant="secondary">Corrección</Badge>
                   )}
                   {gasto.anulada && gasto.motivo_anulacion && (
-                    <div className="text-xs text-muted-foreground">{gasto.motivo_anulacion}</div>
+                    <div className="mt-1">
+                      <TextoLargo
+                        texto={gasto.motivo_anulacion}
+                        titulo="Motivo de la anulación"
+                        detalles={detallesGasto(gasto, conUsuario, completo).filter(
+                          (d) => d.etiqueta !== "Motivo",
+                        )}
+                        className="text-xs text-muted-foreground"
+                      />
+                    </div>
                   )}
                 </TableCell>
                 {acciones && (

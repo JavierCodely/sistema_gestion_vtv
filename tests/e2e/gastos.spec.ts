@@ -176,10 +176,19 @@ test("gastos: el admin habilita una categoría, el cajero carga un gasto y el ad
   const anular = page.getByRole("dialog", { name: "Anular gasto" });
   await anular.getByRole("button", { name: "Anular gasto" }).click();
   await expect(anular.getByText("Escribí el motivo.")).toBeVisible();
-  await anular.getByLabel("Motivo").fill("Cargado por error");
+  const motivo =
+    "Cargado por error: el café lo pagó el proveedor y nos devuelve el ticket la semana que viene";
+  await anular.getByLabel("Motivo").fill(motivo);
   await anular.getByRole("button", { name: "Anular gasto" }).click();
   await expect(page.getByText(/^Gasto de \$\s?1\.250,50 anulado$/)).toBeVisible();
   await expect(filaAdmin).toContainText("Anulado");
+  // El motivo largo ocupa una línea en la tabla; al tocarlo se lee entero con los datos del gasto
+  await filaAdmin.getByRole("button", { name: /^Motivo de la anulación:/ }).click();
+  const textoMotivo = page.getByRole("dialog", { name: "Motivo de la anulación" });
+  await expect(textoMotivo.getByTestId("texto-completo")).toHaveText(motivo);
+  await expect(textoMotivo).toContainText(`Gaston ${sufijo}`);
+  await textoMotivo.getByRole("button", { name: "Cerrar" }).click();
+  await expect(textoMotivo).toBeHidden();
   await expect(filaAdmin.getByRole("button", { name: /^Anular gasto/ })).toHaveCount(0);
 
   await page.goto("/admin/ventas");
