@@ -25,6 +25,7 @@ import { FormularioVenta } from "../componentes/FormularioVenta";
 import { SelectorCaja } from "../componentes/SelectorCaja";
 import { SinCajasAbiertas } from "../componentes/SinCajasAbiertas";
 import { TablaVentas } from "../componentes/TablaVentas";
+import { ContadorFiltrado } from "../componentes/ContadorFiltrado";
 import { FiltrosVentas } from "../componentes/FiltrosVentas";
 import { DialogoCertificadosServicios } from "../componentes/DialogoCertificadosServicios";
 import { ResumenVentasTurno } from "../componentes/ResumenVentasTurno";
@@ -233,6 +234,13 @@ function PanelHistorial({
         <MensajeError error={ventas.error} />
       ) : (
         <>
+          <ContadorFiltrado
+            tipo="venta"
+            filtradas={filtrarVentas(ventas.data, filtro)}
+            total={ventas.data.length}
+            hayFiltros={hayFiltros(filtro)}
+            grande
+          />
           <div className="[&_table]:text-lg">
             <TablaVentas
               ventas={filtrarVentas(ventas.data, filtro)}

@@ -5,6 +5,7 @@ import { mensajeDeError } from "@/compartido/lib/errores";
 import { Alert, AlertDescription } from "@/compartido/ui/alert";
 import { Button } from "@/compartido/ui/button";
 import { useVentasDeTurno, type Venta } from "@/modulos/caja/api/consultas";
+import { ContadorFiltrado } from "@/modulos/caja/componentes/ContadorFiltrado";
 import { FiltrosVentas } from "@/modulos/caja/componentes/FiltrosVentas";
 import { DialogoCertificadosServicios } from "@/modulos/caja/componentes/DialogoCertificadosServicios";
 import { ResumenVentasTurno } from "@/modulos/caja/componentes/ResumenVentasTurno";
@@ -40,6 +41,12 @@ function GastosDelTurno({ turnoId, filtro }: { turnoId: number; filtro: FiltroVe
         </Alert>
       ) : (
         <>
+          <ContadorFiltrado
+            tipo="gasto"
+            filtradas={filtrarGastos(gastos.data.pages.flat(), filtro)}
+            total={gastos.data.pages.flat().length}
+            hayFiltros={filtro.medio !== null}
+          />
           <TablaGastos
             gastos={filtrarGastos(gastos.data.pages.flat(), filtro)}
             conUsuario
@@ -83,6 +90,7 @@ export function VentasDelTurno({ turnoId }: { turnoId: number }) {
       </Alert>
     );
   }
+  const filtradas = filtrarVentas(ventas.data, filtro);
 
   return (
     <div className="flex flex-col gap-3">
@@ -100,8 +108,14 @@ export function VentasDelTurno({ turnoId }: { turnoId: number }) {
           <h3 id="titulo-ventas-lista" className="text-base font-semibold">
             Ventas
           </h3>
+          <ContadorFiltrado
+            tipo="venta"
+            filtradas={filtradas}
+            total={ventas.data.length}
+            hayFiltros={hayFiltros(filtro)}
+          />
           <TablaVentas
-            ventas={filtrarVentas(ventas.data, filtro)}
+            ventas={filtradas}
             vacio={hayFiltros(filtro) ? "No hay ventas en este turno con esos filtros." : undefined}
             acciones={(venta) =>
               !venta.anulada && (

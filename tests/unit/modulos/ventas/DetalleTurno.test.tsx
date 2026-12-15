@@ -239,17 +239,26 @@ describe("DetalleTurno (admin)", () => {
     renderRuta("/admin/ventas/turnos/5", admin());
     await screen.findByTestId("venta-84");
     const ids = () => screen.getAllByTestId(/^venta-\d+$/).map((fila) => fila.dataset.testid);
+    // Sin filtros no hay contador.
+    expect(screen.queryByTestId("contador-ventas")).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("combobox", { name: "Medio de pago" }));
     await userEvent.click(await screen.findByRole("option", { name: "Transferencia" }));
     expect(ids()).toEqual(["venta-83"]);
+    expect(screen.getByTestId("contador-ventas")).toHaveTextContent(
+      "Con estos filtros: 1 venta de 3",
+    );
 
     await userEvent.click(screen.getByRole("combobox", { name: "Categoría" }));
     await userEvent.click(await screen.findByRole("option", { name: "Motos" }));
     expect(screen.getByText("No hay ventas en este turno con esos filtros.")).toBeInTheDocument();
+    expect(screen.getByTestId("contador-ventas")).toHaveTextContent(
+      "Con estos filtros: 0 ventas de 3",
+    );
 
     await userEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }));
     expect(ids()).toEqual(["venta-84", "venta-83", "venta-82"]);
+    expect(screen.queryByTestId("contador-ventas")).not.toBeInTheDocument();
   });
 
   it("muestra el total de ventas realizadas y anuladas del turno (lo calcula la BD)", async () => {
@@ -372,6 +381,9 @@ describe("DetalleTurno (admin)", () => {
     await userEvent.click(screen.getByRole("combobox", { name: "Medio de pago" }));
     await userEvent.click(await screen.findByRole("option", { name: "Transferencia" }));
     expect(gastosVisibles()).toEqual(["gasto-8"]);
+    expect(screen.getByTestId("contador-gastos")).toHaveTextContent(
+      "Con estos filtros: 1 gasto de 2",
+    );
 
     await userEvent.click(screen.getByRole("combobox", { name: "Mostrar" }));
     await userEvent.click(await screen.findByRole("option", { name: "Solo ventas" }));

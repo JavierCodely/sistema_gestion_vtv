@@ -139,10 +139,15 @@ test("turno completo: el admin abre la caja con efectivo inicial, el cajero vend
   await elegir(pc, ventasCajero, "Medio de pago", "Transferencia");
   await expect(ventasCajero.getByRole("row").filter({ hasText: servicio })).toHaveCount(1);
   await expect(ventasCajero).not.toContainText("AB123CD");
+  // Contador de lo filtrado (solo cantidades)
+  await expect(ventasCajero.getByTestId("contador-ventas")).toHaveText(
+    "Con estos filtros: 1 venta de 2",
+  );
   await elegir(pc, ventasCajero, "Categoría", categoria);
   await expect(ventasCajero.getByRole("row").filter({ hasText: servicio })).toHaveCount(1);
   await ventasCajero.getByRole("button", { name: "Limpiar filtros" }).click();
   await expect(ventasCajero.getByRole("row").filter({ hasText: servicio })).toHaveCount(2);
+  await expect(ventasCajero.getByTestId("contador-ventas")).toHaveCount(0);
 
   // El cajero anula una venta suya en efectivo: queda quién, por qué, y el efectivo sale del cajón
   await pc.getByRole("tab", { name: "Ventas" }).click();
@@ -174,7 +179,9 @@ test("turno completo: el admin abre la caja con efectivo inicial, el cajero vend
   await expect(filaTurno).toContainText("Abierto");
   await expect(filaTurno).toContainText("35.000,00");
   await expect(filaTurno).toContainText("25.000,00");
-  await filaTurno.getByRole("link", { name: /^Ver turno/ }).click();
+  // Tocar la fila (no hace falta el botón "Ver") abre el detalle del turno
+  await filaTurno.getByText("Abierto").click();
+  await expect(page).toHaveURL(/\/admin\/ventas\/turnos\/\d+$/);
   // Atendió el cajero; lo abrió el admin (en el detalle)
   await expect(page.getByText(new RegExp(`Atendieron: .*Cajero ${sufijo}`))).toBeVisible();
   await expect(page.getByText(/por Ana Administradora/)).toBeVisible();

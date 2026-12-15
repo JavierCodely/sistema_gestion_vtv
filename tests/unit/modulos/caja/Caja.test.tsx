@@ -463,6 +463,11 @@ describe("Caja: historial y gastos de la caja (de todos; el único total es el e
     await userEvent.click(within(ventas).getByRole("combobox", { name: "Categoría" }));
     await userEvent.click(await screen.findByRole("option", { name: "Autos" }));
     expect(ids()).toEqual(["venta-3", "venta-1"]);
+    // Contador de lo filtrado: solo cantidades, nunca montos (el cajero no ve totales).
+    const contador = within(ventas).getByTestId("contador-ventas");
+    expect(contador).toHaveTextContent("Con estos filtros: 2 ventas de 3");
+    expect(contador).toHaveAttribute("role", "status");
+    expect(contador).not.toHaveTextContent("$");
 
     await userEvent.click(within(ventas).getByRole("combobox", { name: "Medio de pago" }));
     await userEvent.click(await screen.findByRole("option", { name: "Transferencia" }));
@@ -471,6 +476,7 @@ describe("Caja: historial y gastos de la caja (de todos; el único total es el e
 
     await userEvent.click(within(ventas).getByRole("button", { name: "Limpiar filtros" }));
     expect(ids()).toEqual(["venta-3", "venta-2", "venta-1"]);
+    expect(within(ventas).queryByTestId("contador-ventas")).not.toBeInTheDocument();
 
     await userEvent.click(within(ventas).getByRole("combobox", { name: "Medio de pago" }));
     await userEvent.click(await screen.findByRole("option", { name: "Mixto" }));

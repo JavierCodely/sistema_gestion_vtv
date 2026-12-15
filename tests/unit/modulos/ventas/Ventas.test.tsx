@@ -141,6 +141,31 @@ describe("Ventas (admin)", () => {
     expect(screen.queryByRole("button", { name: "Ver más turnos" })).not.toBeInTheDocument();
   });
 
+  it("tocar la fila de un turno (o el nombre de la caja) abre su detalle", async () => {
+    responder("v_turnos", "select", {
+      data: [
+        turnoDePrueba(),
+        turnoDePrueba({
+          id: 4,
+          abierto: false,
+          caja_nombre: "Caja 2",
+          cerrado_en: "2026-11-20T23:30:00Z",
+        }),
+      ],
+    });
+    const { router } = renderRuta("/admin/ventas", admin());
+    const fila = await screen.findByTestId("turno-4");
+    expect(within(fila).getByRole("link", { name: "Caja 2" })).toHaveAttribute(
+      "href",
+      "/admin/ventas/turnos/4",
+    );
+    // Clic en cualquier celda (acá, la del conteo): lleva al detalle de ese turno.
+    await userEvent.click(within(fila).getByTestId("conteo-4"));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/admin/ventas/turnos/4");
+    });
+  });
+
   it("el historial muestra el faltante, el sobrante o si cuadró el conteo de cada cierre", async () => {
     const cerrado = { abierto: false, cerrado_en: "2026-11-20T20:00:00Z", efectivo_esperado: 1000 };
     responder("v_turnos", "select", {

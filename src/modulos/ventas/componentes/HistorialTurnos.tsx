@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { Cargando } from "@/compartido/componentes/Cargando";
 import { SelectorRango } from "@/compartido/componentes/SelectorRango";
 import { mensajeDeError } from "@/compartido/lib/errores";
@@ -51,8 +51,13 @@ function ResumenDelRango({ rango }: { rango: RangoFechas }) {
   );
 }
 
+/**
+ * Toda la fila lleva al detalle del turno (clic en cualquier parte). El nombre de la caja y "Ver" son
+ * enlaces de verdad, para el teclado y los lectores de pantalla; un clic sobre ellos navega una vez.
+ */
 function TablaTurnos({ rango }: { rango: RangoFechas }) {
   const turnos = useTurnos(rango);
+  const navegar = useNavigate();
   return (
     <>
       {turnos.isPending ? (
@@ -83,12 +88,26 @@ function TablaTurnos({ rango }: { rango: RangoFechas }) {
               </TableHeader>
               <TableBody>
                 {turnos.data.pages.flat().map((t) => (
-                  <TableRow key={t.id} data-testid={`turno-${String(t.id)}`}>
+                  <TableRow
+                    key={t.id}
+                    data-testid={`turno-${String(t.id)}`}
+                    className="cursor-pointer hover:bg-muted/60"
+                    onClick={(e) => {
+                      // Los enlaces de la fila ya navegan solos.
+                      if ((e.target as HTMLElement).closest("a, button")) return;
+                      void navegar(`turnos/${String(t.id)}`);
+                    }}
+                  >
                     <TableCell
                       data-label="Caja"
                       className="font-medium max-md:col-span-2 max-md:text-base"
                     >
-                      {t.caja_nombre}
+                      <Link
+                        to={`turnos/${String(t.id)}`}
+                        className="underline-offset-4 hover:underline focus-visible:underline"
+                      >
+                        {t.caja_nombre}
+                      </Link>
                     </TableCell>
                     <TableCell data-label="Apertura" className="whitespace-nowrap">
                       {formatearFechaHora(t.abierto_en)}
@@ -170,7 +189,9 @@ export function HistorialTurnos() {
           <h2 id="titulo-historial" className="text-lg font-semibold">
             Historial de turnos
           </h2>
-          <p className="text-sm text-muted-foreground">Filtrá por fecha de apertura del turno.</p>
+          <p className="text-sm text-muted-foreground">
+            Filtrá por fecha de apertura del turno. Tocá una caja para ver su detalle.
+          </p>
         </div>
         <SelectorRango id="turnos-apertura" valor={valorRango} onCambiar={setValorRango} />
       </div>

@@ -123,7 +123,7 @@ supabase/tests/            pgTAP y tests de Edge Functions (la CLI de Supabase e
   `categorias_servicio(nombre)`: el historial de la caja y las ventas de un turno del admin
   (`VentasDelTurno`) usan `FiltrosVentas` (`caja/componentes`; patente desde 3 caracteres, categoría
   —las de las ventas de la lista— y medio de pago: una mixta aparece en cada medio que usó, "Mixto"
-  solo las mixtas; "Limpiar filtros") y filtran con `filtrarVentas` (`caja/lib/filtrar-ventas.ts`).
+  solo las mixtas; "Limpiar filtros") y filtran con `filtrarVentas` (`caja/lib/filtrar-ventas.ts`). Con algún filtro puesto, `ContadorFiltrado` (`caja/componentes`, `role="status"`) dice cuántas quedan: "Con estos filtros: 5 ventas de 23 · 1 anulada" (`contador-ventas`; en los gastos del turno del admin, `contador-gastos`); solo cantidades, nunca montos (el cajero no ve totales) — decisión 2026-12-15.
 - **Venta en la caja** (`FormularioVenta`, decisión 2026-11-23): **1. Patente primero** (**obligatoria**,
   migración 38: vacía no avanza y avisa "Ingresá la patente del vehículo."; al pasarla se leen
   `condicionales_de_patente` y `ventas_anteriores_de_patente`; si alguna no se puede leer, no avanza y
@@ -585,7 +585,7 @@ Reglas que no son obvias leyendo una sola tabla:
   turnos** filtrado por **fecha de apertura** (`SelectorRango` sobre `v_turnos.fecha_apertura`, por
   defecto el mes actual) con los totales del período (`resumen_turnos`, los suma la BD) y la tabla
   (decisión 2026-12-05) con solo **Caja · Apertura · Cierre** (hora; "Abierto" si sigue abierto) **·
-  Efectivo en caja · Transferencia · Gastos · Conteo · Detalle**. Las ventas de cada turno
+  Efectivo en caja · Transferencia · Gastos · Conteo · Detalle**. **Tocar cualquier parte de la fila** abre el detalle del turno (decisión 2026-12-15; el nombre de la caja y "Ver" son enlaces para el teclado). Las ventas de cada turno
   (`VentasDelTurno`, en vivo y en el detalle) muestran también sus **gastos** (`TablaGastos` con
   `conUsuario`: fecha y hora, rubro › subcategoría, nota, pagado con, quién lo cargó, monto, estado) y
   `FiltrosVentas` recibe `mostrar`: filtro **"Mostrar"** (Ventas y gastos / Solo ventas / Solo gastos;
