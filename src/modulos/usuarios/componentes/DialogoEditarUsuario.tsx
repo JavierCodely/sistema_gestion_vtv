@@ -19,6 +19,7 @@ import { Input } from "@/compartido/ui/input";
 import type { UsuarioAdmin } from "../api/admin-usuarios";
 import { useAccionUsuario } from "../api/consultas";
 import { validarApellido } from "../lib/validaciones";
+import { CampoPuedeFacturar } from "./CampoPuedeFacturar";
 import { SelectorRol } from "./SelectorRol";
 
 export function DialogoEditarUsuario({
@@ -34,6 +35,7 @@ export function DialogoEditarUsuario({
   const [nombre, setNombre] = useState(usuario.nombre);
   const [apellido, setApellido] = useState(usuario.apellido ?? "");
   const [rol, setRol] = useState<Rol>(usuario.rol);
+  const [puedeFacturar, setPuedeFacturar] = useState(usuario.puede_facturar);
   const [error, setError] = useState<string | undefined>();
   const [errorApellido, setErrorApellido] = useState<string | undefined>();
   const [errorServidor, setErrorServidor] = useState<string | null>(null);
@@ -53,6 +55,8 @@ export function DialogoEditarUsuario({
         nombre,
         apellido,
         rol,
+        // Un admin factura siempre: para él no se toca el permiso guardado.
+        ...(rol === "cajero" ? { puede_facturar: puedeFacturar } : {}),
       });
       toast.success("Cambios guardados");
       onCerrar();
@@ -103,6 +107,12 @@ export function DialogoEditarUsuario({
               <p className="text-xs text-muted-foreground">No podés cambiar tu propio rol.</p>
             )}
           </Campo>
+          <CampoPuedeFacturar
+            id="editar-puede-facturar"
+            rol={rol}
+            valor={puedeFacturar}
+            onCambio={setPuedeFacturar}
+          />
           <ErrorFormulario mensaje={errorServidor} />
           <DialogFooter>
             <Button type="submit" disabled={mutacion.isPending}>

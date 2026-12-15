@@ -102,7 +102,9 @@ test("barra fija: el admin abre una caja (ya elegida, sin 'Atiende') y la cierra
     .getByRole("region", { name: "Historial de turnos" })
     .getByRole("row")
     .filter({ hasText: caja });
-  await expect(fila).toContainText("Cerrado");
+  // Cerrado: con hora de cierre (no "Abierto") y el conteo
+  await expect(fila).not.toContainText("Abierto");
+  await expect(fila).toContainText("Cuadra");
   await fila.getByRole("link", { name: /^Ver turno/ }).click();
   await expect(page.getByText(`Observaciones: Cierre desde la barra ${sufijo}`)).toBeVisible();
   await expect(page.getByTestId("efectivo-en-caja")).toHaveText(/8\.000,00/);

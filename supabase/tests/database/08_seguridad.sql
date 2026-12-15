@@ -1,6 +1,6 @@
 begin;
 \ir _helpers.psql
-select plan(20);
+select plan(23);
 
 select * from pg_temp.escenario() \gset
 select pg_temp.crear_usuario('cajero2@test.local') as cajero2 \gset
@@ -38,25 +38,25 @@ select ok(not exists (
        or has_table_privilege('authenticated', t, 'delete')),
   'venta_pagos y descuento_servicios no se escriben directo');
 
--- service_role: solo lo que usan las Edge Functions (migración 28, igual que en la nube)
+-- service_role: no lee ninguna tabla ni vista entera (migración 28; la facturación usa RPC, migración 60)
 select is(
   (select array_agg(c.relname::text order by c.relname) from pg_class c
    where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'v')
      and has_table_privilege('service_role', c.oid, 'select')),
-  array['arca_condiciones_iva', 'arca_configuracion', 'comprobantes', 'v_comprobantes'],
-  'service_role solo lee tablas enteras que usa arca');
--- ventas: solo las columnas que usa v_comprobantes (migración 32), nunca los costos
+  null,
+  'service_role no lee tablas ni vistas enteras');
+-- ventas: ninguna columna (la migración 59 quitó las que usaba v_comprobantes)
 select is(
   (select array_agg(a.attname::text order by a.attname) from pg_attribute a
    where a.attrelid = 'public.ventas'::regclass and a.attnum > 0 and not a.attisdropped
      and has_column_privilege('service_role', a.attrelid, a.attnum, 'select')),
-  array['id', 'patente', 'servicio_nombre', 'turno_id'],
-  'service_role lee de ventas solo las columnas que usa arca');
+  null,
+  'service_role no lee columnas de ventas');
 set local role service_role;
 select throws_ok('select costo_certificado from public.ventas', '42501', null,
   'service_role no lee el costo de certificado de las ventas');
-select lives_ok('select id, venta_id, turno_id, servicio_nombre, patente, qr_url from public.v_comprobantes',
-  'service_role lee v_comprobantes (arca)');
+select throws_ok('select _facturacion_estado_base()', '42501', null,
+  'service_role ya no usa las RPC _facturacion_* (la app Facturacion/ tiene su rol, migración 62)');
 reset role;
 select ok(
   not exists (select 1 from pg_class c
@@ -73,6 +73,25 @@ select ok(
   'admin-usuarios lee el perfil y cambia nombre, apellido, rol y activación');
 select ok(not has_column_privilege('service_role', 'public.perfiles', 'email', 'update'),
   'admin-usuarios no cambia el email del perfil (lo maneja auth)');
+select ok(has_column_privilege('service_role', 'public.perfiles', 'puede_facturar', 'update'),
+  'admin-usuarios habilita a quién factura (migración 62)');
+
+-- facturacion_app (migración 62): ningún privilegio sobre tablas, vistas ni secuencias de ningún
+-- esquema (solo las RPC _facturacion_*, ver 12_privilegios_funciones.sql), sin BYPASSRLS ni herencia.
+select is(
+  (select coalesce(string_agg(n.nspname || '.' || c.relname, ', ' order by 1), '')
+   from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where c.relkind in ('r', 'p', 'v', 'm', 'f', 'S')
+     and n.nspname not in ('pg_catalog', 'information_schema') and n.nspname !~ '^pg_(temp|toast)'
+     and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e')
+     and has_table_privilege('facturacion_app', c.oid,
+           'select, insert, update, delete, truncate, references, trigger')),
+  '', 'facturacion_app no tiene privilegios sobre ninguna tabla, vista ni secuencia');
+select ok(
+  (select not (rolsuper or rolbypassrls or rolinherit) from pg_roles where rolname = 'facturacion_app')
+  and not exists (select 1 from pg_auth_members m
+                  where m.member = (select oid from pg_roles where rolname = 'facturacion_app')),
+  'facturacion_app sin BYPASSRLS ni herencia y sin pertenecer a ningún rol');
 
 -- Anónimo
 select pg_temp.como_anonimo();

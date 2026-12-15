@@ -11,14 +11,18 @@
 --     seguís pudiendo entrar y crear los demás desde Usuarios).
 --
 -- Solo borra usuarios SIN operaciones: si alguno figura en ventas, turnos, gastos, compras,
--- comprobantes, movimientos, etc., no se borra NADIE y el mensaje dice dónde aparece. En ese caso
--- corré primero 50_reiniciar_datos.sql (borra las operaciones y conserva los usuarios) y después
--- este script. Lo único que se limpia solo es "quién modificó la configuración de ARCA".
+-- facturas, movimientos, etc., no se borra NADIE y el mensaje dice dónde aparece. En ese caso
+-- corré primero 50_reiniciar_datos.sql (borra las operaciones —también la auditoría de facturación:
+-- quién generó o descargó la clave, subió el certificado o cambió el ambiente— y conserva los
+-- usuarios) y después este script. Lo único que se limpia solo es "quién modificó" la configuración
+-- y los clientes de facturación y el progreso del tutorial de facturación de cada usuario borrado.
 --
 -- Uso: completá los valores marcados con <<< y ejecutá TODO el script en el SQL Editor.
 -- Corre en una transacción: si algo falla, no se borra nada y la protección del último admin
 -- queda como estaba.
 -- =====================================================================
+
+-- Requiere las migraciones hasta la 61 (facturación con su auditoría).
 
 begin;
 
@@ -50,9 +54,13 @@ begin
   select u.id from auth.users u
   where v_conservar is null or u.id <> v_conservar;
 
-  -- La configuración de ARCA solo recuerda quién la modificó: se limpia.
-  update public.arca_configuracion set actualizado_por = v_conservar
+  -- La configuración y los clientes de facturación solo recuerdan quién los modificó: se limpia.
+  -- El progreso del tutorial de facturación es del usuario: se borra con él.
+  update public.facturacion_configuracion set actualizado_por = v_conservar
   where actualizado_por in (select id from usuarios_a_borrar);
+  update public.facturacion_clientes set actualizado_por = v_conservar
+  where actualizado_por in (select id from usuarios_a_borrar);
+  delete from public.facturacion_tutorial where usuario_id in (select id from usuarios_a_borrar);
 
   -- ¿Alguno figura en el historial? Se revisan TODAS las columnas que apuntan a perfiles.
   for r in

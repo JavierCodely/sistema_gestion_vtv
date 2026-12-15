@@ -8,7 +8,7 @@
  * si reintentar (nunca se reintentan solas: el servidor pudo haberlas aplicado).
  */
 export const LIMITE_PEDIDO_MS = 15_000;
-/** Edge Functions: la facturación espera a ARCA. 150 s es el máximo de una función en Supabase. */
+/** Edge Functions (admin-usuarios): 150 s es el máximo de una función en Supabase. */
 export const LIMITE_FUNCION_MS = 150_000;
 
 interface Opciones {

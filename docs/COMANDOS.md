@@ -70,7 +70,27 @@ con el mismo `db:stop && db:start`.
 npm run verificar         # TODO junto. Debe pasar antes de entregar/commitear cualquier cambio
 ```
 
-`verificar` corre, en este orden:
+Para no consumir toda la memoria de la máquina, `verificar` (`scripts/verificar.mjs`) corre en
+**6 partes, una por vez y cada una en su propio proceso** (al terminar una se libera su memoria) y
+se detiene en la primera que falla. Los tests unitarios corren con 2 workers.
+
+```bash
+npm run verificar -- --lista      # ver las partes
+npm run verificar -- --desde 4    # retomar desde la parte 4 después de corregir
+npm run verificar -- --solo 5     # una sola parte
+npm run verificar:2-unit          # o cada parte suelta
+```
+
+| Parte | Script | Pasos |
+|---|---|---|
+| 1 | `verificar:1-estatico` | 1 a 4 |
+| 2 | `verificar:2-unit` | 5 (`vitest run --maxWorkers=2`) |
+| 3 | `verificar:3-build` | 6 |
+| 4 | `verificar:4-base` | 7 a 10 |
+| 5 | `verificar:5-facturacion` | `npm run facturacion:test` (app `Facturacion/`, ARCA falso) |
+| 6 | `verificar:6-e2e` | 11 |
+
+Los pasos, en este orden:
 
 | Paso | Comando suelto | Qué revisa |
 |---|---|---|
@@ -83,8 +103,8 @@ npm run verificar         # TODO junto. Debe pasar antes de entregar/commitear c
 | 7 | `npm run db:reset` | Base local limpia |
 | 8 | `npm run test:db` | Tests de base de datos (pgTAP) |
 | 9 | `npm run test:produccion` | Tests del script `60_control_cierres.sql` (en una transacción con ROLLBACK) |
-| 10 | `npm run test:functions` | Tests de las Edge Functions `admin-usuarios` y `arca` (contra el simulador de ARCA) |
-| 11 | `npm run test:e2e` | Tests de punta a punta en el navegador (Playwright), siempre contra Supabase local y el simulador de ARCA |
+| 10 | `npm run test:functions` | Tests de la Edge Function `admin-usuarios` |
+| 11 | `npm run test:e2e` | Tests de punta a punta en el navegador (Playwright), siempre contra Supabase local |
 
 Correr un solo test:
 
@@ -99,11 +119,9 @@ node --test --test-name-pattern "ciclo completo" supabase/tests/functions/admin-
 > (`tests/e2e/utilidades.ts`): espera la respuesta de la función antes de seguir, en vez de
 > depender de un tiempo fijo.
 
-> **Simulador de ARCA**: los tests nunca hablan con ARCA real. `npm run test:functions` levanta el
-> simulador dentro del test y Playwright lo levanta solo (puerto **54399**). Para probar la
-> facturación a mano en local: `npm run arca:simulador` en otra terminal (la Edge Function local lo
-> usa por `ARCA_URL_SIMULADOR` en `supabase/config.toml`). Para probar contra la homologación real
-> de ARCA, ver [`docs/arca/LEEME.md`](arca/LEEME.md).
+> **Facturación ARCA**: es la app aparte `Facturacion/` (la app principal no factura). Sus comandos,
+> tests (`npm --prefix Facturacion test`, con ARCA falso) e instalación están en
+> [`Facturacion/README.md`](../Facturacion/README.md) y [`Facturacion/EJECUCION.md`](../Facturacion/EJECUCION.md).
 
 > Los E2E levantan su propio servidor en el puerto **5174** y toman la URL y la clave de
 > `supabase status`, sin importar los `.env`: aunque tengas `npm run dev:remoto` abierto, nunca
@@ -142,14 +160,13 @@ npx supabase migration repair --status applied <versiones>
    (editar el email en la línea marcada con `<<<`). Lo convierte en administrador.
 
 ```bash
-# 8. Publicar las Edge Functions: usuarios y facturación electrónica
+# 8. Publicar la Edge Function de usuarios
 npx supabase functions deploy admin-usuarios
-npx supabase functions deploy arca
 ```
 
-> En la nube **no** se configura `ARCA_URL_SIMULADOR` (es solo local): la función `arca` habla con
-> ARCA real según el ambiente elegido en Configuración ARCA. Guía completa en
-> [`docs/arca/LEEME.md`](arca/LEEME.md).
+> La facturación electrónica es la app `Facturacion/` (se instala en la PC de facturación; ver
+> [`Facturacion/EJECUCION.md`](../Facturacion/EJECUCION.md)). Si la nube todavía tiene la Edge
+> Function vieja `arca`, borrarla: `npx supabase functions delete arca`.
 
 ```bash
 # 9. Probar la app contra la nube (lee .env.remoto.local) → http://localhost:5173
@@ -182,7 +199,6 @@ npx supabase db push                     # aplica las pendientes
 
 # 6. Si cambió una Edge Function, volver a publicarla
 npx supabase functions deploy admin-usuarios
-npx supabase functions deploy arca
 ```
 
 > En una base ya instalada **nunca** se vuelve a correr `01_esquema_completo.sql`.
@@ -197,11 +213,13 @@ comparados contra una base local con las 55 migraciones):
 | Migración 056 (`efectivo_inicial_de_turno`, posterior a esa verificación) | **Falta aplicarla**, antes de publicar el frontend que la usa |
 | Migración 057 (`conteo_cierre_turno`) | **Falta aplicarla**. Borra la firma vieja de `cerrar_turno`: aplicarla y publicar el frontend nuevo **juntos** (con el frontend viejo, "Cerrar turno" falla hasta publicar el nuevo) |
 | Migración 058 (`faltante_sobrante_caja`) | **Falta aplicarla**, después de la 057 (va con el mismo deploy) |
+| Migraciones 059 (`quitar_arca_antigua`), 060 (`facturacion_ventas`), 061 (`facturacion_correcciones`), 062 (`facturacion_rol_propio`) y 063 (`facturacion_rol_tiempo_maximo`) | **Faltan aplicarlas**, en ese orden y después de la 056–058 (copias para el SQL Editor y pasos en `Facturacion/sql/LEEME.md`). La 059 borra la facturación vieja: borrar también la Edge Function `arca` de la nube. Después de la 062, ponerle la contraseña al rol de la app con `supabase/produccion/61_rol_facturacion.sql` y volver a publicar `admin-usuarios` (`puede_facturar`) |
 | Historial de migraciones | Registradas solo 001–028. Las aplicadas desde el SQL Editor (029 en adelante) **no están registradas** |
-| Edge Functions `admin-usuarios` y `arca` | Publicadas e idénticas al repo |
+| Edge Functions `admin-usuarios` y `arca` | Publicadas e idénticas al repo a esa fecha. La `arca` se quitó del repo (2026-12-09, migración 59): borrarla de la nube al aplicar la 59 |
 
 La única otra diferencia es esperada: en la nube `service_role` no tiene EXECUTE por defecto sobre las
-funciones (el local sí); las `_arca_*` que usa la Edge Function lo tienen explícito.
+funciones (el local sí); las RPC `_facturacion_*` de la app `Facturacion/` lo tienen explícito para su rol
+`facturacion_app` (migración 62; la service_role ya no las ejecuta).
 
 Falta solo registrar el historial. **No correr `db push` antes**: intentaría repetir de la 029 en adelante.
 Este comando solo anota las versiones, no vuelve a ejecutar nada:
@@ -224,7 +242,7 @@ En el **SQL Editor**:
 
 | Script | Qué hace | Después |
 |---|---|---|
-| `supabase/produccion/50_reiniciar_datos.sql` | Borra los **datos** (ventas, turnos, gastos, compras, caja de cambio a $ 0, Fondos, comprobantes; opcional el catálogo —con descuentos e impuestos— y los rubros de gasto creados) y deja la base instalada con todos los usuarios. Exige escribir `EMPEZAR DE CERO` | Fondos → "Fondo inicial" y abrir turnos |
+| `supabase/produccion/50_reiniciar_datos.sql` | Borra los **datos** (ventas, turnos, gastos, compras, caja de cambio a $ 0, Fondos, facturas y notas de crédito de la app `Facturacion/` con su auditoría —y sus clientes solo con `v_borrar_catalogo = true`—; opcional el catálogo —con descuentos e impuestos— y los rubros de gasto creados) y deja la base instalada con todos los usuarios. Exige escribir `EMPEZAR DE CERO` | Fondos → "Fondo inicial" y abrir turnos |
 | `supabase/produccion/51_borrar_gastos.sql` | Borra los **gastos** (no los de compras de certificados) y, opcional, sus rubros y subcategorías; recalcula la caja de cambio. Exige escribir `BORRAR GASTOS` | — |
 | `supabase/produccion/53_borrar_ventas.sql` | Borra las **ventas** (con cobros, impuestos, facturas y alertas) y los **turnos**, y deja los **Fondos en $ 0** (caja de cambio y manuales vacíos; ajuste a $ 0 por los gastos por transferencia). No cambia el stock ni borra gastos, compras, catálogo o usuarios. Exige escribir `BORRAR VENTAS` | Fondos → "Fondo inicial" y abrir turnos |
 | `supabase/produccion/52_borrar_usuarios.sql` | Borra los **usuarios** (login, email y perfil): todos o todos menos tu admin. Solo sin operaciones: antes correr `50_reiniciar_datos.sql`. Exige escribir `BORRAR USUARIOS` | Si no quedó nadie: pasos D6 y D7 |
@@ -258,5 +276,4 @@ Se trabaja en la rama `desarrollo`; `main` queda para lo estable.
 | `npm run sql:produccion` | Regenerar `supabase/produccion/01_esquema_completo.sql` |
 | `npm run typecheck` / `lint` / `format:check` | Tipos, ESLint y formato (`npm run format` corrige) |
 | `npm run test` / `test:db` / `test:produccion` / `test:functions` / `test:e2e` | Cada suite de tests por separado |
-| `npm run arca:simulador` | Simulador de ARCA para probar la facturación en local |
 | `npm run verificar` | Todos los chequeos y tests |

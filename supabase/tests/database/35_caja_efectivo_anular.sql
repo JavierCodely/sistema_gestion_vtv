@@ -67,26 +67,28 @@ reset role;
 select pg_temp.como(:'cajero');
 select (registrar_venta(:turno, :servicio, 'transferencia', 'TE555EE')).id as v_facturada \gset
 reset role;
-insert into arca_condiciones_iva (id, descripcion, clases) values (5, 'Consumidor Final', '{B,C,49}')
-  on conflict (id) do nothing;
-insert into comprobantes (venta_id, tipo, clase, cbte_tipo, ambiente, cuit_emisor, punto_venta, estado,
-                          numero, cae, fecha, fecha_servicio, doc_tipo, doc_nro, condicion_iva_receptor_id,
-                          neto, iva, total, creado_por)
-values (:v_facturada, 'factura', 'B', 6, 'homologacion', '30712345671', 3, 'autorizado',
-        1, '75123456789012', current_date, current_date, 99, 0, 5, 16528.93, 3471.07, 20000, :'cajero')
-returning id as factura \gset
+update facturacion_configuracion set cuit = '30712345671', razon_social = 'VTV Test SA',
+  domicilio = 'Ruta 3 km 10', inicio_actividades = '2020-01-01', punto_venta = 3 where id;
+-- Como la app Facturacion/ (rol facturacion_app, migración 62), solo dentro de la transacción del test.
+grant facturacion_app to postgres with inherit false, set true;
+grant usage on schema extensions to facturacion_app;
+select fecha_local(now()) as hoy \gset
+set local role facturacion_app;
+select (_facturacion_preparar(array[:v_facturada]::bigint[], null, 'B', :'admin') ->> 'id')::bigint as factura \gset
+select _facturacion_tomar(:factura, :'admin');
+select _facturacion_registrar_numero(:factura, 1, :'hoy');
+select _facturacion_autorizar(:factura, 1, :'hoy', '75123456789012', :'hoy'::date + 10);
+reset role;
 select pg_temp.como(:'cajero');
 select lives_ok(format('select anular_venta(%s, %L)', :v_facturada, 'Error de servicio'),
   'el cajero anula su venta facturada');
 reset role;
-select is((select row(estado, asociado_id, creado_por)::text from comprobantes
-           where venta_id = :v_facturada and tipo = 'nota_credito'),
-  row('pendiente'::estado_comprobante, :factura::bigint, :'cajero'::uuid)::text,
-  'la nota de crédito queda pendiente');
+select is((select row(anulada, factura_emision_id, nc_cae)::text from ventas where id = :v_facturada),
+  row(true, :factura::bigint, null::text)::text,
+  'la nota de crédito queda pendiente (anulada, facturada y sin NC)');
 select pg_temp.como(:'cajero');
-select throws_ok(format('select puede_emitir_comprobante(%s)',
-    (select id from comprobantes where venta_id = :v_facturada and tipo = 'nota_credito')),
-  '42501', 'Solo un administrador puede emitir notas de crédito', 'y la emite el admin');
+select throws_ok(format('select _facturacion_preparar_nc(%s, %L)', :v_facturada, :'cajero'),
+  '42501', null, 'y la emite la app de facturación, no el cajero');
 reset role;
 
 -- Turno cerrado: ni efectivo ni anular ----------------------------------------------------------------------

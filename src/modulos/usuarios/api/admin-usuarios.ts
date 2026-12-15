@@ -10,11 +10,28 @@ export interface UsuarioAdmin {
   email: string | null;
   rol: Rol;
   activo: boolean;
+  /** Habilitado para facturar en la app `Facturacion/` (migración 62; los admin facturan siempre). */
+  puede_facturar: boolean;
 }
 
 export type AccionUsuario =
-  | { accion: "crear"; nombre: string; apellido: string; email: string; password: string; rol: Rol }
-  | { accion: "actualizar"; id: string; nombre?: string; apellido?: string; rol?: Rol }
+  | {
+      accion: "crear";
+      nombre: string;
+      apellido: string;
+      email: string;
+      password: string;
+      rol: Rol;
+      puede_facturar?: boolean;
+    }
+  | {
+      accion: "actualizar";
+      id: string;
+      nombre?: string;
+      apellido?: string;
+      rol?: Rol;
+      puede_facturar?: boolean;
+    }
   | { accion: "activar"; id: string; activo: boolean }
   | { accion: "cambiar_password"; id: string; password: string };
 

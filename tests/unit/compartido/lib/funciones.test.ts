@@ -12,27 +12,33 @@ beforeEach(() => {
 describe("invocarFuncion", () => {
   it("envía el cuerpo y devuelve la respuesta", async () => {
     invoke.mockResolvedValue({ data: { ok: true }, error: null });
-    await expect(invocarFuncion("arca", { accion: "probar_conexion" })).resolves.toEqual({
+    await expect(
+      invocarFuncion("admin-usuarios", { accion: "activar", id: "u1", activo: true }),
+    ).resolves.toEqual({
       ok: true,
     });
-    expect(invoke).toHaveBeenCalledWith("arca", { body: { accion: "probar_conexion" } });
+    expect(invoke).toHaveBeenCalledWith("admin-usuarios", {
+      body: { accion: "activar", id: "u1", activo: true },
+    });
   });
 
   it("propaga el mensaje en español de la función", async () => {
-    const respuesta = new Response(JSON.stringify({ error: "El comprobante ya está autorizado" }), {
+    const respuesta = new Response(JSON.stringify({ error: "No podés desactivarte a vos mismo" }), {
       status: 409,
     });
     invoke.mockResolvedValue({ data: null, error: new FunctionsHttpError(respuesta) });
-    await expect(invocarFuncion("arca", {})).rejects.toThrow("El comprobante ya está autorizado");
+    await expect(invocarFuncion("admin-usuarios", {})).rejects.toThrow(
+      "No podés desactivarte a vos mismo",
+    );
   });
 
   it("errores de red o sin cuerpo: mensaje genérico", async () => {
     invoke.mockResolvedValue({ data: null, error: new FunctionsFetchError({}) });
-    await expect(invocarFuncion("arca", {})).rejects.toThrow(
+    await expect(invocarFuncion("admin-usuarios", {})).rejects.toThrow(
       "No se pudo completar la operación. Intentá de nuevo.",
     );
     invoke.mockResolvedValue({ data: null, error: null });
-    await expect(invocarFuncion("arca", {})).rejects.toThrow(
+    await expect(invocarFuncion("admin-usuarios", {})).rejects.toThrow(
       "No se pudo completar la operación. Intentá de nuevo.",
     );
   });

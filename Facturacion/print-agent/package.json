@@ -1,0 +1,16 @@
+{
+  "name": "agente-impresion-vtv",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Agente de impresión ESC/POS (opción B) de la facturación ARCA del Sistema VTV: escucha en http://localhost:9100",
+  "type": "module",
+  "engines": {
+    "node": ">=18.18"
+  },
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "node-thermal-printer": "4.6.1"
+  }
+}

@@ -1,0 +1,218 @@
+/* Asistente / tutorial a pantalla completa. */
+body.tutorial-abierto {
+  overflow: hidden;
+}
+.tutorial {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  background: var(--fondo, #f5f7fa);
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+}
+.tutorial-cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.6rem 1rem;
+  background: #14532d;
+  color: #fff;
+}
+.tutorial-botones {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.tutorial-progreso {
+  padding: 0.6rem 1rem 0;
+}
+.barra-progreso {
+  height: 12px;
+  background: #e5e7eb;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.barra-progreso .relleno {
+  height: 100%;
+  background: var(--primario, #15803d);
+  transition: width 0.25s;
+}
+.texto-progreso {
+  margin: 0.35rem 0 0;
+  color: var(--suave, #4b5563);
+  font-weight: 600;
+}
+.tutorial-cuerpo {
+  display: flex;
+  gap: 1rem;
+  overflow: hidden;
+  padding: 0.5rem 1rem;
+  min-height: 0;
+}
+.tutorial-indice {
+  flex: 0 0 22rem;
+  overflow: auto;
+  background: #fff;
+  border: 1px solid var(--borde, #d1d5db);
+  border-radius: 10px;
+  padding: 0.75rem;
+}
+.tutorial-indice ol {
+  padding-left: 1.2rem;
+  margin: 0 0 0.75rem;
+}
+.enlace-paso {
+  font: inherit;
+  background: none;
+  border: 0;
+  padding: 0.2rem 0.1rem;
+  text-align: left;
+  cursor: pointer;
+  color: var(--texto, #111827);
+}
+.enlace-paso:hover {
+  text-decoration: underline;
+}
+.enlace-paso.actual {
+  font-weight: 800;
+  color: var(--primario-oscuro, #166534);
+}
+.tutorial-paso {
+  flex: 1;
+  overflow: auto;
+  background: #fff;
+  border: 1px solid var(--borde, #d1d5db);
+  border-radius: 10px;
+  padding: 1rem 1.25rem;
+  min-width: 0;
+}
+.tutorial-paso .parte {
+  margin: 0;
+  color: var(--suave, #4b5563);
+  font-weight: 600;
+}
+.tutorial-paso h2 {
+  font-size: 1.6rem;
+  margin: 0.2rem 0 0.75rem;
+}
+.tutorial-paso p {
+  font-size: 1.08rem;
+  max-width: 60rem;
+}
+.tutorial-figura {
+  display: block;
+  width: 100%;
+  max-width: 60rem;
+  padding: 0;
+  border: 1px solid var(--borde, #d1d5db);
+  border-radius: 10px;
+  background: #fff;
+  cursor: zoom-in;
+}
+.tutorial-figura svg,
+.tutorial-figura img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+}
+figure {
+  margin: 1rem 0;
+}
+figcaption {
+  color: var(--suave, #4b5563);
+  font-size: 0.92rem;
+  margin-top: 0.3rem;
+}
+.tutorial-zoom {
+  position: fixed;
+  inset: 0;
+  z-index: 160;
+  background: rgb(0 0 0 / 0.85);
+  display: grid;
+  place-items: center;
+  padding: 3.5rem 1rem 1rem;
+  cursor: zoom-out;
+}
+.tutorial-zoom svg,
+.tutorial-zoom img {
+  width: min(96vw, 1600px);
+  height: auto;
+  max-height: 88vh;
+  background: #fff;
+  border-radius: 10px;
+}
+.cerrar-zoom {
+  position: fixed;
+  top: 0.75rem;
+  right: 0.75rem;
+}
+.comandos {
+  margin: 1rem 0;
+}
+.comando {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+.comando pre {
+  flex: 1 1 30rem;
+  margin: 0;
+  background: #111827;
+  color: #d1fae5;
+  padding: 0.75rem 1rem;
+  border-radius: 8px;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.comando code {
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 0.95rem;
+}
+.copiado {
+  color: var(--primario-oscuro, #166534);
+  font-weight: 600;
+  align-self: center;
+}
+.checklist {
+  max-width: 60rem;
+}
+.checklist .opcion {
+  font-size: 1.05rem;
+}
+.tutorial-pie {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.6rem 1rem;
+  background: #fff;
+  border-top: 1px solid var(--borde, #d1d5db);
+}
+.tutorial-aviso-guardado {
+  margin: 0;
+  color: #92400e;
+  font-size: 0.92rem;
+  text-align: center;
+}
+@media (max-width: 800px) {
+  .tutorial-cuerpo {
+    flex-direction: column;
+    overflow: auto;
+  }
+  .tutorial-indice {
+    flex: none;
+    max-height: 50vh;
+  }
+  .tutorial-paso {
+    overflow: visible;
+  }
+  .tutorial-paso h2 {
+    font-size: 1.3rem;
+  }
+}

@@ -6,7 +6,6 @@ import { mensajeDeError } from "@/compartido/lib/errores";
 import {
   formatearDia,
   formatearFechaHora,
-  formatearLista,
   formatearMoneda,
   formatearNumero,
 } from "@/compartido/lib/formato";
@@ -73,18 +72,11 @@ function TablaTurnos({ rango }: { rango: RangoFechas }) {
               <TableHeader>
                 <TableRow>
                   <TableHead>Caja</TableHead>
-                  <TableHead>Atendieron</TableHead>
                   <TableHead>Apertura</TableHead>
-                  <TableHead>Abrió</TableHead>
-                  <TableHead>Estado</TableHead>
-                  <TableHead className="text-right">Ventas</TableHead>
-                  <TableHead className="text-right">Efectivo</TableHead>
-                  <TableHead className="text-right">Transferencia</TableHead>
-                  <TableHead className="text-right">Total</TableHead>
-                  <TableHead className="text-right">Gastos</TableHead>
-                  <TableHead className="text-right">Neto</TableHead>
-                  <TableHead className="text-right">Efectivo inicial</TableHead>
+                  <TableHead>Cierre</TableHead>
                   <TableHead className="text-right">Efectivo en caja</TableHead>
+                  <TableHead className="text-right">Transferencia</TableHead>
+                  <TableHead className="text-right">Gastos</TableHead>
                   <TableHead className="text-right">Conteo</TableHead>
                   <TableHead className="text-right">Detalle</TableHead>
                 </TableRow>
@@ -98,48 +90,31 @@ function TablaTurnos({ rango }: { rango: RangoFechas }) {
                     >
                       {t.caja_nombre}
                     </TableCell>
-                    <TableCell data-label="Atendieron" className="max-md:col-span-2">
-                      {t.atendido_por && t.atendido_por.length > 0
-                        ? formatearLista(t.atendido_por)
-                        : "—"}
-                    </TableCell>
                     <TableCell data-label="Apertura" className="whitespace-nowrap">
                       {formatearFechaHora(t.abierto_en)}
                     </TableCell>
-                    <TableCell data-label="Abrió">{t.abierto_por_nombre ?? "—"}</TableCell>
-                    <TableCell data-label="Estado">
-                      {t.abierto ? (
+                    <TableCell
+                      data-label="Cierre"
+                      className="whitespace-nowrap"
+                      data-testid={`cierre-${String(t.id)}`}
+                    >
+                      {t.abierto || !t.cerrado_en ? (
                         <Badge>Abierto</Badge>
                       ) : (
-                        <Badge variant="secondary">Cerrado</Badge>
+                        formatearFechaHora(t.cerrado_en)
                       )}
                     </TableCell>
-                    <TableCell data-label="Ventas" className="text-right tabular-nums">
-                      {formatearNumero(t.ventas_cantidad ?? 0)}
-                    </TableCell>
-                    <TableCell data-label="Efectivo" className="text-right tabular-nums">
-                      {formatearMoneda(t.ventas_efectivo)}
+                    <TableCell
+                      data-label="Efectivo en caja"
+                      className="text-right font-medium tabular-nums max-md:text-base"
+                    >
+                      {t.efectivo_en_caja === null ? "—" : formatearMoneda(t.efectivo_en_caja)}
                     </TableCell>
                     <TableCell data-label="Transferencia" className="text-right tabular-nums">
                       {formatearMoneda(t.ventas_transferencia)}
                     </TableCell>
-                    <TableCell
-                      data-label="Total"
-                      className="text-right font-medium tabular-nums max-md:text-base"
-                    >
-                      {formatearMoneda(t.ventas_total)}
-                    </TableCell>
                     <TableCell data-label="Gastos" className="text-right tabular-nums">
                       {formatearMoneda(t.gastos_total)}
-                    </TableCell>
-                    <TableCell data-label="Neto" className="text-right font-medium tabular-nums">
-                      {formatearMoneda(t.neto)}
-                    </TableCell>
-                    <TableCell data-label="Efectivo inicial" className="text-right tabular-nums">
-                      {t.efectivo_inicial === null ? "—" : formatearMoneda(t.efectivo_inicial)}
-                    </TableCell>
-                    <TableCell data-label="Efectivo en caja" className="text-right tabular-nums">
-                      {t.efectivo_en_caja === null ? "—" : formatearMoneda(t.efectivo_en_caja)}
                     </TableCell>
                     <TableCell data-label="Conteo" className="text-right tabular-nums">
                       <DiferenciaCierre

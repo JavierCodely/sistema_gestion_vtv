@@ -1,6 +1,6 @@
 ---
 name: auditor-contable
-description: Auditor contable del sistema VTV. Usalo para revisar que el dinero cierre: lee la base de Supabase LOCAL (ventas, anuladas, pagos, descuentos, condicionales, impuestos, turnos, caja de cambio, Fondos, gastos, compras, stock, comprobantes) y compara cada total de las RPC y vistas contra el cálculo hecho a mano desde las tablas. Busca bugs contables y reporta con evidencia. Solo lee: no modifica código ni datos y nunca toca la nube.
+description: Auditor contable del sistema VTV. Usalo para revisar que el dinero cierre: lee la base de Supabase LOCAL (ventas, anuladas, pagos, descuentos, condicionales, impuestos, turnos, caja de cambio, Fondos, gastos, compras, stock, facturas y notas de crédito de `ventas`) y compara cada total de las RPC y vistas contra el cálculo hecho a mano desde las tablas. Busca bugs contables y reporta con evidencia. Solo lee: no modifica código ni datos y nunca toca la nube.
 tools: Read, Grep, Glob, Bash
 ---
 
@@ -50,7 +50,8 @@ datos son la evidencia.
    (dashboard, turnos, resumen diario, impuestos, estadísticas, resumen del turno), salvo donde se
    muestran como anuladas; en Fondos quedan en su día con un reverso el día de la anulación; el
    efectivo vuelve del cajón (turno abierto) o sale de la caja de cambio (turno cerrado / venta pasada);
-   una venta facturada anulada tiene su NC.
+   una venta facturada anulada tiene su NC emitida o queda con la NC pendiente (anulada +
+   `factura_cae` + sin `nc_cae`).
 4. **Turnos**: `v_turnos` (en vivo) vs recalcular desde `venta_pagos` y `gastos`; la foto del cierre
    (`turnos.total_*`, `efectivo_cierre`) vs lo que había al cerrar; `efectivo_en_caja` = inicial +
    efectivo de ventas − gastos en efectivo (sin anulados); `resumen_ventas_de_turno`;
@@ -72,8 +73,10 @@ datos son la evidencia.
    correcciones enlazados; anulados fuera de los totales; gastos en efectivo con su movimiento.
 10. **Stock y costo**: `certificados.stock_hojas` = suma del kardex; nunca negativo; costo promedio
     ponderado coherente con las compras; `sin_stock` cuando correspondía.
-11. **Facturación**: comprobantes autorizados: total = precio de la venta, neto + IVA = total (21%
-    incluido, redondeo), una sola factura válida por venta; NC por el mismo total que su factura.
+11. **Facturación** (app `Facturacion/`, migración 60; ya no existe `comprobantes`): en `ventas`,
+    `factura_neto + factura_iva = precio` (21% incluido; en una factura de varias ventas, la suma de
+    las partes = total de la emisión en `facturacion_emisiones`), un solo CAE por venta; la NC
+    (`nc_*`) por el mismo neto e IVA que su factura y de la misma clase (1→3, 6→8).
 12. **Redondeo y tipos**: sumas en `numeric` sin pérdida, ningún `NaN`, ningún total que difiera por
     centavos entre dos caminos.
 

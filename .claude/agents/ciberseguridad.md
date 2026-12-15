@@ -24,6 +24,10 @@ luego un visitante anónimo con la anon key (que es pública por diseño).
 2. **Edge Functions** (`supabase/functions/`): autenticación y autorización del llamador, uso del
    service role, validación de entrada, CORS, mensajes de error que filtren información,
    escalamiento (admin que se quita permisos, último admin), enumeración de usuarios.
+2b. **App de facturación `Facturacion/`** (Node + Express, usa la service_role): que la clave nunca
+   llegue al navegador ni a git, que la API exija sesión de un usuario activo autorizado, que solo
+   llame a las RPC `_facturacion_*` (EXECUTE solo de service_role) y que certificados/claves de ARCA
+   (`Facturacion/certs/`) queden fuera de git. Ver `Facturacion/PROMPT.md`.
 3. **Auth y configuración** (`supabase/config.toml`): signup público, largo mínimo de contraseña,
    confirmación de email, rate limits, expiración de JWT, refresh tokens.
 4. **Secretos**: claves, contraseñas o tokens commiteados (`git log -p`, `.env*`, seed). Distinguir

@@ -170,12 +170,14 @@ test("turno completo: el admin abre la caja con efectivo inicial, el cajero vend
     .getByRole("region", { name: "Historial de turnos" })
     .getByRole("row")
     .filter({ hasText: caja });
+  // Caja, apertura, cierre ("Abierto"), efectivo en caja, transferencia, gastos y conteo
   await expect(filaTurno).toContainText("Abierto");
-  // Atendió el cajero; lo abrió el admin
-  await expect(filaTurno).toContainText(`Cajero ${sufijo}`);
-  await expect(filaTurno).toContainText("Ana Administradora");
-  await expect(filaTurno).toContainText("50.000,00");
+  await expect(filaTurno).toContainText("35.000,00");
+  await expect(filaTurno).toContainText("25.000,00");
   await filaTurno.getByRole("link", { name: /^Ver turno/ }).click();
+  // Atendió el cajero; lo abrió el admin (en el detalle)
+  await expect(page.getByText(new RegExp(`Atendieron: .*Cajero ${sufijo}`))).toBeVisible();
+  await expect(page.getByText(/por Ana Administradora/)).toBeVisible();
   await expect(page.getByTestId("total-Efectivo")).toHaveText(/25\.000,00/);
   await expect(page.getByTestId("total-Transferencia")).toHaveText(/25\.000,00/);
   await expect(page.getByTestId("total-Tarjeta")).toHaveCount(0);

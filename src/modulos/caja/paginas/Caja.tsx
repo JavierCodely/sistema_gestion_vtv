@@ -6,8 +6,6 @@ import { formatearFechaHora, formatearMoneda } from "@/compartido/lib/formato";
 import { Alert, AlertDescription } from "@/compartido/ui/alert";
 import { Button } from "@/compartido/ui/button";
 import { useAuth } from "@/modulos/auth/contexto";
-import { useComprobantesDeTurno } from "@/modulos/facturacion/api/consultas";
-import { FacturaDeVenta } from "@/modulos/facturacion/componentes/FacturaDeVenta";
 import { useGastosDeTurno } from "@/modulos/gastos/api/consultas";
 import { DialogoGasto } from "@/modulos/gastos/componentes/DialogoGasto";
 import { TablaGastos } from "@/modulos/gastos/componentes/TablaGastos";
@@ -20,6 +18,7 @@ import {
   type CajaAbierta,
   type Venta,
 } from "../api/consultas";
+import { useVentasEnVivo } from "../api/tiempo-real";
 import { DialogoAnularVenta } from "../componentes/DialogoAnularVenta";
 import { ElegirCaja } from "../componentes/ElegirCaja";
 import { FormularioVenta } from "../componentes/FormularioVenta";
@@ -71,6 +70,9 @@ function CajaDeTrabajo({
   onTurnoNoDisponible: (mensaje: string) => void;
 }) {
   const [vista, setVista] = useState<Vista>("ventas");
+  // Ventas, gastos y facturas en vivo (Realtime con la RLS de cada uno): si otro usuario vende en la
+  // caja o la app `Facturacion/` factura una venta, el historial se actualiza solo.
+  useVentasEnVivo();
 
   return (
     <section className="flex flex-col gap-6">
@@ -196,7 +198,7 @@ function EfectivoDeLaCaja({ turnoId }: { turnoId: number }) {
 
 /**
  * Historial de la caja: efectivo inicial y en caja, búsqueda por patente (desde 3 caracteres, solo las ventas de
- * este turno) y las ventas con factura y "Anular". El cajero anula solo las suyas (la BD lo controla);
+ * este turno) y las ventas (con el estado de su factura) y "Anular". El cajero anula solo las suyas (la BD lo controla);
  * el admin, cualquiera.
  */
 function PanelHistorial({
@@ -209,14 +211,8 @@ function PanelHistorial({
   usuarioId: string;
 }) {
   const ventas = useVentasDeTurno(turnoId);
-  const comprobantes = useComprobantesDeTurno(turnoId);
   const [filtro, setFiltro] = useState<FiltroVentas>(SIN_FILTROS);
   const [anulando, setAnulando] = useState<Venta | null>(null);
-
-  const facturada = (venta: Venta) =>
-    comprobantes.data?.some(
-      (c) => c.venta_id === venta.id && c.tipo === "factura" && c.estado === "autorizado",
-    ) ?? false;
 
   return (
     <section aria-labelledby="titulo-ventas" className="flex min-w-0 flex-col gap-3">
@@ -237,7 +233,6 @@ function PanelHistorial({
         <MensajeError error={ventas.error} />
       ) : (
         <>
-          {comprobantes.isError && <MensajeError error={comprobantes.error} />}
           <div className="[&_table]:text-lg">
             <TablaVentas
               ventas={filtrarVentas(ventas.data, filtro)}
@@ -246,13 +241,6 @@ function PanelHistorial({
               }
               acciones={(venta) => (
                 <div className="flex flex-wrap items-center justify-end gap-2">
-                  {comprobantes.data && (
-                    <FacturaDeVenta
-                      venta={venta}
-                      anulada={venta.anulada}
-                      comprobantes={comprobantes.data.filter((c) => c.venta_id === venta.id)}
-                    />
-                  )}
                   {!venta.anulada && (esAdmin || venta.usuario_id === usuarioId) && (
                     <Button
                       variant="outline"
@@ -276,8 +264,6 @@ function PanelHistorial({
       {anulando && (
         <DialogoAnularVenta
           venta={anulando}
-          emitirNotaDeCredito={esAdmin}
-          facturada={facturada(anulando)}
           onCerrar={() => {
             setAnulando(null);
           }}
@@ -381,10 +367,22 @@ export function Caja() {
     );
   }
   if (cajas.isPending) return <Cargando texto="Cargando las cajas abiertas…" />;
-  if (cajas.isError) return <MensajeError error={cajas.error} />;
+  // Si falla una reconsulta (cada 15 s) se sigue con la última lista: cortar la pantalla haría perder
+  // la venta a medio cargar. Si la caja se cerró mientras tanto, la venta la rechaza la BD y se vuelve
+  // a elegir con el aviso. Sin ninguna lista leída, el error.
+  const lista = cajas.data;
+  if (lista === undefined) return <MensajeError error={cajas.error} />;
+  const avisoSinActualizar = cajas.isError ? (
+    <Alert variant="destructive" className="mb-4" data-testid="cajas-sin-actualizar">
+      <AlertDescription>
+        No se pudo actualizar la lista de cajas abiertas ({mensajeDeError(cajas.error)}). Se vuelve
+        a intentar sola; mientras tanto podés seguir trabajando.
+      </AlertDescription>
+    </Alert>
+  ) : null;
 
   const esAdmin = perfil.rol === "admin";
-  const estado = estadoEleccion(cajas.data, eleccion);
+  const estado = estadoEleccion(lista, eleccion);
 
   function elegir(caja: CajaAbierta) {
     guardarCajaElegida(caja.caja_id);
@@ -393,21 +391,25 @@ export function Caja() {
 
   if (estado.tipo === "trabajando") {
     return (
-      <CajaDeTrabajo
-        caja={estado.caja}
-        cajas={cajas.data}
-        esAdmin={esAdmin}
-        usuarioId={perfil.id}
-        onCambiarCaja={elegir}
-        onTurnoNoDisponible={(mensaje) => {
-          setEleccion({ ...aEleccion(estado.caja), aviso: mensaje });
-        }}
-      />
+      <>
+        {avisoSinActualizar}
+        <CajaDeTrabajo
+          caja={estado.caja}
+          cajas={lista}
+          esAdmin={esAdmin}
+          usuarioId={perfil.id}
+          onCambiarCaja={elegir}
+          onTurnoNoDisponible={(mensaje) => {
+            setEleccion({ ...aEleccion(estado.caja), aviso: mensaje });
+          }}
+        />
+      </>
     );
   }
-  if (cajas.data.length === 0) {
+  if (lista.length === 0) {
     return (
       <div className="flex flex-col gap-4">
+        {avisoSinActualizar}
         {estado.aviso && (
           <Alert variant="destructive" className="mx-auto w-full max-w-xl">
             <AlertDescription>{estado.aviso}</AlertDescription>
@@ -417,5 +419,10 @@ export function Caja() {
       </div>
     );
   }
-  return <ElegirCaja cajas={cajas.data} aviso={estado.aviso} onElegir={elegir} />;
+  return (
+    <>
+      {avisoSinActualizar}
+      <ElegirCaja cajas={lista} aviso={estado.aviso} onElegir={elegir} />
+    </>
+  );
 }

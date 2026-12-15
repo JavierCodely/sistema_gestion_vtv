@@ -5,13 +5,14 @@ import { CLAVE_CAJA_ELEGIDA } from "@/modulos/caja/lib/caja-elegida";
 import { authDePrueba, perfilDePrueba, renderRuta } from "@tests/soporte/render";
 import {
   argumentosRpc,
+  canales,
   conFiltro,
+  emitirCambio,
   reiniciarSupabaseFalso,
   responder,
   responderRpc,
 } from "@tests/soporte/supabase-falso";
-import { comprobanteDePrueba } from "../facturacion/datos";
-import { CAJERO_ID, ventaDePrueba } from "../ventas/datos";
+import { CAJERO_ID, responderFacturaActual, ventaDePrueba } from "../ventas/datos";
 
 vi.mock("@/compartido/lib/supabase", async () => ({
   supabase: (await import("@tests/soporte/supabase-falso")).supabaseFalso,
@@ -47,7 +48,6 @@ async function venderConTransferencia() {
 beforeEach(() => {
   reiniciarSupabaseFalso();
   localStorage.clear();
-  responder("v_comprobantes", "select", { data: [] });
   responder("v_movimientos_caja", "select", { data: [] });
   responder("ventas", "select", { data: [] });
   responderRpc("condicionales_de_patente", { data: [] });
@@ -212,6 +212,27 @@ describe("Caja: elegir en qué caja se trabaja", () => {
       await screen.findByRole("heading", { name: "No hay cajas abiertas" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("ya se cerró");
+  });
+
+  it("si falla una relectura de las cajas abiertas, sigue trabajando con la última lista y lo avisa", async () => {
+    cajasAbiertas([CAJA_1]);
+    responderRpc("registrar_venta", {
+      error: { code: "P0001", message: "El servicio no existe o está desactivado" },
+    });
+    renderRuta("/caja", cajero());
+    await screen.findByRole("heading", { name: "Caja 1" });
+    // Corte de red: la relectura (acá, tras el rechazo) falla. Antes se perdía toda la pantalla.
+    responder("v_turnos_abiertos", "select", {
+      error: { message: "Failed to fetch" },
+    });
+    await venderConTransferencia();
+    expect(await screen.findByTestId("cajas-sin-actualizar")).toHaveTextContent(
+      "No se pudo actualizar la lista de cajas abiertas",
+    );
+    expect(screen.getByRole("heading", { name: "Caja 1" })).toBeInTheDocument();
+    // La venta en curso no se perdió: sigue en su paso, con el motivo del rechazo.
+    expect(screen.getByText(/El servicio no existe o está desactivado/)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "¿En qué caja estás trabajando?" })).toBeNull();
   });
 
   it("si la caja elegida desaparece de la lista de abiertas, vuelve a elegir con un aviso", async () => {
@@ -456,23 +477,33 @@ describe("Caja: historial y gastos de la caja (de todos; el único total es el e
     expect(ids()).toEqual(["venta-1"]);
   });
 
-  it("HISTORIAL: el cajero anula su venta con motivo y la nota de crédito queda para el admin", async () => {
+  it("HISTORIAL: el cajero anula su venta facturada con motivo y la nota de crédito queda pendiente", async () => {
     cajasAbiertas([CAJA_1]);
-    responder("ventas", "select", {
-      data: [ventaDePrueba({ id: 2, medio_pago: "transferencia" })],
+    const facturada = ventaDePrueba({
+      id: 2,
+      medio_pago: "transferencia",
+      factura_tipo: 6,
+      factura_pto_vta: 3,
+      factura_numero: 40,
     });
-    responder("v_comprobantes", "select", {
-      data: [comprobanteDePrueba({ id: 40, venta_id: 2 })],
-    });
+    responder("ventas", "select", { data: [facturada] });
+    responderFacturaActual(facturada);
     responderRpc("nombre_usuario", { data: "Cajero Prueba" });
     responderRpc("anular_venta", { data: { id: 2, anulada: true } });
     renderRuta("/caja", cajero());
 
     await userEvent.click(await screen.findByRole("tab", { name: "Historial" }));
+    // La columna "Factura" muestra la que emitió la app de facturación (sin botones de facturar).
+    expect(await screen.findByTestId("venta-2")).toHaveTextContent("Factura B 00003-00000040");
+    expect(screen.queryByRole("button", { name: /Facturar/ })).not.toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Anular venta N° 2" }));
     const dialogo = await screen.findByRole("dialog", { name: "Anular venta N° 2" });
+    // El estado de la factura se relee al abrir: hasta tenerlo no se puede confirmar.
+    await waitFor(() => {
+      expect(within(dialogo).getByRole("button", { name: "Anular venta" })).toBeEnabled();
+    });
     expect(dialogo).toHaveTextContent(
-      "Está facturada: la nota de crédito queda pendiente y la emite el administrador.",
+      "Está facturada (Factura B 00003-00000040): la nota de crédito queda pendiente y se emite desde la app de facturación.",
     );
     await userEvent.type(within(dialogo).getByLabelText("Motivo"), "Se cargó mal");
     await userEvent.click(within(dialogo).getByRole("button", { name: "Anular venta" }));
@@ -480,6 +511,27 @@ describe("Caja: historial y gastos de la caja (de todos; el único total es el e
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
     expect(argumentosRpc("anular_venta")).toEqual({ p_venta_id: 2, p_motivo: "Se cargó mal" });
+  });
+
+  it("HISTORIAL: se actualiza en vivo cuando la app de facturación factura una venta", async () => {
+    cajasAbiertas([CAJA_1]);
+    responder("ventas", "select", { data: [ventaDePrueba({ id: 2 })] });
+    responderRpc("nombre_usuario", { data: "Cajero Prueba" });
+    responderRpc("facturacion_en_homologacion", { data: true });
+    renderRuta("/caja", cajero());
+
+    await userEvent.click(await screen.findByRole("tab", { name: "Historial" }));
+    const fila = await screen.findByTestId("venta-2");
+    expect(fila).not.toHaveTextContent("Factura B");
+    // La caja escucha los cambios de `ventas` (Realtime, con la RLS del cajero).
+    expect(canales.some((c) => !c.cerrado && c.tablas.includes("ventas"))).toBe(true);
+
+    responder("ventas", "select", {
+      data: [ventaDePrueba({ id: 2, factura_tipo: 6, factura_pto_vta: 3, factura_numero: 40 })],
+    });
+    emitirCambio("ventas");
+    expect(await within(fila).findByText("Factura B 00003-00000040")).toBeInTheDocument();
+    expect(within(fila).getByText("Prueba (homologación)")).toBeInTheDocument();
   });
 
   it("HISTORIAL: el admin atendiendo la caja puede anular cualquier venta", async () => {

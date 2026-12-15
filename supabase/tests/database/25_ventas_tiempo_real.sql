@@ -16,8 +16,8 @@ select ok(not has_function_privilege('anon', 'public.resumen_turnos(date, date)'
 select is(
   (select array_agg(tablename::text order by tablename) from pg_publication_tables
    where pubname = 'supabase_realtime' and schemaname = 'public'),
-  array['alertas', 'comprobantes', 'gastos', 'turnos', 'venta_pagos', 'ventas'],
-  'Realtime publica alertas, comprobantes, gastos, turnos, venta_pagos y ventas');
+  array['alertas', 'gastos', 'turnos', 'venta_pagos', 'ventas'],
+  'Realtime publica alertas, gastos, turnos, venta_pagos y ventas (comprobantes se quitó en la migración 59)');
 -- Realtime solo envía las columnas con SELECT del suscriptor: los costos no tienen grant.
 select ok(not has_column_privilege('authenticated', 'public.ventas', 'costo_certificado', 'select'),
   'el costo de la venta no es legible, así que Realtime no lo envía');

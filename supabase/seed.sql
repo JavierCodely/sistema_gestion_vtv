@@ -46,3 +46,8 @@ union all
 select 'Moto', id, 12000, true from public.categorias_servicio where nombre = 'Motos'
 union all
 select 'Reverificación', id, 0, false from public.categorias_servicio where nombre = 'Vehicular';
+
+-- Rol de la app Facturacion/ (migración 62): en la nube el admin le pone LOGIN y contraseña a mano
+-- (supabase/produccion/61_rol_facturacion.sql). En local, contraseña fija para los tests:
+--   postgresql://facturacion_app:facturacion_local@127.0.0.1:54322/postgres
+alter role facturacion_app login password 'facturacion_local';

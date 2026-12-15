@@ -15,7 +15,7 @@ import { Button } from "@/compartido/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/compartido/ui/card";
 import { DialogoCerrarTurno } from "@/modulos/caja/componentes/DialogoCerrarTurno";
 import { useTurno, type Turno } from "../api/consultas";
-import { useVentasEnVivo } from "../api/tiempo-real";
+import { useVentasEnVivo } from "@/modulos/caja/api/tiempo-real";
 import { DiferenciaCierre } from "../componentes/DiferenciaCierre";
 import { EstadoConexion } from "../componentes/EstadoConexion";
 import { TotalesVentas } from "../componentes/TotalesVentas";
@@ -129,7 +129,7 @@ function EfectivoDeCaja({ turno }: { turno: Turno }) {
   );
 }
 
-/** Un turno: totales, ventas (con anulación) y cierre si quedó abierto. Solo admin. */
+/** Un turno: totales, ventas (con anulación), gastos y cierre si quedó abierto. Solo admin. */
 export function DetalleTurno() {
   const id = Number(useParams().id);
   const idValido = Number.isInteger(id) && id > 0;
@@ -207,7 +207,7 @@ export function DetalleTurno() {
 
             <section aria-labelledby="titulo-ventas-turno" className="flex flex-col gap-3">
               <h2 id="titulo-ventas-turno" className="text-lg font-semibold">
-                Ventas
+                Ventas y gastos
               </h2>
               <VentasDelTurno turnoId={turno.data.id} />
             </section>

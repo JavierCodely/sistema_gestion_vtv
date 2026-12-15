@@ -27,6 +27,10 @@ en especial §3 (principios), §5 (contrato de RPC) y §6 (vistas).
   el buscador de Ventas con autofoco). Gastos en `v_movimientos_caja` en **rojo y negativo**;
   anulados tachados.
 - Textos de UI en español rioplatense.
+- **Facturación**: la app principal no factura ni emite notas de crédito (se quitó la Edge Function
+  `arca`, migración 59). Solo muestra la columna "Factura" de las ventas (`estadoFactura`,
+  `caja/lib/factura.ts`). Las pantallas de facturación son de la app `Facturacion/` (agente
+  `facturador-ui`).
 
 ## Tests (obligatorios en cada entrega)
 - Vitest + Testing Library en `tests/unit/` (espejando `src/`) para hooks, lógica y componentes.

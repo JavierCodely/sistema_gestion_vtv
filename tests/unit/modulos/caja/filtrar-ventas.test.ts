@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   categoriasDeVentas,
+  filtrarGastos,
   filtrarVentas,
   hayFiltros,
   SIN_FILTROS,
@@ -59,6 +60,27 @@ describe("categoriasDeVentas", () => {
     expect(categoriasDeVentas([...VENTAS].reverse())).toEqual([
       { id: 1, nombre: "Autos" },
       { id: 2, nombre: "Motos" },
+    ]);
+  });
+});
+
+describe("filtrarGastos", () => {
+  const GASTOS = [
+    { id: 3, medio: "efectivo" },
+    { id: 2, medio: "transferencia" },
+    { id: 1, medio: "efectivo" },
+  ];
+
+  it("sin medio devuelve todos; con medio, los pagados con ese medio; mixto, ninguno", () => {
+    expect(ids(filtrarGastos(GASTOS, SIN_FILTROS))).toEqual([3, 2, 1]);
+    expect(ids(filtrarGastos(GASTOS, { ...SIN_FILTROS, medio: "efectivo" }))).toEqual([3, 1]);
+    expect(ids(filtrarGastos(GASTOS, { ...SIN_FILTROS, medio: "transferencia" }))).toEqual([2]);
+    expect(filtrarGastos(GASTOS, { ...SIN_FILTROS, medio: "mixto" })).toEqual([]);
+  });
+
+  it("la patente y la categoría no filtran gastos", () => {
+    expect(ids(filtrarGastos(GASTOS, { ...SIN_FILTROS, patente: "AB1", categoriaId: 4 }))).toEqual([
+      3, 2, 1,
     ]);
   });
 });

@@ -4,8 +4,6 @@ import {
   ChartColumn,
   ClipboardList,
   FileText,
-  FileCheck,
-  KeyRound,
   Landmark,
   LayoutDashboard,
   Menu,
@@ -45,7 +43,6 @@ const MENU_ADMIN: ItemMenu[] = [
   { a: "/admin/estadisticas", texto: "Estadísticas", icono: ChartColumn },
   { a: "/admin/ventas", texto: "Ventas", icono: Receipt },
   { a: "/admin/patentes", texto: "Patentes", icono: Car },
-  { a: "/admin/facturacion", texto: "Facturación", icono: FileCheck },
   { a: "/admin/alertas", texto: "Alertas", icono: Bell },
   { a: "/admin/usuarios", texto: "Usuarios", icono: Users },
   { a: "/admin/cajas", texto: "Cajas", icono: Store },
@@ -55,7 +52,6 @@ const MENU_ADMIN: ItemMenu[] = [
   { a: "/admin/certificados", texto: "Certificados", icono: FileText },
   { a: "/admin/gastos", texto: "Gastos", icono: Wallet },
   { a: "/admin/fondos", texto: "Fondos", icono: Landmark },
-  { a: "/admin/arca", texto: "Configuración ARCA", icono: KeyRound },
 ];
 
 /** Links del menú. `onNavegar` cierra el panel del celular al elegir una pantalla. */

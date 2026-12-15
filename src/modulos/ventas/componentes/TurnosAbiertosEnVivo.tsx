@@ -38,7 +38,7 @@ function TurnoAbierto({ turno }: { turno: Turno }) {
         efectivoEnCaja={turno.efectivo_en_caja}
       />
       <section className="flex flex-col gap-2" aria-label={`Ventas de ${turno.caja_nombre}`}>
-        <h3 className="font-semibold">Ventas realizadas</h3>
+        <h3 className="font-semibold">Ventas y gastos</h3>
         <VentasDelTurno turnoId={turno.id} />
       </section>
     </div>

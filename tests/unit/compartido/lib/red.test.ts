@@ -25,7 +25,9 @@ describe("fetchConLimite", () => {
   it("las Edge Functions tienen su propio límite, más largo", async () => {
     const f = fetchConLimite({ base: colgado, pedidoMs: 20, funcionMs: 80 });
     const inicio = Date.now();
-    await expect(f(new URL("http://127.0.0.1:54321/functions/v1/arca"))).rejects.toMatchObject({
+    await expect(
+      f(new URL("http://127.0.0.1:54321/functions/v1/admin-usuarios")),
+    ).rejects.toMatchObject({
       name: "TimeoutError",
     });
     expect(Date.now() - inicio).toBeGreaterThanOrEqual(70);

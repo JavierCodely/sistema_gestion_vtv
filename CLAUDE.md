@@ -7,6 +7,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Sistema de ventas para una planta de VTV (Argentina). Se cobran servicios; cada servicio
 puede consumir una **hoja de certificado** comprada por caja/libreta. Hay cajas con turnos,
 una **caja de efectivo para cambio única y compartida**, gastos por categorías y reportes.
+La **facturación electrónica ARCA** es una app aparte, `Facturacion/` (Node + Express + `@arcasdk/core`,
+misma base; ver `Facturacion/PROMPT.md` y §9): la app principal no factura, solo muestra el estado.
 
 Stack: Supabase (Postgres 17 + Auth + Realtime + Edge Functions). El frontend
 (Vite + React + TS strict + Tailwind + shadcn + TanStack Query) se construye por fases (§8).
@@ -34,9 +36,9 @@ Primera vez: `npm install` → `npx playwright install chromium` → `npm run db
 | `npm run db:types` | Regenera `src/types/database.ts`. **Correrlo tras cada migración** |
 | `npm run test:db` | Tests pgTAP (`supabase/tests/database/*.sql`) |
 | `npm run test:produccion` | Tests de los scripts de `supabase/produccion/` (hoy `60_control_cierres.sql`, ver `docs/CONTROL_CIERRES.md`): lo corren tal cual contra la BD local en una transacción con ROLLBACK |
-| `npm run test:functions` | Tests de integración de Edge Functions (node:test, un archivo a la vez); `arca` corre contra el simulador |
-| `npm run arca:simulador` | Simulador de ARCA (WSAA + WSFEv1) en `:54399` para probar la facturación en local. **Nunca ARCA real en tests** |
-| `npm run verificar` (= `verify`) | typecheck + lint + format + SQL de producción al día + unit + build + db:reset + pgTAP + scripts de producción + funciones + E2E. **Debe pasar antes de entregar cualquier cambio** |
+| `npm run test:functions` | Tests de integración de Edge Functions (node:test, un archivo a la vez; hoy `admin-usuarios`) |
+| `npm run facturacion:test` | Tests de la app `Facturacion/` (`npm ci` de sus dependencias; API con un ARCA falso contra el Supabase local con el rol `facturacion_app` + interfaz + print-agent; sin `.env` ni service_role). **Nunca ARCA real** |
+| `npm run verificar` (= `verify`) | typecheck + lint + format + SQL de producción al día + unit + build + db:reset + pgTAP + scripts de producción + funciones + Facturacion + E2E. **Debe pasar antes de entregar cualquier cambio**. Corre en 6 partes, una por proceso (`scripts/verificar.mjs`, para no agotar la RAM; Vitest con 2 workers): `-- --lista`, `-- --desde N` (retomar), `-- --solo N`; cada una suelta como `verificar:<n>-<nombre>` |
 
 - Un test unitario: `npx vitest run tests/unit/compartido/lib/formato.test.ts` (o `-t "nombre"`).
 - Un E2E: `npx playwright test tests/e2e/auth.spec.ts` (o `-g "nombre"`).
@@ -71,7 +73,7 @@ src/
     componentes/           Cargando, Campo, ErrorFormulario, SelectorRango (Desde/Hasta de los reportes), FiltroPeriodo (Año + Mes + Turno)…
     lib/                   supabase, formato (ARS / hora AR / hoyEnArgentina), errores, validaciones, query-client, salud, claves-descuentos, claves-impuestos, periodo (Año/Mes y semana actual), paginacion, rango-fechas (mesActual, revisarRango)
     tipos.ts               Rol, Perfil, Tablas, Enums (derivados de types/database.ts)
-  modulos/<modulo>/        una carpeta por área de negocio: auth, usuarios, panel-admin, caja, cajas, servicios, certificados, ventas, facturacion, gastos, fondos (caja de cambio + transferencia), descuentos, impuestos, dashboard, estadisticas
+  modulos/<modulo>/        una carpeta por área de negocio: auth, usuarios, panel-admin, caja, cajas, servicios, certificados, ventas, gastos, fondos (caja de cambio + transferencia), descuentos, impuestos, dashboard, estadisticas
     api/                   acceso a datos: llamadas RPC/Edge Functions + hooks TanStack Query
     componentes/           un componente por archivo
     lib/                   lógica pura del módulo (validaciones, mapeos)
@@ -101,7 +103,23 @@ supabase/tests/            pgTAP y tests de Edge Functions (la CLI de Supabase e
   y "Condicional vencida: se cobró de nuevo". El medio se muestra con `MedioDeVenta` ("Mixto" +
   detalle "Efectivo $ 5.000,00 + Transferencia $ 13.000,00" cuando `medio_pago` es NULL) y el descuento con
   `DescuentoDeVenta` (nombre, −monto, precio de lista; "—" sin descuento). Nunca indexar por
-  `medio_pago` sin contemplar NULL. `COLUMNAS_VENTA` trae también `categoria_id` y
+  `medio_pago` sin contemplar NULL. Columna **"Factura"** (decisión 2026-12-09, migración 60;
+  `estadoFactura` de `caja/lib/factura.ts`): `COLUMNAS_VENTA` trae `factura_tipo`, `factura_pto_vta`,
+  `factura_numero` y `nc_cae` y muestra "Factura A|B 00003-00000012" (tipo 1 = A, 6 = B; punto de venta
+  en 5 dígitos, número en 8), con "NC pendiente" si está anulada y sin `nc_cae` o "NC emitida" si lo
+  tiene; "—" sin factura. Sin botones: factura y NC las emite la app `Facturacion/`. **Homologación**
+  (migración 62): `useFacturacionEnHomologacion` (`caja/api`, RPC `facturacion_en_homologacion()`,
+  releída cada minuto y al llegar un evento de tiempo real) → `estadoFactura(venta, enHomologacion)`
+  marca la factura con el badge "Prueba (homologación)" en `TablaVentas` y "(de prueba, homologación)"
+  en los avisos (`textoFactura`); solo si la venta tiene factura, y si la consulta falla la tabla se
+  muestra igual, sin la marca. **En vivo también en `/caja`**: `CajaDeTrabajo` usa `useVentasEnVivo`
+  (con la RLS del cajero), así la columna cambia sola cuando la app `Facturacion/` factura o emite la NC.
+  **Anular** (`DialogoAnularVenta`) relee al abrir el estado de la factura de esa venta
+  (`useFacturaDeVenta`, `staleTime: 0`) y no deja confirmar hasta tenerlo ("Revisando si la venta está
+  facturada…"; si falla, el error y "Reintentar"): el aviso de "NC pendiente" nunca sale de una lista
+  vieja (si la venta ya no se puede leer, usa la de la lista y decide la BD). En los tests unitarios,
+  `responderFacturaActual(venta)` (`tests/unit/modulos/ventas/datos.ts`) responde esa relectura. `COLUMNAS_VENTA`
+  trae también `categoria_id` y
   `categorias_servicio(nombre)`: el historial de la caja y las ventas de un turno del admin
   (`VentasDelTurno`) usan `FiltrosVentas` (`caja/componentes`; patente desde 3 caracteres, categoría
   —las de las ventas de la lista— y medio de pago: una mixta aparece en cada medio que usó, "Mixto"
@@ -198,7 +216,7 @@ supabase/tests/            pgTAP y tests de Edge Functions (la CLI de Supabase e
   costos ni stock: llama RPC y lee vistas.
 - **Lecturas**: el cliente lee tablas/vistas con RLS. Todas las vistas son
   `security_invoker = true` (el admin ve todo; el cajero, lo que pasó en los turnos **abiertos** de
-  todas las cajas —ventas, `venta_pagos`, gastos, comprobantes—; de los turnos cerrados nada,
+  todas las cajas —ventas, `venta_pagos`, gastos—; de los turnos cerrados nada,
   migración 33). `turnos` y `v_turnos` son **solo admin**: el cajero no lee el efectivo, las
   observaciones ni los totales de ningún turno; elige la caja con `v_turnos_abiertos` (sin dinero, lee
   de la RPC `turnos_abiertos()`) y las políticas preguntan con `turno_abierto(id)` (nunca un `exists`
@@ -217,7 +235,7 @@ supabase/tests/            pgTAP y tests de Edge Functions (la CLI de Supabase e
 - **CRUD simple de catálogo** (cajas, categorías de servicio, servicios, certificados,
   categorías de gasto, descuentos, impuestos): el admin escribe directo en la tabla, con **grants por columna**
   (ej. `certificados.stock_hojas` y `costo_promedio` no son editables por nadie).
-- **Usuarios**: alta, rol, activación y contraseña solo vía Edge Function `admin-usuarios`
+- **Usuarios**: alta, rol, activación, permiso para facturar (`puede_facturar`, migración 62) y contraseña solo vía Edge Function `admin-usuarios`
   (usa service role). El perfil se crea por trigger desde `auth.users`
   (`user_metadata.nombre`, `app_metadata.rol`). Un trigger impide quedarse sin admin activo.
 - **Efectivo**: todo movimiento de la caja de cambio (`caja_efectivo`, la caja general) pasa por
@@ -331,6 +349,11 @@ supabase/tests/            pgTAP y tests de Edge Functions (la CLI de Supabase e
 | 56 | `efectivo_inicial_de_turno` | `efectivo_inicial_de_turno()` (todos, turno abierto): el efectivo con el que se inició la caja; es lo único que devuelve (`turnos` sigue solo admin) — decisión 2026-11-30 |
 | 57 | `conteo_cierre_turno` | **Conteo obligatorio al cerrar** (decisión 2026-12-02): `cerrar_turno(p_turno_id, p_efectivo_contado, p_observaciones)` (se borra la firma sin conteo; contado ≥ 0, NULL → 22023 "Contá el efectivo de la caja e ingresá cuánto hay"); vuelve a la caja de cambio **lo contado** (0 → sin movimiento; la nota del `cierre_turno` anota "(faltante de $ X)" / "(sobrante de $ X)"); foto en `turnos.efectivo_esperado`, `efectivo_contado` y `diferencia_cierre` (generada: contado − esperado, negativa = faltante; CHECK `turnos_conteo_coherente`: conteo solo en un turno cerrado y = `efectivo_cierre`); los cierres anteriores quedan con esperado = devuelto y sin conteo; `v_turnos` con las tres columnas al final |
 | 58 | `faltante_sobrante_caja` | **Faltante y sobrante como movimientos propios** (decisión 2026-12-03): `tipo_mov_efectivo` + `faltante_cierre`, `sobrante_cierre`; `cerrar_turno` (misma firma) mete en la caja de cambio el `cierre_turno` por **lo esperado** y después la diferencia aparte (faltante = egreso negativo, sobrante = ingreso; nota "Turno #N: se esperaban $ X y se contaron $ Y"): juntos suman lo contado (`efectivo_cierre`); `v_movimientos_fondos` con origen `faltante_cierre` / `sobrante_cierre` ("Faltante de caja" / "Sobrante de caja"; compara los valores nuevos como texto: un enum agregado en la misma transacción no se usa como constante); los cierres hechos con la 57 no se reescriben |
+| 59 | `quitar_arca_antigua` | **Se quita la facturación ARCA anterior** (decisión 2026-12-09, `Facturacion/PROMPT.md`): borra `v_comprobantes`, `comprobantes`, `arca_intentos`, `arca_tokens`, `arca_configuracion`, `arca_condiciones_iva`, `preparar_factura`, `puede_emitir_comprobante`, `_neto_iva`, las `_arca_*`, el trigger `comprobantes_sin_venta_pasada`, los enums `ambiente_arca`/`tipo_comprobante`/`estado_comprobante`, los secretos de Vault `arca_certificado`/`arca_clave` y el `select` de `ventas` de service_role (32); `comprobantes` sale de Realtime. Conserva `cuit_valido`. `anular_venta` = la de la 47 sin el bloque de comprobantes. Las migraciones 23–25 quedan como historia |
+| 60 | `facturacion_ventas` | **Facturación nueva** (la emite la app `Facturacion/`, Node + `@arcasdk/core`): columnas `factura_*` (tipo 1\|6, pto_vta, numero, cae, cae_vto, fecha, cliente_id, neto, iva, `facturado_at`, emision_id) y `nc_*` en `ventas` (CHECK: todas juntas, neto + IVA = precio, solo con turno y precio > 0; NC solo de una anulada facturada, 1→3 / 6→8, mismo importe; `grant select` por columna a authenticated, nadie las escribe directo); tablas `facturacion_configuracion` (fila única), `facturacion_clientes`, `facturacion_emisiones` (cada factura/NC y su log; únicos: numeración y una sola emisión en curso por ambiente/CUIT/punto de venta/tipo) y `facturacion_tutorial` (RLS sin políticas ni grants); RPC internas `_facturacion_*` (solo service_role hasta la 62; desde la 62, solo el rol `facturacion_app`; contrato al principio de la migración y en §5). Copias para el SQL Editor en `Facturacion/sql/` |
+| 61 | `facturacion_correcciones` | Revisión y auditoría de seguridad de la 60 (2026-12-10): **solo un admin configura** (`_facturacion_guardar_config` y `_facturacion_cambiar_ambiente` exigen rol admin, 42501; `_facturacion_exigir_admin(p_usuario_id)` para que el servidor lo pida antes de generar/subir certificados y descargar la clave); tabla `facturacion_auditoria` (RLS, sin grants; la escriben `_facturacion_auditar` —`generar_clave`, `descargar_clave`, `subir_certificado`— y `_facturacion_cambiar_ambiente`); `facturacion_emisiones.numero_registrado_en` (CHECK: va con `numero`) y `_facturacion_descartar_numero` rechaza (P0001 "ARCA puede estar procesando todavía…") si pasaron menos de 5 minutos; cambiar CUIT o punto de venta cancela las `preparada`; orden de bloqueo único (configuración → ventas → emisiones) en `_facturacion_tomar`; textos sin caracteres de control (`_facturacion_texto`, CHECK `*_sin_control`); `agente_url` solo `http://localhost|127.0.0.1:<puerto>`; service_role sin TRUNCATE/REFERENCES/TRIGGER en `facturacion_*`. Copia en `Facturacion/sql/03_facturacion_correcciones.sql` |
+| 62 | `facturacion_rol_propio` | Auditoría de seguridad 2026-12-13: **rol propio `facturacion_app`** para la app `Facturacion/` (NOLOGIN en la migración, sin BYPASSRLS ni herencia ni pertenecer a otro rol; LOGIN y contraseña los pone el admin con `supabase/produccion/61_rol_facturacion.sql`, en local `supabase/seed.sql`): `usage` en `public` y `execute` solo sobre las 25 `_facturacion_*` del contrato, ningún privilegio sobre tablas; la service_role pierde el EXECUTE de todas. **`perfiles.puede_facturar`** (default false; los admin facturan siempre; lo escribe solo `admin-usuarios`, grant select/update por columna a service_role); `_facturacion_usuario` devuelve también `puede_facturar` y rechaza (42501 "Tu usuario no está habilitado para facturar…") a quien no puede. Orden de bloqueo configuración → ventas → emisiones también en `_facturacion_autorizar` (ventas antes que la emisión) y `_facturacion_cambiar_ambiente` (al pasar a producción, las ventas facturadas en homologación antes que las emisiones). `_facturacion_vendedores`: solo con ventas facturables o facturadas. Logo sin SVG (CHECK y mensaje; un SVG guardado se borra). `facturacion_en_homologacion()` (todos). Copia en `Facturacion/sql/04_facturacion_rol_propio.sql` |
+| 63 | `facturacion_rol_tiempo_maximo` | Topes de tiempo del rol `facturacion_app` (auditoría 2026-12-13): `statement_timeout` 30 s, `lock_timeout` 10 s e `idle_in_transaction_session_timeout` 60 s (el servidor corta la espera a los 30 s, pero sin esto la consulta seguiría en la base con sus bloqueos). Copia en `Facturacion/sql/05_facturacion_rol_tiempo_maximo.sql` |
 
 Reglas que no son obvias leyendo una sola tabla:
 - **Certificado a usar**: el activo más específico (servicio > categoría > todos los servicios).
@@ -408,7 +431,8 @@ Reglas que no son obvias leyendo una sola tabla:
 - **Costos de certificados solo para el admin** (decisión del negocio): ver §3 "Costos" y la migración 17.
 - **Anular venta** (admin; el cajero solo sus ventas de un turno abierto, decisión 2026-11-24,
   migración 47; motivo obligatorio y queda quién, cuándo y por qué —"Anuló: nombre" en el historial—;
-  si estaba facturada, la nota de crédito queda pendiente y la emite el admin): la hoja NO vuelve al stock; si fue en efectivo, el monto sale del
+  si estaba facturada, la nota de crédito queda pendiente —"NC pendiente"— y se emite desde la app
+  `Facturacion/`; el diálogo de anular lo avisa): la hoja NO vuelve al stock; si fue en efectivo, el monto sale del
   cajón si el turno sigue abierto, o de la caja de cambio si ya cerró (si no alcanza, se rechaza).
 - **Gastos**: siempre a una subcategoría activa de un rubro activo; `habilitada_caja` solo existe en
   subcategorías. **Eliminar** un rubro o subcategoría (solo admin, `eliminar_categoria_gasto`, migración
@@ -489,6 +513,12 @@ Reglas que no son obvias leyendo una sola tabla:
   y UI). Los que vienen de antes con una sola palabra (ej. el primer admin del Dashboard) quedan con
   `apellido` NULL y la pantalla de usuarios los marca "Falta el apellido". Las vistas muestran
   `nombre_completo`.
+- **Usuarios: "Puede facturar"** (migración 62): `perfiles.puede_facturar` habilita al usuario a entrar y
+  facturar en la app `Facturacion/`; lo escribe solo la Edge Function `admin-usuarios`
+  (`puede_facturar` en `crear` y `actualizar`). En `/admin/usuarios`, switch "Puede facturar"
+  (`CampoPuedeFacturar`) en el alta y la edición de un cajero y columna "Facturación" ("Puede
+  facturar" / "No factura"); los admin facturan siempre: sin switch, "Siempre (administrador)" y la
+  explicación en el diálogo (al editar un admin no se manda `puede_facturar`).
 - **Gastos del cajero**: carga en subcategorías habilitadas para la caja, en la caja donde trabaja
   (`p_turno_id`), y ve la lista de los gastos de ese turno, **sin totales ni saldo**. El admin carga en cualquier subcategoría (con o sin turno), anula
   y administra rubros/subcategorías (`habilitada_caja`, activar/desactivar) en `/admin/gastos`.
@@ -515,7 +545,7 @@ Reglas que no son obvias leyendo una sola tabla:
   **Sin turno** (no tocan totales ni fotos de turnos), `creado_en` = fecha elegida (los reportes por
   día la cuentan ahí) y `cargada_en` = cuándo se cargó. **No descuentan hojas** ni generan alertas.
   En efectivo, **el monto entra a la caja de cambio** al cargarla; anularla lo saca de ahí. **No se
-  facturan** (trigger en `comprobantes`).
+  facturan** (la app `Facturacion/` solo lista ventas con turno; CHECK `ventas_factura_importes`).
 - **Pago mixto** (decisión del negocio, 2026-11-22): una venta con turno (cajero o admin atendiendo una
   caja) se cobra con efectivo + transferencia (los dos medios que hay desde la migración 54), cada parte > 0 (`_validar_monto`), que suman el precio
   final. El cobro vive en `venta_pagos` (una fila por medio, también en las ventas simples, las pasadas
@@ -551,14 +581,21 @@ Reglas que no son obvias leyendo una sola tabla:
   gastos, neto y **"Efectivo en caja"** destacado dentro de la misma tarjeta de totales (`TotalesVentas`
   con `efectivoEnCaja`, `vivo-efectivo-en-caja`; decisión 2026-11-24), con el **"Efectivo inicial"** al lado
   (`vivo-efectivo-inicial`, también columna del historial de turnos; decisión 2026-11-30) y la lista de ventas (con
-  factura y "Anular"); abajo el **historial de
+  el estado de la factura y "Anular"); abajo el **historial de
   turnos** filtrado por **fecha de apertura** (`SelectorRango` sobre `v_turnos.fecha_apertura`, por
-  defecto el mes actual) con los totales del período (`resumen_turnos`, los suma la BD) y la tabla con
-  los totales de cada turno. El detalle permite anular ventas (`anular_venta`) y cerrar un turno
-  abierto (`cerrar_turno(p_turno_id)`). **Tiempo real**: `useVentasEnVivo` (`ventas/api/tiempo-real.ts`,
-  en la lista y en el detalle) se suscribe a `postgres_changes` de `ventas`, `venta_pagos`, `gastos`,
-  `turnos` y `comprobantes` y, agrupando los eventos (400 ms), invalida `["turnos"]`, `["caja",
-  "ventas"]` y `["facturacion", "turno"]`: el evento es solo un aviso, los datos se vuelven a leer de
+  defecto el mes actual) con los totales del período (`resumen_turnos`, los suma la BD) y la tabla
+  (decisión 2026-12-05) con solo **Caja · Apertura · Cierre** (hora; "Abierto" si sigue abierto) **·
+  Efectivo en caja · Transferencia · Gastos · Conteo · Detalle**. Las ventas de cada turno
+  (`VentasDelTurno`, en vivo y en el detalle) muestran también sus **gastos** (`TablaGastos` con
+  `conUsuario`: fecha y hora, rubro › subcategoría, nota, pagado con, quién lo cargó, monto, estado) y
+  `FiltrosVentas` recibe `mostrar`: filtro **"Mostrar"** (Ventas y gastos / Solo ventas / Solo gastos;
+  con solo gastos no se ofrecen patente ni categoría y el medio filtra los gastos, `filtrarGastos`). El detalle permite anular ventas (`anular_venta`) y cerrar un turno
+  abierto (`cerrar_turno(p_turno_id)`). **Tiempo real**: `useVentasEnVivo` (`caja/api/tiempo-real.ts`,
+  en la lista y en el detalle del admin y en la caja de trabajo de `/caja`) se suscribe a
+  `postgres_changes` de `ventas`, `venta_pagos`, `gastos` y `turnos` y, agrupando los eventos (400 ms),
+  invalida `["turnos"]`, `["caja", "ventas"]`, `["gastos", "turno"]`, `["caja", "efectivo"]` y
+  `["facturacion", "homologacion"]` (cuando la app `Facturacion/` factura o emite la NC, cambia la fila de `ventas`
+  y llega como evento): el evento es solo un aviso, los datos se vuelven a leer de
   las vistas. Al reconectarse vuelve a consultar todo. Arriba, el estado: "En vivo" / "Conectando…" /
   "Sin conexión en vivo" + botón "Actualizar". Los tests unitarios simulan Realtime con
   `emitirCambio(tabla)` y `cambiarEstadoCanales(estado)` de `tests/soporte/supabase-falso.ts`.
@@ -676,7 +713,7 @@ Todas requieren usuario autenticado y **activo**. Devuelven la fila afectada.
 | `fijar_servicios_descuento(p_descuento_id bigint, p_servicio_ids bigint[]) → descuentos` | admin | Reemplaza de una vez (atómico) los servicios donde se puede usar; `'{}'` = ninguno |
 | `resumen_descuentos(p_desde date = null, p_hasta date = null) → setof (agrupacion, id, nombre, cantidad_ventas, total_descontado)` | admin | Sin anuladas, rango por día de negocio. `agrupacion` = `total` (1 fila, id NULL) · `descuento` · `servicio` (nombres actuales del catálogo); en ese orden y de mayor a menor total descontado |
 | `registrar_venta_pasada(p_fecha date, p_hora time, p_caja_id bigint, p_servicio_id bigint, p_medio_pago medio_pago, p_precio numeric, p_patente text = null) → ventas` | admin | Sin turno ni hoja de certificado; efectivo a la caja de cambio; no facturable |
-| `anular_venta(p_venta_id bigint, p_motivo text) → ventas` | todos | Motivo obligatorio; guarda `anulada_por`, `anulada_en`, `anulada_motivo`. Admin: cualquiera. Cajero (migración 47): solo las suyas de un turno abierto (ajena → 42501 "Solo podés anular las ventas que registraste vos…"; turno cerrado o venta pasada → 42501 "Solo el administrador anula ventas de un turno cerrado"); si estaba facturada, la NC queda pendiente y la emite el admin |
+| `anular_venta(p_venta_id bigint, p_motivo text) → ventas` | todos | Motivo obligatorio; guarda `anulada_por`, `anulada_en`, `anulada_motivo`. Admin: cualquiera. Cajero (migración 47): solo las suyas de un turno abierto (ajena → 42501 "Solo podés anular las ventas que registraste vos…"; turno cerrado o venta pasada → 42501 "Solo el administrador anula ventas de un turno cerrado"); si estaba facturada, la NC queda pendiente (`nc_cae` NULL) y la emite un facturador desde la app `Facturacion/` |
 | `resumen_ventas_de_turno(p_turno_id bigint) → setof (realizadas_cantidad, realizadas_total, anuladas_cantidad, anuladas_total)` | todos | 1 fila: ventas sin anular y anuladas del turno entero (`precio` = lo cobrado). Cajero: turno abierto (mismas validaciones que `registrar_venta`); admin: cualquier turno (inexistente → 22023). Lo muestran `ResumenVentasTurno` (`caja/componentes`) en el historial de la caja y en las ventas de cada turno del admin, sin depender de los filtros |
 | `certificados_servicios_de_turno(p_turno_id bigint) → setof (agrupacion, id, nombre, categoria_nombre, condicional, precio, cantidad, anuladas, efectivo_cantidad, transferencia_cantidad, efectivo_total, transferencia_total)` | todos | Migración 53. `agrupacion` = `certificado` (hojas entregadas en el turno: `cantidad` sin anular, `anuladas` aparte; una venta sin stock no cuenta) · `servicio` (activos de categorías activas y los vendidos en el turno; `precio` actual; `efectivo_cantidad`/`transferencia_cantidad` = ventas sin anular de un solo medio, las mixtas no cuentan); certificados primero. `efectivo_total`/`transferencia_total` solo admin (NULL para el cajero). Acceso como `resumen_ventas_de_turno`. La muestra `DialogoCertificadosServicios` (`caja/componentes`) |
 | `efectivo_en_caja_de_turno(p_turno_id bigint) → numeric` | todos | Efectivo del cajón (`_efectivo_en_caja`: inicial + ventas en efectivo − gastos en efectivo, sin anulados) de un turno **abierto** (mismas validaciones que `registrar_venta`). Migración 47 |
@@ -709,12 +746,12 @@ Todas requieren usuario autenticado y **activo**. Devuelven la fila afectada.
 | `fijar_destinos_certificado(p_certificado_id bigint, p_todos boolean, p_categoria_ids bigint[], p_servicio_ids bigint[]) → void` | admin | Reemplaza de una vez dónde se usa: `p_todos = true` (listas vacías) o las categorías enteras y los servicios sueltos (`'{}'` = ninguno). Si el certificado está activo y un destino ya es de otro activo: P0001 con nombres |
 | `cajas_para_turno() → setof (id, nombre, ocupada, turno_id, abierto_en)` | admin | Cajas activas: libre u ocupada (con su turno abierto y desde cuándo) |
 | `turnos_abiertos() → setof (id, caja_id, caja_nombre, abierto_en)` | todos | Turnos abiertos sin dinero, por nombre de caja. La usa `v_turnos_abiertos` (el cliente lee la vista) |
-| `turno_abierto(p_turno_id bigint) → boolean` | todos | Solo sí/no (false si no existe, está cerrado o es NULL). La usan las políticas de `ventas`, `venta_pagos`, `gastos` y `comprobantes` |
+| `turno_abierto(p_turno_id bigint) → boolean` | todos | Solo sí/no (false si no existe, está cerrado o es NULL). La usan las políticas de `ventas`, `venta_pagos` y `gastos` |
 | `nombre_usuario(p_usuario_id uuid) → text` | todos | Nombre completo para mostrar quién hizo un movimiento: el admin, de cualquiera; los demás, el propio o el de quien vendió/gastó en un turno abierto (si no, NULL). La usa `v_movimientos_caja` |
-| `preparar_factura(p_venta_id bigint, p_condicion_iva_id int, p_doc_tipo smallint, p_doc_nro bigint, p_receptor_nombre text = null) → comprobantes` | todos | Cajero: cualquier venta de un turno abierto (sea de quien sea). Crea o corrige la factura pendiente/rechazada (clase, importes, cliente); no emite. Al corregir guarda `actualizado_por` = quien corrigió |
-| `puede_emitir_comprobante(p_comprobante_id bigint) → comprobantes` | todos | Lo llama la Edge Function `arca` antes de emitir: cajero solo facturas de ventas de un turno abierto y 5 s entre intentos; NC solo admin |
+| `_facturacion_*` (25 RPC: `_facturacion_exigir_admin`, `_auditar` (migración 61), `_facturacion_usuario`, `_config`, `_guardar_config`, `_cambiar_ambiente`, `_vendedores`, `_ventas`, `_total_seleccion`, `_clientes`, `_guardar_cliente`, `_preparar`, `_preparar_nc`, `_preparar_prueba`, `_tomar`, `_registrar_numero`, `_autorizar`, `_rechazar`, `_sin_respuesta`, `_descartar_numero`, `_emisiones`, `_emision`, `_tutorial_leer`, `_tutorial_guardar`, `_estado_base`) | **solo el rol `facturacion_app`** (app `Facturacion/`, conexión directa a Postgres; migración 62: la service_role ya no) | Migraciones 60, 61 y 62 (configurar, certificados y clave: solo admin). Firmas exactas, qué devuelve cada una y el protocolo de emisión (preparar → tomar → registrar número → autorizar / rechazar / sin respuesta; reconciliar las `a_confirmar` con `descartar_numero` o `autorizar`) en el comentario inicial de `supabase/migrations/20261209000060_facturacion_ventas.sql` (y los cambios, en los de la 61 y la 62; un número no se descarta hasta 5 minutos después de registrado). **Reciben `p_usuario_id`** (perfil activo y habilitado para facturar —admin o `perfiles.puede_facturar`—, si no 42501; lo verifica `_facturacion_usuario`, que devuelve `id, email, nombre_completo, rol, activo, puede_facturar`): `_usuario`, `_exigir_admin`, `_auditar`, `_guardar_config`, `_cambiar_ambiente`, `_guardar_cliente`, `_preparar`, `_preparar_nc`, `_preparar_prueba`, `_tomar`, `_tutorial_leer`, `_tutorial_guardar`. **Sin `p_usuario_id`** (el servidor ya validó al usuario antes): `_config`, `_vendedores`, `_ventas`, `_total_seleccion`, `_clientes`, `_emision`, `_emisiones`, `_registrar_numero`, `_autorizar`, `_rechazar`, `_sin_respuesta`, `_descartar_numero`, `_estado_base`. `_facturacion_clientes`/`_facturacion_emisiones` coinciden con el nombre del tipo array de sus tablas: llamarlas con argumentos con nombre (como `supabase.rpc`) |
 | `stock_certificados_valorizado() → setof (… columnas de v_stock_certificados, costo_promedio, valor_stock, …, costo_unidad)` | admin | Stock con valuación; `costo_unidad` al final (migración 44, NULL si no se cargó) |
 | `resumen_diario(p_desde date = null, p_hasta date = null) → setof (fecha, cantidad_ventas, total_*, total_gastos, flujo_neto, costo_certificados, margen_bruto, ventas_sin_stock)` | admin | Reporte por día (hora AR), sin anulados; rango opcional |
+| `facturacion_en_homologacion() → boolean` | todos | Migración 62. `true` si la facturación (`facturacion_configuracion.ambiente`) está en homologación: las facturas que muestran las ventas son de prueba. `stable`, sin bloqueos. Ojo: al volver de producción a homologación, las facturas reales emitidas en producción siguen en las ventas |
 | `rol_actual() → rol_usuario`, `es_admin() → boolean` | todos | `null`/`false` si el usuario está desactivado |
 | `fecha_local(ts timestamptz) → date`, `cuit_valido(p_cuit text) → boolean` | todos | Auxiliares sin datos: día de negocio y validación del CUIT |
 
@@ -725,26 +762,19 @@ Enums: `medio_pago` = efectivo | transferencia (sin tarjeta desde la migración 
 `rol_usuario` = admin | cajero · `tipo_alerta` = venta_sin_stock | stock_bajo ·
 `tipo_mov_certificado` = compra | venta | ajuste | anulacion_compra | revaluacion ·
 `tipo_mov_efectivo` = fondo_inicial | ingreso | retiro | venta | anulacion_venta | gasto | anulacion_gasto |
-apertura_turno | cierre_turno | faltante_cierre | sobrante_cierre (migración 58) · `ambiente_arca` = homologacion | produccion ·
-`tipo_comprobante` = factura | nota_credito ·
-`estado_comprobante` = pendiente | procesando | autorizado | rechazado | cancelado.
+apertura_turno | cierre_turno | faltante_cierre | sobrante_cierre (migración 58).
 
 Edge Function `admin-usuarios` (POST, `Authorization: Bearer <jwt del admin>`), responde
 `{ usuario }` o `{ error }`:
-`{accion:"crear", nombre, apellido, email, password, rol}` · `{accion:"actualizar", id, nombre?, apellido?, rol?}` ·
+`{accion:"crear", nombre, apellido, email, password, rol, puede_facturar?}` · `{accion:"actualizar", id, nombre?, apellido?, rol?, puede_facturar?}` ·
 `{accion:"activar", id, activo}` · `{accion:"cambiar_password", id, password}` (mín. 8 caracteres).
-El admin no puede desactivarse ni quitarse el rol a sí mismo.
+El admin no puede desactivarse ni quitarse el rol a sí mismo. `usuario` = `{id, nombre, apellido, nombre_completo, email,
+rol, activo, puede_facturar}`. `puede_facturar` (boolean, migración 62; si no es boolean, 400 "Indicá si el usuario
+puede facturar"): habilita al usuario en la app `Facturacion/` (los admin facturan siempre); al crear, por defecto
+false (si no se puede guardar, el alta se deshace).
 
-Edge Function `arca` (POST, JWT del usuario; la UI la llama con `invocarFuncion` de
-`compartido/lib/funciones.ts`), responde `{ comprobante }` (fila de `v_comprobantes`) /
-`{ configuracion }` / `{ prueba }` o `{ error }` (409 regla, 403 permiso):
-`{accion:"emitir", comprobante_id}` (permiso de `puede_emitir_comprobante`: cajero solo facturas de
-ventas de un turno abierto; NC solo admin) · `{accion:"guardar_certificado", certificado, clave}` (admin; PEM, valida
-par, CUIT y vencimiento; a Vault) · `{accion:"probar_conexion"}` (admin; WSAA + condiciones IVA + último
-número). Flujo de una factura: `preparar_factura()` (BD: clase, importes, cliente) → `emitir`. El número
-se registra antes del `FECAESolicitar`; si no hubo respuesta, el siguiente `emitir` reconcilia con
-`FECompConsultar`. Local: `ARCA_URL_SIMULADOR` en `supabase/config.toml`; en la nube no existe. Ver
-`docs/arca/LEEME.md`.
+La Edge Function `arca` se quitó (migración 59): la facturación la hace la app `Facturacion/` con el rol
+`facturacion_app` (migración 62) y las RPC `_facturacion_*` (ver `Facturacion/PROMPT.md`).
 
 ## 6. Vistas
 
@@ -760,12 +790,11 @@ se registra antes del `FECAESolicitar`; si no hubo respuesta, el siguiente `emit
 | `v_movimientos_fondos` | **Solo admin** (`es_admin()` en la vista). Libro de Fondos de las dos cuentas (efectivo y transferencia): `cuenta`, `clave` (única), `fecha`, `fecha_local`, `origen` (venta, venta_anulada, gasto, gasto_anulado, compra, compra_anulada, manual, apertura_turno, cierre_turno, faltante_cierre, sobrante_cierre), `tipo` (detalle: el tipo manual o el de `movimientos_efectivo`), `sentido` (ingreso/egreso), `descripcion`, `nota`, `monto` con signo, `usuario_id`/`usuario_nombre`, `venta_id`, `gasto_id`, `compra_id`, `movimiento_id`, `turno_id`, `caja_id`/`caja_nombre`, `pago_mixto`, `venta_pasada`. Efectivo = `movimientos_efectivo` fila por fila. Paginar por `(fecha desc, clave desc)` |
 | `v_ventas_mixtas` | **Solo admin**. Ventas con pago mixto (con turno): fecha, caja, servicio, patente, quién vendió, `precio`, `pago_efectivo/transferencia`, `pagos` jsonb, anulación. Informativa (ya está en las cuentas). Paginar por `id desc` |
 | `venta_pagos` (tabla) | Cobro de cada venta por medio (misma RLS que `ventas`). Para mostrar el detalle de un pago mixto |
-| `v_comprobantes` | Facturas y NC con venta, turno, cliente, importes, `a_reconciliar`, comprobante asociado y `qr_url`; al final `creado_por`, `actualizado_por` (último que corrigió los datos del cliente con `preparar_factura`, NULL si nadie) y `actualizado_en` (último cambio de cualquier tipo) (RLS: el cajero, los de ventas de turnos abiertos) |
 
 Saldo de efectivo: `select saldo from caja_efectivo` (**solo admin**, migración 26); los saldos de todas
 las cuentas de Fondos, con `resumen_fondos()`.
 Tiempo real: Realtime `postgres_changes` sobre `public.alertas` (RLS: solo admin) y, desde la migración
-35, `ventas`, `venta_pagos`, `gastos`, `turnos` y `comprobantes`. Realtime aplica la RLS del suscriptor y
+35, `ventas`, `venta_pagos`, `gastos` y `turnos` (`comprobantes` hasta la 59). Realtime aplica la RLS del suscriptor y
 envía solo las columnas con SELECT: una tabla nueva en la publicación hereda exactamente lo que el
 usuario puede leer por REST (revisar grants por columna antes de publicarla).
 
@@ -786,9 +815,20 @@ usuario puede leer por REST (revisar grants por columna antes de publicarla).
   la API cargan `pg-safeupdate` y rechazan el resto ("UPDATE requires a WHERE clause"). pgTAP no lo detecta
   (no pasa por PostgREST); lo detectan los tests de Edge Functions.
 - **EXECUTE de service_role**: en la nube tampoco lo tiene por defecto sobre las funciones (verificado
-  2026-11-29: solo las que se lo dan explícito, como las `_arca_*`); el local sí se lo da y oculta el error.
+  2026-11-29: solo las que se lo dan explícito, como las `_facturacion_*`); el local sí se lo da y oculta el error.
   Toda RPC que una Edge Function llame con service_role necesita su `grant execute ... to service_role`
   en la migración.
+- **Rol `facturacion_app`** (migración 62): la app `Facturacion/` se conecta directo a Postgres con este rol
+  (no con la service_role). Solo `usage` en `public` y `execute` sobre las 25 `_facturacion_*` del contrato
+  (todas `security definer`: corren como su dueño); nada sobre tablas, sin BYPASSRLS ni herencia.
+  `08_seguridad.sql` y `12_privilegios_funciones.sql` lo controlan: una RPC nueva para la app necesita
+  `grant execute ... to facturacion_app` y sumarse a esas listas. La migración lo crea NOLOGIN; la
+  contraseña: en la nube `supabase/produccion/61_rol_facturacion.sql` (cadena del pooler
+  `postgresql://facturacion_app.<project_ref>:<pass>@<pooler>:6543/postgres`), en local `supabase/seed.sql`
+  (`postgresql://facturacion_app:facturacion_local@127.0.0.1:54322/postgres`). Los roles son del servidor:
+  sobreviven a `db reset` (la migración lo reutiliza). En pgTAP se actúa como la app con
+  `grant facturacion_app to postgres with inherit false, set true; set local role facturacion_app;`
+  (más `grant usage on schema extensions` para pgTAP), dentro de la transacción del test.
 - **Estado de la nube**: en `docs/COMANDOS.md` (Parte E). El SQL Editor no escribe el historial de
   migraciones: `migration list --linked` no dice qué está aplicado, se comprueba comparando los objetos.
 - RPC nuevas: `security definer`, `set search_path = ''`, nombres calificados (`public.x`),
@@ -808,7 +848,8 @@ usuario puede leer por REST (revisar grants por columna antes de publicarla).
 análisis con datos locales), `dashboard` (pantallas de dashboard con shadcn Chart), `qa-tester` (escribe y corre
 tests, reporta), `revisor-codigo` (revisión antes de commitear), `ciberseguridad` (auditoría de seguridad),
 `auditor-contable` (comprueba en la base local que el dinero cierre; solo lectura),
-`arca` (facturación electrónica ARCA: WSAA/WSFEv1, configuración fiscal, notas de crédito). Flujo por fase:
+`arca` (backend de la app `Facturacion/`: `@arcasdk/core`, certificados, emisión, notas de crédito),
+`facturador-ui` (pantallas de la app `Facturacion/`). Flujo por fase:
 agente de implementación → `qa-tester` → `revisor-codigo` → commit con todo en verde.
 No se pasa de fase con tests en rojo.
 
@@ -820,7 +861,7 @@ No se pasa de fase con tests en rojo.
 | 2 | (**hecha**) Admin: cajas, categorías de servicio, servicios |
 | 3 | (**hecha**) Admin: certificados, compras (con edición/corrección), ajustes, kardex, stock |
 | 4 | (**hecha**) Caja: abrir turno, ventas, historial del turno (sin totales), cerrar turno; admin: turnos con totales, anular venta, cerrar turno ajeno |
-| 4b | (**hecha**) Facturación electrónica ARCA (agente `arca`): configuración en admin, facturar desde el historial, comprobante con QR, notas de crédito, log avanzado. Ver §9 |
+| 4b | Reemplazada (decisión 2026-12-09): la facturación de la app principal (Edge Function `arca`, `/admin/facturacion`, `/comprobantes/:id`) se quitó (migración 59). La facturación es la app `Facturacion/` (agentes `arca` y `facturador-ui`; orden en `Facturacion/EJECUCION.md`). La app principal solo muestra la columna "Factura" de las ventas. Ver §9 |
 | 5 | (**hecha**) Gastos (admin y caja, con categorías) + caja de efectivo (solo admin); nombre y apellido de usuarios; barra superior fija con "Abrir turno" / "Cerrar turno" (2026-11-22); modo oscuro y tema verde de shadcn; turnos abiertos por el admin con efectivo inicial y efectivo del cajón al cerrar |
 | 5b | (**hecha**) Caja compartida, pago mixto, descuentos, Fondos, ventas con fecha pasada, ventas en vivo, impuestos, condicionales, patentes, corrección de gastos |
 | 6 | Dashboard (**hecho**, migración 37) y estadísticas (**hecho**, migración 51). **Falta** la pantalla de alertas en tiempo real (`/admin/alertas` muestra `EnConstruccion`; la tabla, la RPC y Realtime ya están en la BD) |
@@ -829,40 +870,56 @@ No se pasa de fase con tests en rojo.
 Calidad exigida: TypeScript strict sin `any`, ESLint sin warnings, tests nuevos (unit + E2E del
 flujo) en cada fase, ejecutados y en verde. Si un requisito es ambiguo, preguntar antes de inventar.
 
-## 9. Facturación electrónica ARCA (decisiones del negocio, 2026-11-20)
+## 9. Facturación electrónica ARCA (decisión del negocio, 2026-12-09)
 
-Implementada en la fase 4b (migraciones 23 a 25; permisos de caja compartida en la 33).
+La facturación es la app aparte **`Facturacion/`** (Node + Express + HTML/JS, SDK `@arcasdk/core`;
+especificación en `Facturacion/PROMPT.md`, orden de trabajo en `Facturacion/EJECUCION.md`). Usa la misma
+base con el rol propio `facturacion_app` (migración 62; antes la service_role) y **solo** las RPC internas `_facturacion_*` (migración 60); la integración
+anterior (Edge Function `arca`, `comprobantes`, `/admin/facturacion`, `/comprobantes/:id`, simulador) se
+quitó en la migración 59.
 
-- **Emisor Responsable Inscripto**: la clase la decide la tabla de ARCA (`FEParamGetCondicionIvaReceptor`,
-  guardada en `arca_condiciones_iva` al probar la conexión): **B** si la condición la admite
-  (consumidor final, exento) y si no **A** con CUIT (responsable inscripto y **monotributista**, según
-  RG 5616; decisión 2026-11-20 que reemplaza "B a monotributista").
-- **Precios con IVA 21% incluido**: la BD calcula neto = precio / 1,21 e IVA discriminado; el total
-  facturado es el precio de la venta. Nada de esto se calcula en el frontend.
-- **Se factura después, desde el historial** (no al vender). Pueden facturar el **cajero** (cualquier
-  venta de un turno **abierto**, sea de quien sea: la caja es compartida, migración 33) y el **admin**
-  (cualquier venta). El cajero puede corregir y reintentar una factura rechazada de un turno abierto; las NC, el panel `/admin/facturacion` (sin CAE + log) y la
-  configuración son del admin.
-- **Cliente**: Consumidor Final por defecto; opcionalmente CUIT o DNI + nombre/razón social y
-  condición frente al IVA (obligatorio para Factura A y para montos sobre el tope vigente de ARCA).
-- Al autorizarse, **la venta queda vinculada a su comprobante** con todos los datos: tipo, punto de
-  venta, número, CAE y vencimiento, fecha, cliente, neto, IVA, total, QR.
-- **Errores**: la factura queda **pendiente** (o rechazada, con el motivo de ARCA) y se puede reintentar.
-  Un **log avanzado** (solo admin) guarda cada intento: request/response SOAP saneados (sin token ni
-  clave), códigos `Errors`/`Observaciones`, tiempos y quién lo hizo. Nunca dos CAE para una venta:
-  ante error de red se reconcilia con `FECompConsultar` antes de reintentar. Mientras un número espera
-  confirmación, ese punto de venta y tipo no emite otro (migración 25).
-- **Anular una venta facturada** emite **nota de crédito automática** asociada a la factura (A o B
-  según el original). Si ARCA falla, la NC queda pendiente con el mismo esquema de reintento y log.
-- **Configuración ARCA (solo admin)**: CUIT, razón social, domicilio, inicio de actividades, IIBB,
-  punto de venta, ambiente (homologación/producción) y **certificado .crt + clave .key subidos desde la
-  pantalla**, guardados cifrados en Supabase Vault y nunca devueltos al navegador (solo CUIT del
-  certificado y vencimiento). Botón "Probar conexión".
-- Representación impresa del comprobante con **QR** (RG 4892) en `/comprobantes/:id` (sin menú, para
-  imprimir), en formato **ticket para impresora térmica** (decisión 2026-11-23: solo ticket): una columna
-  de ancho fluido hasta 80 mm (sirve para rollos de 80 y 58 mm; el ancho lo pone el papel del driver),
-  negro sobre blanco sin grises aunque la app esté en oscuro, `@page { margin: 2mm }` y sin botones ni
-  avisos al imprimir (`index.css`). Se imprime desde Chrome con el diálogo del navegador; en homologación lleva la leyenda "sin validez fiscal". La Factura B informa el IVA
-  contenido (Ley 27.743). Los datos del emisor del impreso son los guardados al enviarlo (`emisor_*`),
-  no la configuración actual.
+- **Conexión** (auditoría 2026-12-13, migraciones 62 y 63): el servidor de `Facturacion/` entra a Postgres con el
+  rol `facturacion_app` (`FACTURACION_DB_URL`, `pg`; local `postgresql://facturacion_app:facturacion_local@127.0.0.1:54322/postgres`,
+  nube por el pooler `facturacion_app.<ref>` con SSL verificado y el certificado de Supabase en
+  `FACTURACION_DB_CA`/`supabase-ca.crt`), que solo ejecuta las 25 `_facturacion_*` (consultas cortadas a los 30 s
+  por la base, migración 63); la clave publicable, solo para el login. **Sin service_role.** Factura quien
+  `_facturacion_usuario` acepta: activo y admin o `perfiles.puede_facturar` (Usuarios → "Puede facturar");
+  `FACTURADOR_EMAILS` ya no existe.
+- **`.env` y certificados fuera del proyecto** (OneDrive): `%LOCALAPPDATA%\FacturacionVTV\.env` (o
+  `FACTURACION_ENV`; `npm run configurar`, `-- --local` para el Supabase local) y
+  `%LOCALAPPDATA%\FacturacionVTV\certs` (o `FACTURACION_DIR_CERTS`), con permisos solo del usuario. Un
+  `Facturacion/.env` no se lee: la app avisa al arrancar cómo moverlo.
+- **Servidor**: 403 a todo `Host` que no sea `localhost|127.0.0.1:<PUERTO>` (DNS rebinding); la CSP lleva
+  el `agente_url` de la base desde el arranque y, al guardar otra dirección en Configuración, la página se
+  recarga ("Buscar impresoras" con una dirección sin guardar pide guardarla antes); el log en vivo se cierra
+  al vencer el token, se revalida cada 60 s y admite hasta 5 pantallas.
 
+- **La app principal no factura**: solo lee de `ventas` `factura_tipo`, `factura_pto_vta`,
+  `factura_numero` y `nc_cae` (grant por columna) y los muestra en la columna "Factura" de `TablaVentas`
+  ("Factura B 00003-00000012", "NC pendiente", "NC emitida" o "—"; ver "Ventas en las listas").
+- **Anular una venta facturada** (en la app principal) la deja con la **nota de crédito pendiente**
+  (anulada + `factura_cae` + sin `nc_cae`): el diálogo de anular lo avisa y la NC se emite desde
+  `Facturacion/` (A → NC A, B → NC B, por el importe de esa venta).
+- **Conectar con ARCA** (decisión 2026-12-10): asistente de 5 pasos de `Facturacion/` (`#/conectar`,
+  solo admin; la app arranca ahí mientras falte certificado, emisor o punto de venta): CUIT → generar
+  el pedido (CSR) con los pasos en ARCA por ambiente → pegar el certificado → `POST /api/conexion/probar`
+  (ingreso + `wsfe`, puntos de venta y datos del emisor del padrón, solo lectura; avisa si el CUIT no
+  es Responsable Inscripto) → Factura B de prueba. Lógica en `server/arca/conexion.js` y
+  `public/lib/conexion.js`; detalle en `Facturacion/README.md`.
+- **Log en vivo** (decisión 2026-12-10): menú "Log" de `Facturacion/` (solo admin) con cada llamada a
+  ARCA (lo mandado, lo devuelto o el error), cada pedido a la API y los errores del servidor, en
+  homologación y producción. **No se guarda nada** (ni base, ni archivo): el servidor lo transmite a
+  las pantallas abiertas (`GET /api/log/vivo`) y el navegador lo junta en memoria de la pestaña; al
+  salir, se borra. Secretos tapados antes de salir del servidor.
+- **Pantalla y teclado** (decisión 2026-12-10): en la compu (desde 801 px) la app ocupa justo la
+  ventana, **sin scroll de página** (`body.app-completa`): cada pantalla se desplaza por dentro y las
+  listas en su propio recuadro (`.ocupa-alto` + `.llena`, encabezado fijo); Ventas con "Facturar"
+  siempre a la vista; Configuración y Verificar en pestañas (`?pestana=` en la URL). Teclado
+  (`public/lib/teclado.js`, por delegación): ↑/↓, Inicio/Fin, RePág/AvPág en toda tabla (`tbody tr`)
+  y lista `[data-navegable] [data-item]`, Espacio marca, Enter hace la acción principal
+  (`[data-principal]`); ←/→ en el menú y en `[data-flechas]`; Alt+1…9 a cada pantalla; pestañas
+  con `pestanas()`. Test en navegador real: `Facturacion/tests/server/navegador.test.js`.
+- **Impresora** (opción B): Configuración → "Buscar impresoras" lista las de Windows desde el agente
+  (`GET /impresoras`); todo pedido al agente lleva `X-Agente-VTV: 1`.
+- Neto, IVA, clase (A/B) y numeración los decide la BD; nunca dos CAE para una venta. Todo empieza en
+  homologación; producción se activa solo desde `Facturacion/`, con doble confirmación.

@@ -3,11 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DialogoAnularVenta } from "@/modulos/caja/componentes/DialogoAnularVenta";
 import { renderConQuery } from "@tests/soporte/render";
+import { toast } from "sonner";
 import {
-  argumentosDe,
   argumentosRpc,
-  reiniciarSupabaseFalso,
   responder,
+  reiniciarSupabaseFalso,
   responderRpc,
 } from "@tests/soporte/supabase-falso";
 import { ventaDePrueba } from "../ventas/datos";
@@ -15,17 +15,35 @@ import { ventaDePrueba } from "../ventas/datos";
 vi.mock("@/compartido/lib/supabase", async () => ({
   supabase: (await import("@tests/soporte/supabase-falso")).supabaseFalso,
 }));
-const { invocarFuncion } = vi.hoisted(() => ({ invocarFuncion: vi.fn() }));
-vi.mock("@/compartido/lib/funciones", () => ({ invocarFuncion }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), info: vi.fn() } }));
 
 const venta = ventaDePrueba;
 
 beforeEach(() => {
   reiniciarSupabaseFalso();
-  invocarFuncion.mockReset();
-  // Sin factura: no hay nota de crédito que emitir.
-  responder("comprobantes", "select", { data: null });
+  vi.mocked(toast.success).mockClear();
+  vi.mocked(toast.info).mockClear();
+  // Estado actual de la factura (se relee al abrir): por defecto, sin factura.
+  responderFactura({});
+  responderRpc("facturacion_en_homologacion", { data: false });
 });
+
+/** Lo que devuelve la relectura de la factura de la venta 81. */
+function responderFactura(cambios: Record<string, unknown>) {
+  responder("ventas", "select", {
+    data: {
+      id: 81,
+      anulada: false,
+      factura_tipo: null,
+      factura_pto_vta: null,
+      factura_numero: null,
+      nc_cae: null,
+      ...cambios,
+    },
+  });
+}
+
+const botonAnular = () => screen.getByRole("button", { name: "Anular venta" });
 
 describe("DialogoAnularVenta", () => {
   it("avisa de dónde sale el efectivo solo si fue en efectivo", () => {
@@ -46,7 +64,10 @@ describe("DialogoAnularVenta", () => {
     responderRpc("anular_venta", { data: { id: 81, anulada: true } });
     const onCerrar = vi.fn();
     renderConQuery(<DialogoAnularVenta venta={venta()} onCerrar={onCerrar} />);
-    await userEvent.click(screen.getByRole("button", { name: "Anular venta" }));
+    await waitFor(() => {
+      expect(botonAnular()).toBeEnabled();
+    });
+    await userEvent.click(botonAnular());
     expect(screen.getByText("Escribí el motivo.")).toBeInTheDocument();
     expect(argumentosRpc("anular_venta")).toBeUndefined();
 
@@ -73,71 +94,19 @@ describe("DialogoAnularVenta", () => {
     );
   });
 
-  it("si la venta estaba facturada emite enseguida la nota de crédito que dejó la BD", async () => {
+  it("facturada: avisa que la nota de crédito queda pendiente para la app de facturación", async () => {
     responderRpc("anular_venta", { data: { id: 81, anulada: true } });
-    responder("comprobantes", "select", { data: { id: 33, estado: "pendiente" } });
-    invocarFuncion.mockResolvedValue({
-      comprobante: {
-        id: 33,
-        venta_id: 81,
-        turno_id: 5,
-        tipo: "nota_credito",
-        clase: "B",
-        cbte_tipo: 8,
-        ambiente: "homologacion",
-        cuit_emisor: "30712345671",
-        punto_venta: 3,
-        numero: 2,
-        estado: "autorizado",
-        fecha: "2026-11-20",
-        fecha_servicio: "2026-11-20",
-        doc_tipo: 99,
-        doc_nro: 0,
-        receptor_nombre: null,
-        condicion_iva_receptor: "Consumidor Final",
-        neto: 24793.39,
-        iva: 5206.61,
-        total: 30000,
-        cae: "76123456789013",
-        cae_vencimiento: "2026-11-30",
-        mensaje: null,
-        intentos: 1,
-        a_reconciliar: false,
-        creado_en: "2026-11-20T13:00:00Z",
-        servicio_nombre: "VTV auto",
-        patente: null,
-        asociado_cbte_tipo: 6,
-        asociado_punto_venta: 3,
-        asociado_numero: 41,
-        asociado_fecha: "2026-11-20",
-        qr_url: null,
-      },
-    });
-    const onCerrar = vi.fn();
-    renderConQuery(<DialogoAnularVenta venta={venta()} onCerrar={onCerrar} />);
-    await userEvent.type(screen.getByLabelText("Motivo"), "Cobro duplicado");
-    await userEvent.click(screen.getByRole("button", { name: "Anular venta" }));
-    await waitFor(() => {
-      expect(invocarFuncion).toHaveBeenCalledWith("arca", { accion: "emitir", comprobante_id: 33 });
-    });
-    expect(argumentosDe("comprobantes", "select", "eq")).toEqual(["venta_id", 81]);
-    expect(onCerrar).toHaveBeenCalled();
-  });
-
-  it("anulada por el cajero: no emite la nota de crédito (queda pendiente para el admin)", async () => {
-    responderRpc("anular_venta", { data: { id: 81, anulada: true } });
+    responderFactura({ factura_tipo: 6, factura_pto_vta: 3, factura_numero: 41 });
     const onCerrar = vi.fn();
     renderConQuery(
       <DialogoAnularVenta
-        venta={venta()}
+        venta={venta({ factura_tipo: 6, factura_pto_vta: 3, factura_numero: 41 })}
         onCerrar={onCerrar}
-        emitirNotaDeCredito={false}
-        facturada
       />,
     );
     expect(
-      screen.getByText(
-        /Está facturada: la nota de crédito queda pendiente y la emite el administrador/,
+      await screen.findByText(
+        /Está facturada \(Factura B 00003-00000041\): la nota de crédito queda pendiente y se emite desde la app de facturación/,
       ),
     ).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Motivo"), "Cobro duplicado");
@@ -145,22 +114,90 @@ describe("DialogoAnularVenta", () => {
     await waitFor(() => {
       expect(onCerrar).toHaveBeenCalled();
     });
-    expect(argumentosDe("comprobantes", "select")).toBeUndefined();
-    expect(invocarFuncion).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledWith("Venta N° 81 anulada");
+    expect(toast.info).toHaveBeenCalledWith(
+      "La nota de crédito de la Factura B 00003-00000041 quedó pendiente: se emite desde la app de facturación.",
+    );
   });
 
-  it("sin factura autorizada no llama a ARCA", async () => {
+  it("sin factura no menciona la nota de crédito", async () => {
     responderRpc("anular_venta", { data: { id: 81, anulada: true } });
     const onCerrar = vi.fn();
     renderConQuery(<DialogoAnularVenta venta={venta()} onCerrar={onCerrar} />);
+    await waitFor(() => {
+      expect(botonAnular()).toBeEnabled();
+    });
+    expect(screen.queryByText(/nota de crédito/)).not.toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Motivo"), "Cobro duplicado");
     await userEvent.click(screen.getByRole("button", { name: "Anular venta" }));
     await waitFor(() => {
       expect(onCerrar).toHaveBeenCalled();
     });
+    expect(toast.info).not.toHaveBeenCalled();
+  });
+
+  it("relee la factura al abrir: avisa aunque la lista todavía no la mostraba", async () => {
+    responderRpc("anular_venta", { data: { id: 81, anulada: true } });
+    responderFactura({ factura_tipo: 1, factura_pto_vta: 3, factura_numero: 7 });
+    const onCerrar = vi.fn();
+    // La lista era vieja: la venta llegó sin factura.
+    renderConQuery(<DialogoAnularVenta venta={venta()} onCerrar={onCerrar} />);
+    expect(
+      await screen.findByText(/Está facturada \(Factura A 00003-00000007\)/),
+    ).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Motivo"), "Error");
+    await userEvent.click(botonAnular());
     await waitFor(() => {
-      expect(argumentosDe("comprobantes", "select")).toBeDefined();
+      expect(onCerrar).toHaveBeenCalled();
     });
-    expect(invocarFuncion).not.toHaveBeenCalled();
+    expect(toast.info).toHaveBeenCalledWith(
+      "La nota de crédito de la Factura A 00003-00000007 quedó pendiente: se emite desde la app de facturación.",
+    );
+  });
+
+  it("no deja anular mientras revisa la factura ni si no pudo revisarla (con Reintentar)", async () => {
+    responder("ventas", "select", { error: { message: "Sin conexión con el servidor" } });
+    renderConQuery(<DialogoAnularVenta venta={venta()} onCerrar={vi.fn()} />);
+    expect(botonAnular()).toBeDisabled();
+    expect(screen.getByText("Revisando si la venta está facturada…")).toBeInTheDocument();
+    expect(
+      await screen.findByText(/No se pudo revisar si la venta está facturada/),
+    ).toBeInTheDocument();
+    expect(botonAnular()).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Motivo"), "Error");
+    await userEvent.click(botonAnular());
+    expect(argumentosRpc("anular_venta")).toBeUndefined();
+
+    responderFactura({});
+    await userEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+    await waitFor(() => {
+      expect(botonAnular()).toBeEnabled();
+    });
+    expect(screen.queryByText(/No se pudo revisar/)).not.toBeInTheDocument();
+  });
+
+  it("si la venta ya no se puede leer, usa lo de la lista (la BD decide al anular)", async () => {
+    responder("ventas", "select", { data: null });
+    renderConQuery(
+      <DialogoAnularVenta
+        venta={venta({ factura_tipo: 6, factura_pto_vta: 3, factura_numero: 41 })}
+        onCerrar={vi.fn()}
+      />,
+    );
+    expect(
+      await screen.findByText(/Está facturada \(Factura B 00003-00000041\)/),
+    ).toBeInTheDocument();
+    expect(botonAnular()).toBeEnabled();
+  });
+
+  it("en homologación avisa que la factura es de prueba", async () => {
+    responderFactura({ factura_tipo: 6, factura_pto_vta: 3, factura_numero: 41 });
+    responderRpc("facturacion_en_homologacion", { data: true });
+    renderConQuery(<DialogoAnularVenta venta={venta()} onCerrar={vi.fn()} />);
+    expect(
+      await screen.findByText(
+        /Está facturada \(Factura B 00003-00000041 \(de prueba, homologación\)\)/,
+      ),
+    ).toBeInTheDocument();
   });
 });

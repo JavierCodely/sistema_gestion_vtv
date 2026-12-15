@@ -6,7 +6,11 @@ import { expect, type Locator, type Page } from "@playwright/test";
  * puede hacer en un test: ej. dejar vencida una condicional sin esperar sus días. Nunca la nube.
  */
 export function sqlLocal(sql: string) {
-  execSync(`npx supabase db query ${JSON.stringify(sql)}`, { stdio: ["ignore", "ignore", "pipe"] });
+  // En una línea, como `consultaLocal`: en Windows la shell corta el argumento en los saltos.
+  const enUnaLinea = sql.replace(/\s+/g, " ").trim();
+  execSync(`npx supabase db query ${JSON.stringify(enUnaLinea)}`, {
+    stdio: ["ignore", "ignore", "pipe"],
+  });
 }
 
 /** Consulta de solo lectura contra la BD **local** (como postgres): devuelve las filas. Nunca la nube. */

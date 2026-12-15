@@ -1,7 +1,7 @@
 import { CalendarPlus } from "lucide-react";
 import { Link } from "react-router";
 import { Button } from "@/compartido/ui/button";
-import { useVentasEnVivo } from "../api/tiempo-real";
+import { useVentasEnVivo } from "@/modulos/caja/api/tiempo-real";
 import { EstadoConexion } from "../componentes/EstadoConexion";
 import { HistorialTurnos } from "../componentes/HistorialTurnos";
 import { TurnosAbiertosEnVivo } from "../componentes/TurnosAbiertosEnVivo";

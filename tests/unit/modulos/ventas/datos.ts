@@ -1,5 +1,6 @@
 import type { Venta } from "@/modulos/caja/api/consultas";
 import type { Turno } from "@/modulos/ventas/api/consultas";
+import { conFiltro, responder } from "@tests/soporte/supabase-falso";
 
 /** Id del cajero de `perfilDePrueba()`: quien hizo las ventas de prueba, salvo que se cambie. */
 export const CAJERO_ID = "00000000-0000-0000-0000-0000000000c1";
@@ -63,8 +64,31 @@ export function ventaDePrueba(cambios: Partial<Venta> = {}): Venta {
     anulada_motivo: null,
     anulada_en: null,
     anulada_por: null,
+    factura_tipo: null,
+    factura_pto_vta: null,
+    factura_numero: null,
+    nc_cae: null,
     venta_pagos: medio === null ? [] : [{ medio, monto: precio }],
     certificados: null,
     ...cambios,
   };
+}
+
+/**
+ * Relectura del estado de la factura de una venta al abrir "Anular" (`useFacturaDeVenta`, la única
+ * lectura de `ventas` con `.maybeSingle()`): responde con la de `venta`, sin tocar la lista.
+ */
+export function responderFacturaActual(
+  venta: Pick<
+    Venta,
+    "id" | "anulada" | "factura_tipo" | "factura_pto_vta" | "factura_numero" | "nc_cae"
+  >,
+) {
+  const { id, anulada, factura_tipo, factura_pto_vta, factura_numero, nc_cae } = venta;
+  responder(
+    "ventas",
+    "select",
+    { data: { id, anulada, factura_tipo, factura_pto_vta, factura_numero, nc_cae } },
+    { cuando: conFiltro("maybeSingle") },
+  );
 }

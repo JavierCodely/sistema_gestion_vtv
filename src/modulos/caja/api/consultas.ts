@@ -61,6 +61,8 @@ export type PagoDeVenta = Pick<Tablas["venta_pagos"]["Row"], "medio" | "monto">;
  * costos. `usuario_id` = quién la hizo (el nombre se pide con `useNombreUsuario`).
  * `precio` es lo cobrado; con descuento, `precio_lista` y `monto_descuento` son la foto de la venta.
  * `medio_pago` NULL = pago mixto (el detalle está en `venta_pagos`).
+ * `factura_*` / `nc_cae`: la factura y la nota de crédito que emitió la app `Facturacion/` (migración
+ * 60; solo se muestran: la app principal no factura).
  */
 export type Venta = Pick<
   Tablas["ventas"]["Row"],
@@ -86,6 +88,10 @@ export type Venta = Pick<
   | "vuelta_fuera_de_plazo"
   | "condicional_vencida_de"
   | "categoria_id"
+  | "factura_tipo"
+  | "factura_pto_vta"
+  | "factura_numero"
+  | "nc_cae"
 > & {
   venta_pagos: PagoDeVenta[];
   /** Certificado entregado (null: sin hoja, sin stock o venta con fecha pasada). */
@@ -137,11 +143,18 @@ export const claves = {
   /** Ventas anteriores de una patente (aviso de patente repetida; vender y anular las invalidan). */
   ventasAnteriores: (patente: string) => ["caja", "ventas-anteriores", patente] as const,
   nombreUsuario: (usuarioId: string) => ["nombre-usuario", usuarioId] as const,
+  /**
+   * Estado de la factura de una venta, releído al abrir "Anular" (bajo `["caja", "ventas"]`: el tiempo
+   * real, vender y anular lo invalidan).
+   */
+  facturaDeVenta: (ventaId: number) => ["caja", "ventas", "factura", ventaId] as const,
+  /** Si la facturación está en homologación (migración 62): las facturas de las ventas son de prueba. */
+  facturacionEnHomologacion: ["facturacion", "homologacion"] as const,
 };
 
 /** Columnas de `ventas` que se leen (nunca `*`: los costos no son legibles por columna). */
 export const COLUMNAS_VENTA =
-  "id, creado_en, turno_id, usuario_id, servicio_nombre, precio, precio_lista, monto_descuento, descuento_nombre, medio_pago, patente, sin_stock, anulada, anulada_motivo, anulada_en, anulada_por, vuelta_de, condicional_vence, condicional_saldo, vuelta_fuera_de_plazo, condicional_vencida_de, categoria_id, venta_pagos(medio, monto), certificados(nombre, condicional), categorias_servicio(nombre)";
+  "id, creado_en, turno_id, usuario_id, servicio_nombre, precio, precio_lista, monto_descuento, descuento_nombre, medio_pago, patente, sin_stock, anulada, anulada_motivo, anulada_en, anulada_por, vuelta_de, condicional_vence, condicional_saldo, vuelta_fuera_de_plazo, condicional_vencida_de, categoria_id, factura_tipo, factura_pto_vta, factura_numero, nc_cae, venta_pagos(medio, monto), certificados(nombre, condicional), categorias_servicio(nombre)";
 
 /**
  * Condicional sin usar de una patente (`condicionales_de_patente`, sin costos): vigentes primero.
@@ -322,6 +335,53 @@ export function useVentasDeTurno(turnoId: number) {
         .select(COLUMNAS_VENTA)
         .eq("turno_id", turnoId)
         .order("id", { ascending: false });
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+/** Columnas de `ventas` con el estado de su factura (las que usa `estadoFactura`). */
+export type FacturaDeVenta = Pick<
+  Venta,
+  "id" | "anulada" | "factura_tipo" | "factura_pto_vta" | "factura_numero" | "nc_cae"
+>;
+
+/**
+ * Estado actual de la factura de una venta, leído de nuevo (`staleTime: 0`): el aviso de "Anular" no
+ * depende de una lista vieja (la app `Facturacion/` pudo facturarla mientras se miraba). `null` si la
+ * venta ya no se puede leer (ej. el cajero y un turno que se cerró: la anulación la rechaza la BD).
+ */
+export function useFacturaDeVenta(ventaId: number) {
+  return useQuery({
+    queryKey: claves.facturaDeVenta(ventaId),
+    staleTime: 0,
+    refetchOnMount: "always",
+    queryFn: async (): Promise<FacturaDeVenta | null> => {
+      const { data, error } = await supabase
+        .from("ventas")
+        .select("id, anulada, factura_tipo, factura_pto_vta, factura_numero, nc_cae")
+        .eq("id", ventaId)
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+/**
+ * Si la facturación está en homologación (`facturacion_en_homologacion`, migración 62): true = las
+ * facturas que muestran las ventas son de prueba. Si no se puede leer, `data` queda sin valor y las
+ * listas se muestran igual (sin la marca); se reintenta cada minuto.
+ */
+export function useFacturacionEnHomologacion() {
+  return useQuery({
+    queryKey: claves.facturacionEnHomologacion,
+    staleTime: 60_000,
+    refetchInterval: 60_000,
+    retry: false,
+    queryFn: async (): Promise<boolean> => {
+      const { data, error } = await supabase.rpc("facturacion_en_homologacion");
       if (error) throw error;
       return data;
     },

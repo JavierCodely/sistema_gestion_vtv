@@ -1,13 +1,21 @@
 import { expect, test } from "@playwright/test";
-import { ADMIN, conFuncion, ingresar, salir, unico } from "./utilidades";
+import { ADMIN, conFuncion, consultaLocal, ingresar, salir, unico } from "./utilidades";
 
 const F = "admin-usuarios";
+
+function puedeFacturar(email: string): boolean {
+  const fila = consultaLocal<{ puede_facturar: boolean }>(
+    `select puede_facturar from public.perfiles where email = '${email}'`,
+  ).at(0);
+  if (!fila) throw new Error(`No existe el perfil ${email}`);
+  return fila.puede_facturar;
+}
 
 test("ciclo completo de un usuario: crear, editar, contraseña, desactivar y reactivar", async ({
   page,
   browser,
 }) => {
-  // Seis llamadas a la Edge Function (cada una puede arrancar en frío) más dos sesiones.
+  // Siete llamadas a la Edge Function (cada una puede arrancar en frío) más dos sesiones.
   test.setTimeout(90_000);
   const email = `ana${unico()}@vtv.local`;
   await ingresar(page, ADMIN);
@@ -27,11 +35,27 @@ test("ciclo completo de un usuario: crear, editar, contraseña, desactivar y rea
   await nuevo.getByLabel("Apellido").fill("Pérez");
   await nuevo.getByLabel("Email").fill(email);
   await nuevo.getByLabel("Contraseña", { exact: true }).fill("clave1234");
+  // Habilitada para facturar en la app de facturación
+  await nuevo.getByRole("switch", { name: "Puede facturar" }).click();
   await conFuncion(page, F, () => nuevo.getByRole("button", { name: "Crear usuario" }).click());
   await expect(page.getByText("Usuario Ana Pérez creado")).toBeVisible();
   const fila = page.getByTestId(`usuario-${email}`);
   await expect(fila).toContainText("Ana Pérez");
   await expect(fila).toContainText("Cajero");
+  const facturacion = fila.locator('td[data-label="Facturación"]');
+  await expect(facturacion).toHaveText("Puede facturar");
+  expect(puedeFacturar(email)).toBe(true);
+
+  // Quitarle el permiso
+  await fila.getByRole("button", { name: "Editar Ana Pérez" }).click();
+  const editarPermiso = page.getByRole("dialog", { name: "Editar usuario" });
+  const permiso = editarPermiso.getByRole("switch", { name: "Puede facturar" });
+  await expect(permiso).toBeChecked();
+  await permiso.click();
+  await conFuncion(page, F, () => editarPermiso.getByRole("button", { name: "Guardar" }).click());
+  await expect(editarPermiso).toBeHidden();
+  await expect(facturacion).toHaveText("No factura");
+  expect(puedeFacturar(email)).toBe(false);
 
   // Email repetido: error del servidor en español
   await page.getByRole("button", { name: "Nuevo usuario" }).click();
@@ -50,9 +74,15 @@ test("ciclo completo de un usuario: crear, editar, contraseña, desactivar y rea
   await editar.getByLabel("Apellido").fill("P.");
   await editar.getByLabel("Rol").click();
   await page.getByRole("option", { name: "Administrador" }).click();
+  await expect(editar.getByRole("switch", { name: "Puede facturar" })).toHaveCount(0);
+  await expect(
+    editar.getByText("Los administradores siempre pueden facturar en la app de facturación."),
+  ).toBeVisible();
   await conFuncion(page, F, () => editar.getByRole("button", { name: "Guardar" }).click());
   await expect(fila).toContainText("Ana P.");
   await expect(fila).toContainText("Administrador");
+  // Un admin factura siempre
+  await expect(facturacion).toHaveText("Siempre (administrador)");
 
   // Cambiar contraseña
   await fila.getByRole("button", { name: "Cambiar contraseña de Ana P." }).click();

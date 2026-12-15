@@ -17,6 +17,7 @@ export function perfilDePrueba(cambios: Partial<Perfil> = {}): Perfil {
     email: "cajero@prueba.local",
     rol: "cajero",
     activo: true,
+    puede_facturar: false,
     creado_en: "2026-01-01T00:00:00Z",
     actualizado_en: "2026-01-01T00:00:00Z",
     ...cambios,

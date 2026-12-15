@@ -258,17 +258,15 @@ select throws_ok(format('update ventas set descuento_id = %s, descuento_nombre =
   '23514', null, 'la base no admite descuento en una venta sin turno');
 
 -- Facturación: se factura el precio final -----------------------------------------------------------
-insert into arca_condiciones_iva (id, descripcion, clases) values (5, 'Consumidor Final', '{B,C,49}')
-  on conflict (id) do nothing;
-update arca_configuracion set cuit = '30-71234567-1', razon_social = 'VTV Test SA',
+update facturacion_configuracion set cuit = '30712345671', razon_social = 'VTV Test SA',
   domicilio = 'Ruta 3 km 10', inicio_actividades = '2020-01-01', punto_venta = 3 where id;
-set local role service_role;
-select _arca_guardar_credenciales('CERTIFICADO-PEM', 'CLAVE-PEM', '30712345671',
-  'SERIALNUMBER=CUIT 30712345671', now() + interval '1 year', :'admin');
-reset role;
-select pg_temp.como(:'cajero');
-select is((select total from preparar_factura(:v_jub, 5, 99::smallint, 0)), 18000.00::numeric,
-  'la factura es por el precio con descuento');
+-- Como la app Facturacion/ (rol facturacion_app, migración 62), solo dentro de la transacción del test.
+grant facturacion_app to postgres with inherit false, set true;
+grant usage on schema extensions to facturacion_app;
+update perfiles set puede_facturar = true where id = :'cajero';
+set local role facturacion_app;
+select is((_facturacion_preparar(array[:v_jub]::bigint[], null, null, :'cajero') ->> 'total')::numeric,
+  18000.00::numeric, 'la factura es por el precio con descuento');
 reset role;
 
 -- Anónimo y desactivado ----------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 import { RefreshCw } from "lucide-react";
 import { Badge } from "@/compartido/ui/badge";
 import { Button } from "@/compartido/ui/button";
-import type { EstadoEnVivo } from "../api/tiempo-real";
+import type { EstadoEnVivo } from "@/modulos/caja/api/tiempo-real";
 
 const TEXTO: Record<EstadoEnVivo, string> = {
   conectando: "Conectando…",
