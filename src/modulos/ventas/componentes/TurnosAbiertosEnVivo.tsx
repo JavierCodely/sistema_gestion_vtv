@@ -6,6 +6,7 @@ import { formatearFechaHora, formatearLista, formatearNumero } from "@/compartid
 import { Alert, AlertDescription } from "@/compartido/ui/alert";
 import { Button } from "@/compartido/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/compartido/ui/tabs";
+import { TransferenciasDelTurno } from "@/modulos/caja/componentes/TransferenciasDelTurno";
 import { useTurnosAbiertosConTotales, type Turno } from "../api/consultas";
 import { TotalesVentas } from "./TotalesVentas";
 import { VentasDelTurno } from "./VentasDelTurno";
@@ -37,6 +38,7 @@ function TurnoAbierto({ turno }: { turno: Turno }) {
         efectivoInicial={turno.efectivo_inicial}
         efectivoEnCaja={turno.efectivo_en_caja}
       />
+      <TransferenciasDelTurno turnoId={turno.id} />
       <section className="flex flex-col gap-2" aria-label={`Ventas de ${turno.caja_nombre}`}>
         <h3 className="font-semibold">Ventas y gastos</h3>
         <VentasDelTurno turnoId={turno.id} />

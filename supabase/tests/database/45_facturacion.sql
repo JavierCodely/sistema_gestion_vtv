@@ -27,18 +27,18 @@ insert into servicios (nombre, categoria_id, precio, requiere_certificado)
 
 select pg_temp.abrir_turno_para(:'admin', :'cajero', :caja, 1000) as turno \gset
 select (registrar_venta(:turno, :servicio, 'efectivo', 'AA111AA')).id as v1 \gset
-select (registrar_venta(:turno, :servicio, 'transferencia', 'AA222BB')).id as v2 \gset
-select (registrar_venta(:turno, :barato, 'transferencia', 'AA333CC')).id as v3 \gset
-select (registrar_venta(:turno, :tercio, 'transferencia', 'AA444DD')).id as v4 \gset
-select (registrar_venta(:turno, :servicio, 'transferencia', 'AA555EE')).id as v5 \gset
-select (registrar_venta(:turno, :servicio, 'transferencia', 'AA666FF')).id as v6 \gset
-select (registrar_venta(:turno, :servicio, 'transferencia', 'AA777GG')).id as v7 \gset
-select (registrar_venta(:turno, :gratis, 'transferencia', 'AA888HH')).id as v_cero \gset
-select (registrar_venta(:turno, :servicio, 'transferencia', 'AA999II')).id as v_anulada \gset
+select (registrar_venta(:turno, :servicio, 'qr', 'AA222BB')).id as v2 \gset
+select (registrar_venta(:turno, :barato, 'qr', 'AA333CC')).id as v3 \gset
+select (registrar_venta(:turno, :tercio, 'qr', 'AA444DD')).id as v4 \gset
+select (registrar_venta(:turno, :servicio, 'qr', 'AA555EE')).id as v5 \gset
+select (registrar_venta(:turno, :servicio, 'qr', 'AA666FF')).id as v6 \gset
+select (registrar_venta(:turno, :servicio, 'qr', 'AA777GG')).id as v7 \gset
+select (registrar_venta(:turno, :gratis, 'qr', 'AA888HH')).id as v_cero \gset
+select (registrar_venta(:turno, :servicio, 'qr', 'AA999II')).id as v_anulada \gset
 reset role;
 select pg_temp.como(:'admin');
 select anular_venta(:v_anulada, 'Prueba');
-select (registrar_venta_pasada(fecha_local(now()) - 3, '10:00', :caja, :servicio, 'transferencia', 5000)).id as v_pasada \gset
+select (registrar_venta_pasada(fecha_local(now()) - 3, '10:00', :caja, :servicio, 'qr', 5000)).id as v_pasada \gset
 reset role;
 
 -- =========================================================================================== permisos

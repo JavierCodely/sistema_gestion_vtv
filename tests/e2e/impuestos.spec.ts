@@ -98,6 +98,7 @@ test("impuestos: el admin crea un impuesto para transferencia en un servicio, el
     impuesto,
     "1",
     /\$\s0,00/,
+    /\$\s0,00/,
     /\$\s1\.000,00/,
     /\$\s1\.000,00/,
   ]);

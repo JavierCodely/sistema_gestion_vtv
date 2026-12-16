@@ -21,6 +21,10 @@ type FilaTurno = Database["public"]["Views"]["v_turnos"]["Row"];
  * Conteo del cierre (migración 57): `efectivo_esperado` (lo que calculaba el sistema),
  * `efectivo_contado` (lo que contó el admin y volvió a la caja de cambio; NULL si el turno se cerró
  * antes del conteo obligatorio) y `diferencia_cierre` = contado − esperado (negativa = faltante).
+ * Medios (migración 64): `ventas_qr` es el QR/Móvil (el "Transferencia" de antes) y
+ * `ventas_transferencia` la transferencia bancaria **cobrada**; lo pendiente de cobro va aparte en
+ * `ventas_transferencia_pendiente` y no está en el `neto` (migración 67; `ventas_total` sí lo incluye).
+ * Foto del cierre: `total_qr`, `total_transferencia` (cobrada) y `total_transferencia_pendiente`.
  */
 export type Turno = Pick<
   FilaTurno,
@@ -34,7 +38,9 @@ export type Turno = Pick<
   | "observaciones"
   | "ventas_cantidad"
   | "ventas_efectivo"
+  | "ventas_qr"
   | "ventas_transferencia"
+  | "ventas_transferencia_pendiente"
   | "ventas_total"
   | "gastos_total"
   | "neto"
@@ -43,6 +49,9 @@ export type Turno = Pick<
   | "efectivo_en_caja"
   | "efectivo_cierre"
   | "total_efectivo"
+  | "total_qr"
+  | "total_transferencia"
+  | "total_transferencia_pendiente"
   | "efectivo_esperado"
   | "efectivo_contado"
   | "diferencia_cierre"
@@ -68,7 +77,7 @@ export const claves = {
 };
 
 const COLUMNAS_TURNO =
-  "id, caja_nombre, abierto_por_nombre, atendido_por, abierto_en, cerrado_en, abierto, observaciones, ventas_cantidad, ventas_efectivo, ventas_transferencia, ventas_total, gastos_total, neto, efectivo_inicial, gastos_efectivo, efectivo_en_caja, efectivo_cierre, total_efectivo, efectivo_esperado, efectivo_contado, diferencia_cierre";
+  "id, caja_nombre, abierto_por_nombre, atendido_por, abierto_en, cerrado_en, abierto, observaciones, ventas_cantidad, ventas_efectivo, ventas_qr, ventas_transferencia, ventas_transferencia_pendiente, ventas_total, gastos_total, neto, efectivo_inicial, gastos_efectivo, efectivo_en_caja, efectivo_cierre, total_efectivo, total_qr, total_transferencia, total_transferencia_pendiente, efectivo_esperado, efectivo_contado, diferencia_cierre";
 
 /**
  * Turnos con apertura (día de negocio, hora AR: `v_turnos.fecha_apertura`) en el rango, del más
@@ -242,6 +251,8 @@ export function useTurnosDelPeriodo(rango: RangoFechas) {
 /**
  * Venta de una patente (`ventas_por_patente`, solo admin): servicio, certificado entregado y la
  * relación condicional ↔ vuelta (migración 40). `medio` = "mixto" en un pago mixto. Sin costos.
+ * Transferencia bancaria (migración 64): `cliente_transferencia`, `empresa_razon_social` y
+ * `cobrada_en` (NULL = pendiente de cobro); NULL en las ventas de otro medio.
  */
 type FilaVentaDePatente = Database["public"]["Functions"]["ventas_por_patente"]["Returns"][number];
 /** Columnas que la RPC devuelve en NULL (el esquema generado las marca como no nulas). */
@@ -251,7 +262,10 @@ type ColumnasAnulables =
   | "condicional_saldo"
   | "condicional_servicio"
   | "vuelta_de"
-  | "vuelta_venta_id";
+  | "vuelta_venta_id"
+  | "cliente_transferencia"
+  | "empresa_razon_social"
+  | "cobrada_en";
 export type VentaDePatente = Omit<FilaVentaDePatente, ColumnasAnulables> & {
   [K in ColumnasAnulables]: FilaVentaDePatente[K] | null;
 };

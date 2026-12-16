@@ -4,7 +4,7 @@ import {
   parsearMonto,
   type Errores,
 } from "@/compartido/lib/validaciones";
-import type { CobroVenta, DatosVenta } from "../api/consultas";
+import type { ClienteDeTransferencia, CobroVenta, DatosVenta } from "../api/consultas";
 
 /** Mismo límite que el CHECK turnos_observaciones_largo (migración 014). */
 export const LARGO_MAXIMO_OBSERVACIONES = 1000;
@@ -22,9 +22,11 @@ export interface FormularioVenta {
   condicionalMitad: boolean;
   /** Vuelta fuera de plazo: id de la condicional vencida que se honra (migración 46). */
   vueltaVencida: number | null;
+  /** Quién paga una transferencia bancaria (solo con ese medio). */
+  transferencia: ClienteDeTransferencia | null;
 }
 
-export type ErroresVenta = Errores<"servicioId" | "cobro" | "patente">;
+export type ErroresVenta = Errores<"servicioId" | "cobro" | "patente" | "transferencia">;
 
 /** Lo que se puede controlar antes de llamar a `registrar_venta` (el resto lo valida la BD). */
 export function validarVenta(
@@ -36,6 +38,11 @@ export function validarVenta(
     errores.servicioId = "Elegí un servicio.";
   }
   if (!cobro) errores.cobro = "Elegí el medio de pago.";
+  const esTransferencia = cobro !== null && "medio" in cobro && cobro.medio === "transferencia";
+  if (esTransferencia && formulario.transferencia === null) {
+    errores.transferencia =
+      "Indicá si la transferencia es de un consumidor final o de una empresa.";
+  }
 
   const patente = normalizarPatente(formulario.patente);
   if (patente === "") {
@@ -56,6 +63,8 @@ export function validarVenta(
       condicionalMitad: formulario.condicional && formulario.condicionalMitad,
       // Una vuelta no es otra condicional (la BD rechaza las dos juntas).
       vueltaVencida: formulario.condicional ? null : formulario.vueltaVencida,
+      // El cliente va solo con la transferencia bancaria (con otro medio la BD lo rechaza).
+      transferencia: esTransferencia ? formulario.transferencia : null,
     },
   };
 }

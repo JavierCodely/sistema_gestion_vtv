@@ -43,6 +43,8 @@ const PANTALLAS = [
   ["Certificados", "Certificados"],
   ["Gastos", "Gastos"],
   ["Fondos", "Fondos"],
+  // El link puede llevar el badge de ventas vencidas en su nombre.
+  [/^Facturas A/, "Facturas A"],
 ] as const;
 
 test("en el celular el admin abre el menú desde la barra y ninguna pantalla se pasa del ancho", async ({
@@ -57,7 +59,9 @@ test("en el celular el admin abre el menú desde la barra y ninguna pantalla se 
   for (const [link, titulo] of PANTALLAS) {
     await page.getByRole("banner").getByRole("button", { name: "Abrir el menú" }).click();
     const menu = page.getByRole("dialog", { name: "Sistema VTV" });
-    await menu.getByRole("link", { name: link, exact: true }).click();
+    await menu
+      .getByRole("link", typeof link === "string" ? { name: link, exact: true } : { name: link })
+      .click();
     // Elegir una pantalla cierra el menú.
     await expect(menu).toBeHidden();
     await expect(page.getByRole("heading", { level: 1, name: titulo, exact: true })).toBeVisible();

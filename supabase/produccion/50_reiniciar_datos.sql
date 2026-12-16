@@ -1,12 +1,14 @@
 
   -- Reinicia los datos (ventas, turnos, gastos, Fondos…) sin tocar el esquema ni los usuarios.
-  -- Requiere las migraciones hasta la 61 (facturación con su auditoría). Ver LEEME.md.
+  -- Requiere las migraciones hasta la 65 (facturas A de empresas). Ver LEEME.md.
+  -- Los archivos de las facturas A y sus comprobantes (Storage, bucket facturas-a) no se borran desde SQL:
+  -- si hace falta, borralos en Storage → facturas-a.
   begin;
 
   do $$
   declare
     v_confirmacion            text    := 'NO';                       -- <<< escribí exactamente: EMPEZAR DE CERO
-    v_borrar_catalogo         boolean := true;                       -- <<< false = conservar cajas, servicios, certificados (también los condicionales), descuentos, impuestos
+    v_borrar_catalogo         boolean := true;                       -- <<< false = conservar cajas, servicios, certificados (también los condicionales), descuentos, impuestos, empresas
     v_borrar_categorias_gasto boolean := true;                       -- <<< false = conservar los rubros y subcategorías de gasto
     v_borrar_facturas_reales  text    := 'NO';                       -- <<< solo si hay facturas reales: BORRAR FACTURAS REALES
 
@@ -33,6 +35,8 @@
         -- Ventas: cobros, impuestos calculados, condicionales (enteras o al 50%) y sus vueltas
         -- (son columnas de ventas: condicional_*, vuelta_de; migraciones 40 a 42)
         'public.venta_impuestos, public.venta_pagos, public.ventas, '
+        -- Facturas A de las transferencias de empresas y sus depósitos (migraciones 64 y 65)
+      || 'public.facturas_a, '
         -- Facturación (migración 60): emisiones y su log; las columnas factura_*/nc_* se van con las ventas.
         -- La auditoría (migración 61: quién generó o descargó la clave, subió el certificado o cambió el
         -- ambiente) también: es historia de esta instalación y, si quedara, 52_borrar_usuarios.sql no
@@ -49,7 +53,7 @@
     if v_borrar_catalogo then
       v_tablas := v_tablas || ', public.impuesto_servicios, public.impuestos, '
               || 'public.descuento_servicios, public.descuentos, public.certificado_destinos, public.certificados, '
-              || 'public.facturacion_clientes, '
+              || 'public.facturacion_clientes, public.empresas, '
               || 'public.servicios, public.categorias_servicio, public.cajas';
     end if;
     if v_borrar_categorias_gasto then

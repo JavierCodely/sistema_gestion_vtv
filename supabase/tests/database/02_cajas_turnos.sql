@@ -52,8 +52,8 @@ select registrar_gasto((select id from categorias_gasto where nombre = 'Comida')
   :turno);
 reset role;
 select pg_temp.como(:'otro');
-select registrar_venta(:turno, :servicio, 'transferencia', p_patente => $p$AB123CD$p$);
-select registrar_venta(:turno, :servicio, 'transferencia', p_patente => $p$AB123CD$p$);
+select registrar_venta(:turno, :servicio, 'qr', p_patente => $p$AB123CD$p$);
+select registrar_venta(:turno, :servicio, 'qr', p_patente => $p$AB123CD$p$);
 select throws_ok(format('select cerrar_turno(%s, 0)', :turno), '42501', null,
   'un cajero no cierra turnos');
 reset role;
@@ -71,7 +71,7 @@ select throws_ok(format('select cerrar_turno(%s, 0)', :turno), 'P0001', 'El turn
 reset role;
 
 select is(
-  (select row(cantidad_ventas, total_efectivo, total_transferencia, total_gastos)::text
+  (select row(cantidad_ventas, total_efectivo, total_qr, total_gastos)::text
    from turnos where id = :turno),
   row(4, 40000.00, 40000.00, 3000.00)::text,
   'al cerrar se guardan cantidad, totales por medio de pago y gastos de todos los que vendieron');

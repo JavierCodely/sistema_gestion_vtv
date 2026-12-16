@@ -1,5 +1,6 @@
 import type { KeyboardEvent } from "react";
 import { formatearMoneda } from "@/compartido/lib/formato";
+import { cn } from "@/compartido/lib/utils";
 import { Button } from "@/compartido/ui/button";
 import { BotonVolverPaso } from "./BotonVolverPaso";
 
@@ -13,6 +14,7 @@ export function PasoConfirmarVenta({
   precio,
   medio,
   detalle,
+  destacado = null,
   ocupado,
   onConfirmar,
   onVolver,
@@ -20,10 +22,15 @@ export function PasoConfirmarVenta({
   patente: string;
   servicio: string;
   precio: number;
-  /** "Efectivo", "Transferencia", "Mixto: …" o "Sin cargo". */
+  /** "Efectivo", "QR/Móvil", "Transferencia · …", "Mixto: …" o "Sin cargo". */
   medio: string;
   /** Datos extra (vuelto, condicional al 50%, vuelta de condicional). */
   detalle: string[];
+  /**
+   * Aviso en grande (transferencia de una empresa): "Pendiente de cobro" en ámbar o "Pagado (ya
+   * depositó)" en verde, para que se vea antes de confirmar.
+   */
+  destacado?: { texto: string; pendiente: boolean } | null;
   ocupado: boolean;
   onConfirmar: () => void;
   onVolver: () => void;
@@ -67,6 +74,19 @@ export function PasoConfirmarVenta({
           <dd className="font-semibold">{medio}</dd>
         </div>
       </dl>
+      {destacado && (
+        <p
+          className={cn(
+            "self-start rounded-lg border-4 px-6 py-3 text-3xl font-bold md:text-4xl",
+            destacado.pendiente
+              ? "border-amber-500 bg-amber-100 text-amber-950 dark:bg-amber-950 dark:text-amber-100"
+              : "border-primary bg-primary/10 text-primary",
+          )}
+          data-testid="pago-transferencia"
+        >
+          {destacado.texto}
+        </p>
+      )}
       {detalle.map((linea) => (
         <p key={linea} className="text-xl">
           {linea}

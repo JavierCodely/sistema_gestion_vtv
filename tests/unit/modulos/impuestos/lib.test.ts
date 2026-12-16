@@ -53,7 +53,9 @@ describe("formato", () => {
     expect(formatearValorImpuesto({ tipo: "monto_fijo", valor: 150 }).replace(/\s/g, " ")).toBe(
       "$ 150,00 por venta",
     );
-    expect(formatearMedios(["transferencia", "efectivo"])).toBe("Todos");
+    expect(formatearMedios(["transferencia", "qr", "efectivo"])).toBe("Todos");
+    expect(formatearMedios(["transferencia", "efectivo"])).toBe("Efectivo y Transferencia");
+    expect(formatearMedios(["qr"])).toBe("QR/Móvil");
     expect(formatearMedios(["transferencia"])).toBe("Transferencia");
     expect(formatearServicios({ todos_servicios: true, servicioIds: [] })).toBe("Todos");
     expect(formatearServicios({ todos_servicios: false, servicioIds: [] })).toBe("Ninguno");

@@ -19,7 +19,7 @@ select is(
      and p.proname in ('abrir_turno', 'cerrar_turno', 'registrar_venta', 'registrar_gasto', 'cajas_para_turno')),
   array['abrir_turno(bigint,numeric)', 'cajas_para_turno()', 'cerrar_turno(bigint,numeric,text)',
         'registrar_gasto(bigint,numeric,fuente_fondos,text,bigint)',
-        'registrar_venta(bigint,bigint,medio_pago,text,jsonb,bigint,numeric,boolean,boolean,bigint)'],
+        'registrar_venta(bigint,bigint,medio_pago,text,jsonb,bigint,numeric,boolean,boolean,bigint,cliente_transferencia,bigint,boolean)'],
   'abrir_turno, cerrar_turno, registrar_venta, registrar_gasto y cajas_para_turno tienen una sola firma (la nueva)');
 select ok(not has_function_privilege('authenticated', 'public._turno_para_trabajar(bigint, boolean)', 'execute'),
   '_turno_para_trabajar es interna');
@@ -61,10 +61,10 @@ select (registrar_venta(:turno, :servicio, 'efectivo', p_patente => $p$AB123CD$p
 reset role;
 select pg_temp.como(:'cajero2');
 select (registrar_venta(:turno, :servicio, 'efectivo', p_patente => $p$AB123CD$p$)).id as v_diego \gset
-select (registrar_venta(:turno, :servicio, 'transferencia', p_patente => $p$AB123CD$p$)).id as v_diego2 \gset
+select (registrar_venta(:turno, :servicio, 'qr', p_patente => $p$AB123CD$p$)).id as v_diego2 \gset
 reset role;
 select pg_temp.como(:'admin');
-select (registrar_venta(:turno, :servicio, 'transferencia', p_patente => $p$AB123CD$p$)).id as v_admin \gset
+select (registrar_venta(:turno, :servicio, 'qr', p_patente => $p$AB123CD$p$)).id as v_admin \gset
 reset role;
 select is(
   (select array_agg(row(id, usuario_id, turno_id, caja_id)::text order by id) from ventas where turno_id = :turno),
@@ -102,7 +102,7 @@ select (abrir_turno(:caja2, 500)).id as turno2 \gset
 reset role;
 select pg_temp.como(:'cajero');
 select (registrar_gasto(:comida, 200, 'efectivo', 'Gasto en la caja 2', :turno2)).id as g_caja2 \gset
-select (registrar_venta(:turno2, :servicio, 'transferencia', p_patente => $p$AB123CD$p$)).id as v_caja2 \gset
+select (registrar_venta(:turno2, :servicio, 'qr', p_patente => $p$AB123CD$p$)).id as v_caja2 \gset
 reset role;
 select is((select row(turno_id, caja_id)::text from gastos where id = :g_caja2), row(:turno2, :caja2)::text,
   'el mismo cajero carga un gasto en otra caja abierta: queda en esa caja');
@@ -197,7 +197,7 @@ insert into cajas (nombre) values ('Caja vieja') returning id as caja_vieja \gse
 insert into turnos (caja_id, usuario_id, efectivo_inicial, abierto_por)
 values (:caja_vieja, :'cajero', 100, :'admin') returning id as turno_viejo \gset
 select pg_temp.como(:'cajero3');
-select lives_ok(format($$select registrar_venta(%s, %s, 'transferencia', p_patente => $p$AB123CD$p$)$$, :turno_viejo, :servicio),
+select lives_ok(format($$select registrar_venta(%s, %s, 'qr', p_patente => $p$AB123CD$p$)$$, :turno_viejo, :servicio),
   'en un turno abierto antes de la 33 vende cualquiera, no solo el cajero asignado');
 reset role;
 select pg_temp.como(:'admin');

@@ -113,6 +113,7 @@ beforeEach(() => {
   responderRpc("descuentos_para_servicio", { data: [] });
   responderRpc("condicionales_de_patente", { data: [] });
   responderRpc("ventas_anteriores_de_patente", { data: [] });
+  responderRpc("empresa_de_patente", { data: [] });
 });
 
 /** El servicio tiene el certificado condicional "Hoja B" (30 días para volver). */
@@ -200,7 +201,7 @@ describe("FormularioVenta (caja por teclado)", () => {
     expect(argumentosRpc("certificado_condicional_para_servicio")).toBeUndefined();
   });
 
-  it("patente grande en mayúsculas (solo letras y números) y venta por transferencia solo con el teclado", async () => {
+  it("patente grande en mayúsculas (solo letras y números) y venta por QR/Móvil solo con el teclado", async () => {
     responderRpc("registrar_venta", {
       data: {
         id: 81,
@@ -223,7 +224,7 @@ describe("FormularioVenta (caja por teclado)", () => {
     await userEvent.keyboard("{Enter}");
 
     const medios = await screen.findByRole("listbox", { name: "4. Medio de pago" });
-    expect(opciones(medios)).toEqual(["1Efectivo", "2Transferencia", "3Mixto"]);
+    expect(opciones(medios)).toEqual(["1Efectivo", "2QR/Móvil", "3Transferencia", "4Mixto"]);
     await userEvent.keyboard("{ArrowRight}{Enter}");
 
     // Antes de registrar: la patente en grande para verificarla
@@ -231,13 +232,13 @@ describe("FormularioVenta (caja por teclado)", () => {
     expect(screen.getByTestId("patente-a-confirmar")).toHaveTextContent("AB123CD");
     expect(normal(paso.textContent)).toContain("Servicio:VTV auto");
     expect(normal(paso.textContent)).toContain("Cobra:$ 30.000,00");
-    expect(normal(paso.textContent)).toContain("Medio:Transferencia");
+    expect(normal(paso.textContent)).toContain("Medio:QR/Móvil");
     expect(screen.getByRole("button", { name: "Confirmar venta" })).toHaveFocus();
     expect(argumentosRpc("registrar_venta")).toBeUndefined();
     // Esc vuelve al medio; Enter de nuevo vuelve a la confirmación
     await userEvent.keyboard("{Escape}");
     await screen.findByRole("listbox", { name: "4. Medio de pago" });
-    expect(screen.getByRole("option", { name: "Transferencia" })).toHaveAttribute(
+    expect(screen.getByRole("option", { name: "QR/Móvil" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -247,7 +248,7 @@ describe("FormularioVenta (caja por teclado)", () => {
       expect(argumentosRpc("registrar_venta")).toEqual({
         p_turno_id: TURNO_ID,
         p_servicio_id: 1,
-        p_medio_pago: "transferencia",
+        p_medio_pago: "qr",
         p_patente: "AB123CD",
         p_precio_esperado: 30000,
       });
@@ -496,7 +497,7 @@ describe("FormularioVenta: descuentos", () => {
         p_turno_id: TURNO_ID,
         p_servicio_id: 1,
         p_patente: "AA111AA",
-        p_medio_pago: "transferencia",
+        p_medio_pago: "qr",
         p_descuento_id: 4,
         p_precio_esperado: 27000,
       });
@@ -524,7 +525,7 @@ describe("FormularioVenta: descuentos", () => {
         p_turno_id: TURNO_ID,
         p_servicio_id: 1,
         p_patente: "AA111AA",
-        p_medio_pago: "transferencia",
+        p_medio_pago: "qr",
         p_precio_esperado: 30000,
       });
     });
@@ -575,10 +576,10 @@ describe("FormularioVenta: descuentos", () => {
 });
 
 describe("FormularioVenta: pago mixto", () => {
-  it("se escribe el efectivo y el resto, por transferencia, se calcula solo", async () => {
+  it("se escribe el efectivo y el resto, por QR/Móvil, se calcula solo", async () => {
     responderRpc("registrar_venta", { data: ventaRegistrada() });
     renderFormulario();
-    await hastaElMedio("3");
+    await hastaElMedio("4");
     const efectivo = await screen.findByLabelText("5. Pago mixto: ¿cuánto paga en efectivo? ($)");
     expect(efectivo).toHaveFocus();
     expect(screen.getByTestId("resto-mixto")).toHaveTextContent("—");
@@ -597,7 +598,7 @@ describe("FormularioVenta: pago mixto", () => {
     await userEvent.clear(efectivo);
     await userEvent.keyboard("10.000,50");
     expect(normal(screen.getByTestId("resto-mixto").textContent)).toBe("$ 19.999,50");
-    expect(screen.getByText("Resto por transferencia")).toBeInTheDocument();
+    expect(screen.getByText("Resto por QR/Móvil")).toBeInTheDocument();
     // Sin paso "¿Con qué paga el resto?" (migración 54): Enter sigue a cuánto entregó en efectivo
     await userEvent.keyboard("{Enter}");
     expect(await screen.findByLabelText("6. ¿Cuánto te entregó en efectivo? ($)")).toHaveFocus();
@@ -617,7 +618,7 @@ describe("FormularioVenta: pago mixto", () => {
     await userEvent.keyboard("{Enter}");
     const paso = await screen.findByTestId("paso-confirmar");
     expect(normal(paso.textContent)).toContain(
-      "Medio:Mixto: Efectivo $ 10.000,50 + Transferencia $ 19.999,50",
+      "Medio:Mixto: Efectivo $ 10.000,50 + QR/Móvil $ 19.999,50",
     );
     await confirmar();
     await waitFor(() => {
@@ -627,21 +628,21 @@ describe("FormularioVenta: pago mixto", () => {
         p_patente: "AA111AA",
         p_pagos: [
           { medio: "efectivo", monto: 10000.5 },
-          { medio: "transferencia", monto: 19999.5 },
+          { medio: "qr", monto: 19999.5 },
         ],
         p_precio_esperado: 30000,
       });
     });
     const ultima = normal((await screen.findByTestId("ultima-venta")).textContent);
     expect(ultima).toContain("Mixto");
-    expect(ultima).toContain("Efectivo $ 10.000,50 + Transferencia $ 19.999,50");
+    expect(ultima).toContain("Efectivo $ 10.000,50 + QR/Móvil $ 19.999,50");
   });
 
   it("con descuento: el resto sale del precio final y da el vuelto sobre el efectivo", async () => {
     responderRpc("descuentos_para_servicio", { data: [JUBILADOS] });
     responderRpc("registrar_venta", { data: ventaRegistrada(CON_JUBILADOS) });
     renderFormulario();
-    await hastaElMedio("3", "2");
+    await hastaElMedio("4", "2");
 
     // Precio final con descuento: $ 27.000
     await userEvent.type(
@@ -675,7 +676,7 @@ describe("FormularioVenta: pago mixto", () => {
         p_patente: "AA111AA",
         p_pagos: [
           { medio: "efectivo", monto: 5000 },
-          { medio: "transferencia", monto: 22000 },
+          { medio: "qr", monto: 22000 },
         ],
         p_descuento_id: 4,
         p_precio_esperado: 27000,
@@ -690,7 +691,7 @@ describe("FormularioVenta: pago mixto", () => {
       error: { code: "22023", message: "Los pagos no suman el precio de la venta" },
     });
     renderFormulario();
-    await hastaElMedio("3");
+    await hastaElMedio("4");
     await screen.findByLabelText("5. Pago mixto: ¿cuánto paga en efectivo? ($)");
     await userEvent.keyboard("10000{Enter}");
     await screen.findByLabelText("6. ¿Cuánto te entregó en efectivo? ($)");
@@ -758,7 +759,7 @@ describe("FormularioVenta: precio esperado", () => {
       p_turno_id: TURNO_ID,
       p_servicio_id: 1,
       p_patente: "AA111AA",
-      p_medio_pago: "transferencia",
+      p_medio_pago: "qr",
       p_precio_esperado: 30000,
     });
     // Vuelve a un paso previo (sin descuentos: el medio) con el precio nuevo a la vista
@@ -776,7 +777,7 @@ describe("FormularioVenta: precio esperado", () => {
         p_turno_id: TURNO_ID,
         p_servicio_id: 1,
         p_patente: "AA111AA",
-        p_medio_pago: "transferencia",
+        p_medio_pago: "qr",
         p_precio_esperado: 31000,
       });
     });
@@ -786,7 +787,7 @@ describe("FormularioVenta: precio esperado", () => {
   it("con descuento: vuelve al descuento con los precios releídos y el reparto mixto en blanco", async () => {
     responderRpc("descuentos_para_servicio", { data: [JUBILADOS] });
     renderCaja();
-    await hastaElMedio("3", "2");
+    await hastaElMedio("4", "2");
     await userEvent.type(
       await screen.findByLabelText("5. Pago mixto: ¿cuánto paga en efectivo? ($)"),
       "7000",
@@ -821,7 +822,7 @@ describe("FormularioVenta: precio esperado", () => {
     // El reparto anterior no sirve para el precio nuevo
     await userEvent.keyboard("{Enter}");
     await screen.findByRole("listbox", { name: "4. Medio de pago" });
-    await userEvent.keyboard("3{Enter}");
+    await userEvent.keyboard("4{Enter}");
     expect(
       await screen.findByLabelText("5. Pago mixto: ¿cuánto paga en efectivo? ($)"),
     ).toHaveValue("");
@@ -921,7 +922,7 @@ describe("FormularioVenta: descuento que deja de estar disponible", () => {
         p_turno_id: TURNO_ID,
         p_servicio_id: 1,
         p_patente: "AA111AA",
-        p_medio_pago: "transferencia",
+        p_medio_pago: "qr",
         p_descuento_id: 5,
         p_precio_esperado: 25000,
       });
@@ -953,7 +954,7 @@ describe("FormularioVenta: descuento que deja de estar disponible", () => {
         p_turno_id: TURNO_ID,
         p_servicio_id: 1,
         p_patente: "AA111AA",
-        p_medio_pago: "transferencia",
+        p_medio_pago: "qr",
         p_precio_esperado: 30000,
       });
     });
@@ -1057,7 +1058,7 @@ describe("FormularioVenta: certificado condicional", () => {
         p_turno_id: TURNO_ID,
         p_servicio_id: 6,
         p_patente: "AA111AA",
-        p_medio_pago: "transferencia",
+        p_medio_pago: "qr",
         p_precio_esperado: 71000,
       });
     });
@@ -1132,7 +1133,7 @@ describe("FormularioVenta: certificado condicional", () => {
         p_turno_id: TURNO_ID,
         p_servicio_id: 6,
         p_patente: "AA111AA",
-        p_medio_pago: "transferencia",
+        p_medio_pago: "qr",
         p_precio_esperado: 35500,
         p_condicional: true,
         p_condicional_mitad: true,
@@ -1170,7 +1171,7 @@ describe("FormularioVenta: certificado condicional", () => {
         p_turno_id: TURNO_ID,
         p_servicio_id: 6,
         p_patente: "AA111AA",
-        p_medio_pago: "transferencia",
+        p_medio_pago: "qr",
         p_precio_esperado: 71000,
         p_condicional: true,
       });
@@ -1324,7 +1325,7 @@ describe("FormularioVenta: vuelve de condicional", () => {
       expect(argumentosRpc("registrar_venta")).toEqual({
         p_turno_id: TURNO_ID,
         p_servicio_id: 1,
-        p_medio_pago: "transferencia",
+        p_medio_pago: "qr",
         p_patente: "AB123CD",
         p_precio_esperado: 35500,
       });
@@ -1421,7 +1422,7 @@ describe("FormularioVenta: vuelve de condicional", () => {
       expect(argumentosRpc("registrar_venta")).toEqual({
         p_turno_id: TURNO_ID,
         p_servicio_id: 1,
-        p_medio_pago: "transferencia",
+        p_medio_pago: "qr",
         p_patente: "AB123CD",
         p_precio_esperado: 30000,
       });
@@ -1502,7 +1503,7 @@ describe("FormularioVenta: vuelve de condicional", () => {
       expect(argumentosRpc("registrar_venta")).toEqual({
         p_turno_id: TURNO_ID,
         p_servicio_id: 1,
-        p_medio_pago: "transferencia",
+        p_medio_pago: "qr",
         p_patente: "AB123CD",
         p_precio_esperado: 35500,
         p_vuelta_vencida: 70,

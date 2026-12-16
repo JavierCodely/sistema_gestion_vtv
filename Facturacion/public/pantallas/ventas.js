@@ -8,7 +8,12 @@ import { claseParaCliente, motivoClaseNoPermitida, nombreCondicionIva } from "..
 import { textoDocumento } from "../lib/cuit.js";
 import { vistaEmision, imprimirPorId, reintentar } from "../lib/emisiones.js";
 
-const MEDIOS = { efectivo: "Efectivo", transferencia: "Transferencia", mixto: "Mixto" };
+const MEDIOS = {
+  efectivo: "Efectivo",
+  qr: "QR/Móvil",
+  transferencia: "Transferencia",
+  mixto: "Mixto",
+};
 
 /** Aviso de una venta con una emisión en curso (no se puede volver a facturar hasta resolverla). */
 export function textoEnCurso(enCurso) {

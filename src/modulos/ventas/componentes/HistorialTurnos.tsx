@@ -80,6 +80,7 @@ function TablaTurnos({ rango }: { rango: RangoFechas }) {
                   <TableHead>Apertura</TableHead>
                   <TableHead>Cierre</TableHead>
                   <TableHead className="text-right">Efectivo en caja</TableHead>
+                  <TableHead className="text-right">QR/Móvil</TableHead>
                   <TableHead className="text-right">Transferencia</TableHead>
                   <TableHead className="text-right">Gastos</TableHead>
                   <TableHead className="text-right">Conteo</TableHead>
@@ -129,8 +130,16 @@ function TablaTurnos({ rango }: { rango: RangoFechas }) {
                     >
                       {t.efectivo_en_caja === null ? "—" : formatearMoneda(t.efectivo_en_caja)}
                     </TableCell>
+                    <TableCell data-label="QR/Móvil" className="text-right tabular-nums">
+                      {formatearMoneda(t.ventas_qr)}
+                    </TableCell>
                     <TableCell data-label="Transferencia" className="text-right tabular-nums">
-                      {formatearMoneda(t.ventas_transferencia)}
+                      <div>{formatearMoneda(t.ventas_transferencia)}</div>
+                      {(t.ventas_transferencia_pendiente ?? 0) > 0 && (
+                        <div className="text-xs text-amber-700 dark:text-amber-400">
+                          Pendiente de cobro {formatearMoneda(t.ventas_transferencia_pendiente)}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell data-label="Gastos" className="text-right tabular-nums">
                       {formatearMoneda(t.gastos_total)}

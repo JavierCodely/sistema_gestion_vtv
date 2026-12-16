@@ -155,7 +155,7 @@ beforeEach(() => {
         cantidad_ventas: 1,
         total: 18000,
         total_efectivo: 5000,
-        total_transferencia: 13000,
+        total_qr: 13000,
         incluido_en_cuentas: true,
       },
     ],
@@ -171,7 +171,7 @@ beforeEach(() => {
         usuario_nombre: "Carlos Demo",
         precio: 18000,
         pago_efectivo: 5000,
-        pago_transferencia: 13000,
+        pago_qr: 13000,
         anulada: false,
         anulada_motivo: null,
       },
@@ -184,7 +184,7 @@ beforeEach(() => {
         usuario_nombre: "Carlos Demo",
         precio: 9000,
         pago_efectivo: 4000,
-        pago_transferencia: 5000,
+        pago_qr: 5000,
         anulada: true,
         anulada_motivo: "Error de carga",
       },
@@ -474,7 +474,9 @@ describe("Fondos (admin)", () => {
     expect(await screen.findByTestId("mixtas-cantidad")).toHaveTextContent("1");
     expect(normal(screen.getByTestId("mixtas-total").textContent)).toBe("$ 18.000,00");
     expect(normal(screen.getByTestId("mixtas-efectivo").textContent)).toBe("$ 5.000,00");
-    expect(normal(screen.getByTestId("mixtas-transferencia").textContent)).toBe("$ 13.000,00");
+    // Mixto = efectivo + QR/Móvil (migración 64).
+    expect(normal(screen.getByTestId("mixtas-qr").textContent)).toBe("$ 13.000,00");
+    expect(screen.queryByTestId("mixtas-transferencia")).not.toBeInTheDocument();
     expect(screen.queryByTestId("mixtas-tarjeta")).not.toBeInTheDocument();
 
     const venta = await screen.findByTestId("venta-mixta-9");

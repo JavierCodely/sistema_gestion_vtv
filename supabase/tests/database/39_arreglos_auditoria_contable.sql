@@ -39,7 +39,7 @@ select is((select count(*) from ventas_anteriores_de_patente('AB-123-CD')), 1::b
 -- 1. Impuesto fijo: condicional al 50% + vuelta ---------------------------------------------------------
 select (registrar_venta(:turno, :servicio, 'efectivo', 'IMP111', p_condicional => true,
   p_condicional_mitad => true)).id as cond \gset
-select (registrar_venta(:turno, :servicio, 'transferencia', 'IMP111', p_precio_esperado => 10000)).id as vuelta \gset
+select (registrar_venta(:turno, :servicio, 'qr', 'IMP111', p_precio_esperado => 10000)).id as vuelta \gset
 reset role;
 select is((select monto from venta_impuestos where venta_id = :cond and impuesto_id = :imp_impar),
   75.01::numeric, 'la condicional al 50% lleva su mitad redondeada (75,01)');

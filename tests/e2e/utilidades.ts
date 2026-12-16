@@ -175,7 +175,17 @@ export async function esperarCaja(page: Page, caja: string) {
   await expect(selector.or(titulo).first()).toContainText(caja);
 }
 
-const ORDEN_MEDIOS = ["Efectivo", "Transferencia"] as const;
+/** Medios en el orden de la caja (migración 64): 1 Efectivo, 2 QR/Móvil, 3 Transferencia, 4 Mixto. */
+const ORDEN_MEDIOS = ["Efectivo", "QR/Móvil", "Transferencia"] as const;
+
+/**
+ * Quién paga una transferencia bancaria: por defecto, un consumidor final (pagada en el momento).
+ * Con `empresa`, el texto a buscar (2 letras o más; elige la primera que aparece) y si ya depositó.
+ */
+export interface ClienteTransferenciaE2E {
+  empresa: string;
+  pagada?: boolean;
+}
 
 /** Cómo paga una condicional: el total o el 50% (el resto, al volver). */
 type PagoCondicional = "Total" | "50%";
@@ -193,6 +203,8 @@ interface VentaEnCaja {
   certificado?: "aprobado" | "condicional";
   /** Solo en una condicional sin descuento: el total o el 50%. */
   pagoCondicional?: PagoCondicional;
+  /** Solo por Transferencia: la empresa (Factura A). Sin esto, consumidor final. */
+  transferencia?: ClienteTransferenciaE2E;
 }
 
 /**
@@ -260,14 +272,48 @@ export async function confirmarVenta(page: Page, patente: string) {
   await page.keyboard.press("Enter");
 }
 
-/** Elige el medio (y en efectivo, cuánto entregó) y confirma. */
+/**
+ * Ventana de la transferencia bancaria, solo con el teclado: consumidor final (tecla 1) o empresa
+ * (tecla 2 → escribe → ↓ → Enter; con `pagada`, Alt+P antes de elegirla). Queda en la confirmación.
+ */
+export async function elegirClienteTransferencia(
+  page: Page,
+  cliente: ClienteTransferenciaE2E | undefined,
+) {
+  const dialogo = page.getByTestId("dialogo-transferencia");
+  await expect(dialogo).toBeVisible();
+  const buscador = dialogo.getByRole("combobox", { name: "Buscar empresa (razón social o CUIT)" });
+  // Con la empresa de la patente propuesta, la ventana abre directo en el buscador: para un
+  // consumidor final, Esc vuelve a "¿Quién paga?".
+  if (!cliente && (await buscador.isVisible())) await page.keyboard.press("Escape");
+  if (!(await buscador.isVisible())) {
+    await expect(dialogo.getByRole("listbox", { name: "¿Quién paga?" })).toBeFocused();
+    await page.keyboard.press(cliente ? "2" : "1");
+    await page.keyboard.press("Enter");
+  }
+  if (!cliente) return;
+  await expect(buscador).toBeFocused();
+  if (cliente.pagada) await page.keyboard.press("Alt+p");
+  await page.keyboard.type(cliente.empresa);
+  await expect(dialogo.getByRole("listbox", { name: "Empresas encontradas" })).toBeVisible();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+}
+
+/** Elige el medio (en efectivo, cuánto entregó; en transferencia, quién paga) y confirma. */
 export async function cobrarYConfirmar(
   page: Page,
-  { medio, patente, recibido = "" }: Pick<VentaEnCaja, "medio" | "recibido"> & { patente: string },
+  {
+    medio,
+    patente,
+    recibido = "",
+    transferencia,
+  }: Pick<VentaEnCaja, "medio" | "recibido" | "transferencia"> & { patente: string },
 ) {
   await expect(page.getByRole("listbox", { name: "4. Medio de pago" })).toBeFocused();
   await page.keyboard.press(String(ORDEN_MEDIOS.indexOf(medio) + 1));
   await page.keyboard.press("Enter");
+  if (medio === "Transferencia") await elegirClienteTransferencia(page, transferencia);
   if (medio === "Efectivo") {
     await expect(page.getByLabel("5. ¿Cuánto te entregó? ($)")).toBeFocused();
     await page.keyboard.type(recibido);
@@ -287,6 +333,7 @@ export async function iniciarVentaEnCaja(
     recibido = "",
     certificado,
     pagoCondicional,
+    transferencia,
   }: VentaEnCaja,
 ) {
   await escribirPatente(page, patente);
@@ -315,5 +362,5 @@ export async function iniciarVentaEnCaja(
       })
       .click();
   }
-  await cobrarYConfirmar(page, { medio, patente, recibido });
+  await cobrarYConfirmar(page, { medio, patente, recibido, transferencia });
 }

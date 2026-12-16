@@ -13,7 +13,7 @@ select ok(has_function_privilege('authenticated', 'public.efectivo_en_caja_de_tu
 -- Efectivo del cajón ------------------------------------------------------------------------------------
 select pg_temp.abrir_turno_para(:'admin', :'cajero', :caja, 100) as turno \gset
 select (registrar_venta(:turno, :servicio, 'efectivo', 'TE111AA')).id as v_efectivo \gset
-select (registrar_venta(:turno, :servicio, 'transferencia', 'TE222BB')).id as v_transf \gset
+select (registrar_venta(:turno, :servicio, 'qr', 'TE222BB')).id as v_transf \gset
 select is(efectivo_en_caja_de_turno(:turno), 20100.00::numeric,
   'el cajero ve el efectivo de la caja: inicial + ventas en efectivo (no la transferencia)');
 select throws_ok('select efectivo_en_caja_de_turno(999999)', '22023', 'El turno elegido no existe',
@@ -25,7 +25,7 @@ reset role;
 
 -- Ventas de otros: solo el admin ---------------------------------------------------------------------------
 select pg_temp.como(:'cajero2');
-select (registrar_venta(:turno, :servicio, 'transferencia', 'TE333CC')).id as v_otro \gset
+select (registrar_venta(:turno, :servicio, 'qr', 'TE333CC')).id as v_otro \gset
 reset role;
 select pg_temp.como(:'cajero');
 select throws_ok(format('select anular_venta(%s, %L)', :v_otro, 'error'), '42501',
@@ -55,7 +55,7 @@ reset role;
 
 -- La venta del admin en la caja: el cajero no la anula --------------------------------------------------
 select pg_temp.como(:'admin');
-select (registrar_venta(:turno, :servicio, 'transferencia', 'TE444DD')).id as v_admin \gset
+select (registrar_venta(:turno, :servicio, 'qr', 'TE444DD')).id as v_admin \gset
 reset role;
 select pg_temp.como(:'cajero');
 select throws_ok(format('select anular_venta(%s, %L)', :v_admin, 'error'), '42501',
@@ -65,7 +65,7 @@ reset role;
 
 -- Facturada: la nota de crédito queda pendiente para el admin -------------------------------------------
 select pg_temp.como(:'cajero');
-select (registrar_venta(:turno, :servicio, 'transferencia', 'TE555EE')).id as v_facturada \gset
+select (registrar_venta(:turno, :servicio, 'qr', 'TE555EE')).id as v_facturada \gset
 reset role;
 update facturacion_configuracion set cuit = '30712345671', razon_social = 'VTV Test SA',
   domicilio = 'Ruta 3 km 10', inicio_actividades = '2020-01-01', punto_venta = 3 where id;
@@ -105,7 +105,7 @@ reset role;
 select pg_temp.como(:'admin');
 select lives_ok(format('select anular_venta(%s, %L)', :v_transf, 'Cobro duplicado'),
   'el admin sí');
-select (registrar_venta_pasada('2026-11-01', '10:00', :caja, :servicio, 'transferencia', 20000)).id as v_pasada \gset
+select (registrar_venta_pasada('2026-11-01', '10:00', :caja, :servicio, 'qr', 20000)).id as v_pasada \gset
 reset role;
 select pg_temp.como(:'cajero');
 select throws_ok(format('select anular_venta(%s, %L)', :v_pasada, 'error'), '42501',

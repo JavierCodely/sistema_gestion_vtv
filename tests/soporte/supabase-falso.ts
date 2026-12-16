@@ -23,7 +23,8 @@ export interface Llamada {
   cadena: { metodo: string; argumentos: unknown[] }[];
 }
 
-const respuestas = new Map<string, Respuesta>();
+/** Una respuesta puede quedar "en curso" (promesa) hasta que el test la termina. */
+const respuestas = new Map<string, Respuesta | Promise<Respuesta>>();
 /** Respuestas condicionadas a la cadena (ej. solo con `.eq("abierto", true)`); se prueban antes. */
 const condicionales = new Map<
   string,
@@ -77,7 +78,68 @@ export function reiniciarSupabaseFalso() {
   condicionales.clear();
   llamadas.length = 0;
   canales.length = 0;
+  archivosSubidos.clear();
+  archivosBorrados.length = 0;
+  erroresStorage.clear();
 }
+
+/**
+ * Storage falso (bucket `facturas-a` y cualquier otro): `upload` guarda el path (rechaza uno
+ * repetido, como `upsert: false`), `remove` lo anota en `archivosBorrados` y `createSignedUrl`
+ * devuelve `https://storage.test/<bucket>/<path>` (`?download=<nombre>` para descargar).
+ * `fallarStorage(operacion, mensaje)` hace fallar la próxima operación de ese tipo.
+ */
+export const archivosSubidos = new Map<
+  string,
+  { bucket: string; archivo: unknown; opciones: unknown }
+>();
+export const archivosBorrados: string[] = [];
+type OperacionStorage = "upload" | "remove" | "createSignedUrl";
+const erroresStorage = new Map<OperacionStorage, { message: string; statusCode?: string }>();
+
+export function fallarStorage(
+  operacion: OperacionStorage,
+  error: { message: string; statusCode?: string },
+) {
+  erroresStorage.set(operacion, error);
+}
+
+function errorStorage(operacion: OperacionStorage) {
+  const error = erroresStorage.get(operacion);
+  erroresStorage.delete(operacion);
+  return error ?? null;
+}
+
+const storageFalso = {
+  from: vi.fn((bucket: string) => ({
+    upload: vi.fn((path: string, archivo: unknown, opciones?: unknown) => {
+      const error =
+        errorStorage("upload") ??
+        (archivosSubidos.has(path)
+          ? { message: "The resource already exists", statusCode: "409" }
+          : null);
+      if (error) return Promise.resolve({ data: null, error });
+      archivosSubidos.set(path, { bucket, archivo, opciones });
+      return Promise.resolve({ data: { path }, error: null });
+    }),
+    remove: vi.fn((paths: string[]) => {
+      const error = errorStorage("remove");
+      if (error) return Promise.resolve({ data: null, error });
+      archivosBorrados.push(...paths);
+      for (const path of paths) archivosSubidos.delete(path);
+      return Promise.resolve({ data: paths.map((name) => ({ name })), error: null });
+    }),
+    createSignedUrl: vi.fn((path: string, _segundos: number, opciones?: { download?: string }) => {
+      const error = errorStorage("createSignedUrl");
+      if (error) return Promise.resolve({ data: null, error });
+      const descarga = opciones?.download ? `?download=${opciones.download}` : "";
+      return Promise.resolve({
+        data: { signedUrl: `https://storage.test/${bucket}/${path}${descarga}` },
+        error: null,
+      });
+    }),
+  })),
+};
 
 function canalPara(nombre: string) {
   const datos: CanalFalso = {
@@ -160,6 +222,7 @@ export const supabaseFalso = {
   rpc: vi.fn((nombre: string, argumentos?: unknown) =>
     cadenaPara(`rpc:${nombre}`, { metodo: "rpc", argumentos: [argumentos] }),
   ),
+  storage: storageFalso,
   channel: vi.fn((nombre: string) => canalPara(nombre)),
   removeChannel: vi.fn((canal: { datos: CanalFalso }) => {
     canal.datos.cerrado = true;
@@ -170,6 +233,23 @@ export const supabaseFalso = {
 /** Respuesta de `supabase.rpc(nombre)`. */
 export function responderRpc(nombre: string, respuesta: { data?: unknown; error?: unknown }) {
   responder(`rpc:${nombre}`, "rpc", respuesta);
+}
+
+/**
+ * Deja `supabase.rpc(nombre)` en curso (ej. para probar el estado "Cerrando…") y devuelve con qué
+ * terminarla. Las demás RPC siguen respondiendo lo configurado.
+ */
+export function responderRpcEnCurso(nombre: string) {
+  let terminar: (respuesta: Partial<Respuesta>) => void = () => undefined;
+  const enCurso = new Promise<Respuesta>((resolver) => {
+    terminar = (respuesta) => {
+      resolver({ data: null, error: null, ...respuesta });
+    };
+  });
+  respuestas.set(`rpc:${nombre}:rpc`, enCurso);
+  return (respuesta: Partial<Respuesta>) => {
+    terminar(respuesta);
+  };
 }
 
 /** Argumentos con los que se llamó por última vez a `supabase.rpc(nombre)`. */

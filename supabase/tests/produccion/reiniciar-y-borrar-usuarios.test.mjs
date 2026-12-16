@@ -41,7 +41,18 @@ select * from pg_temp.escenario() \gset
 select pg_temp.crear_usuario('auditor@test.local', 'admin') as auditor \gset
 update public.perfiles set puede_facturar = true where id = :'cajero';
 select pg_temp.abrir_turno_para(:'admin', :'cajero', :caja, 100) as turno \gset
-select registrar_venta(:turno, :servicio, 'transferencia', 'PRD111');
+select registrar_venta(:turno, :servicio, 'qr', 'PRD111');
+reset role;
+-- Una transferencia de empresa pendiente en una factura A que creó el auditor (migraciones 64 y 65).
+select pg_temp.como(:'admin');
+insert into public.empresas (razon_social, cuit) values ('Empresa PRD', '30712345671') returning id as emp \gset
+reset role;
+select pg_temp.como(:'cajero');
+select (registrar_venta(:turno, :servicio, 'transferencia', 'PRD222', p_cliente_transferencia => 'empresa',
+  p_empresa_id => :emp, p_transferencia_pagada => false)).id as v_emp \gset
+reset role;
+select pg_temp.como(:'auditor');
+select crear_factura_a(:emp, array[:v_emp]::bigint[], current_date);
 reset role;
 select public._facturacion_auditar(:'auditor', 'generar_clave', 'homologacion');
 select public._facturacion_auditar(:'auditor', 'descargar_clave', 'homologacion');
@@ -65,6 +76,8 @@ function correr(...partes) {
     "\\pset format unaligned",
     "\\pset tuples_only on",
     "select 'auditoria', count(*) from public.facturacion_auditoria;",
+    "select 'facturas_a', count(*) from public.facturas_a;",
+    "select 'empresas', count(*) from public.empresas;",
     "select 'usuarios', string_agg(email, ',' order by email) from auth.users;",
     "rollback;",
   ].join("\n");
@@ -91,15 +104,18 @@ test("52 solo: no borra a un admin con auditoría de facturación y dice dónde 
     (e) => {
       assert.match(e.message, /No se borró nadie: hay usuarios con operaciones registradas en:/);
       assert.match(e.message, /facturacion_auditoria\.usuario_id \(2\)/);
+      assert.match(e.message, /facturas_a\.creada_por \(1\)/);
       assert.match(e.message, /Corré primero 50_reiniciar_datos\.sql/);
       return true;
     },
   );
 });
 
-test("50 borra la auditoría de facturación con las emisiones y conserva los usuarios", () => {
+test("50 borra la auditoría de facturación, las facturas A y las empresas y conserva los usuarios", () => {
   const salida = correr(REINICIAR);
   assert.equal(valor(salida, "auditoria"), "0");
+  assert.equal(valor(salida, "facturas_a"), "0");
+  assert.equal(valor(salida, "empresas"), "0");
   assert.match(valor(salida, "usuarios"), /admin@test\.local/);
   assert.match(valor(salida, "usuarios"), /auditor@test\.local/);
   assert.match(valor(salida, "usuarios"), /cajero@test\.local/);

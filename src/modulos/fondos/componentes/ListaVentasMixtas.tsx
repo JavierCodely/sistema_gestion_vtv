@@ -58,7 +58,7 @@ export function ListaVentasMixtas({ rango }: { rango: RangoFechas }) {
                   <TableHead>Servicio</TableHead>
                   <TableHead>Vendió</TableHead>
                   <TableHead className="text-right">Efectivo</TableHead>
-                  <TableHead className="text-right">Transferencia</TableHead>
+                  <TableHead className="text-right">QR/Móvil</TableHead>
                   <TableHead className="text-right">Total</TableHead>
                 </TableRow>
               </TableHeader>
@@ -119,10 +119,10 @@ export function ListaVentasMixtas({ rango }: { rango: RangoFechas }) {
                         {parte(v.pago_efectivo)}
                       </TableCell>
                       <TableCell
-                        data-label="Transferencia"
+                        data-label="QR/Móvil"
                         className={cn("text-right whitespace-nowrap tabular-nums", tachado)}
                       >
-                        {parte(v.pago_transferencia)}
+                        {parte(v.pago_qr)}
                       </TableCell>
                       <TableCell
                         data-label="Total"

@@ -32,8 +32,8 @@ reset role;
 select pg_temp.abrir_turno_para(:'admin', :'cajero', :caja, 100) as turno \gset
 select (registrar_venta(:turno, :servicio, 'efectivo', p_patente => $p$AB123CD$p$)).id as v1 \gset
 select (registrar_venta(:turno, :servicio, p_pagos =>
-  '[{"medio":"efectivo","monto":5000},{"medio":"transferencia","monto":15000}]', p_patente => $p$AB123CD$p$)).id as v2 \gset
-select (registrar_venta(:turno, :servicio, 'transferencia', p_patente => $p$AB123CD$p$)).id as v3 \gset
+  '[{"medio":"efectivo","monto":5000},{"medio":"qr","monto":15000}]', p_patente => $p$AB123CD$p$)).id as v2 \gset
+select (registrar_venta(:turno, :servicio, 'qr', p_patente => $p$AB123CD$p$)).id as v3 \gset
 select (registrar_gasto(:comida, 30, 'efectivo', 'Café', :turno)).id as g1 \gset
 
 -- El cajero no ve los totales
@@ -54,7 +54,7 @@ select is((:h1_turnos_abiertos - :h0_turnos_abiertos)::numeric, 1::numeric, 'cue
 select is((:h1_ventas_cantidad - :h0_ventas_cantidad)::numeric, 2::numeric, 'cuenta las ventas sin anuladas');
 select is((:h1_ventas_efectivo - :h0_ventas_efectivo)::numeric, 25000.00,
   'efectivo de las ventas, con la parte del pago mixto');
-select is((:h1_ventas_transferencia - :h0_ventas_transferencia)::numeric, 15000.00,
+select is((:h1_ventas_qr - :h0_ventas_qr)::numeric, 15000.00,
   'transferencia: la parte del pago mixto, sin la venta anulada');
 select is((select count(*)::int from information_schema.columns
            where table_schema = 'public' and table_name = 'v_turnos' and column_name like '%tarjeta%'), 0,

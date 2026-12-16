@@ -14,6 +14,7 @@ import {
   useDescuentosParaServicio,
   type DescuentoParaServicio,
 } from "@/modulos/descuentos/api/consultas";
+import { consultaEmpresaDePatente, type EmpresaEncontrada } from "@/modulos/empresas/api/empresas";
 import type { Categoria, Servicio } from "@/modulos/servicios/api/consultas";
 import {
   consultaCondicionales,
@@ -35,6 +36,11 @@ import { mitadCondicional, saldoCondicional } from "../lib/condicional";
 import { CAMPO_GRANDE } from "../lib/estilos";
 import { pagosMixtos, revisarPagoMixto } from "../lib/pago-mixto";
 import { detallePagos } from "../lib/pagos";
+import {
+  textoMedioTransferencia,
+  textoPago,
+  type EleccionTransferencia,
+} from "../lib/transferencia";
 import { validarVenta } from "../lib/validaciones";
 import { calcularVuelto, limpiarPatente } from "../lib/vuelto";
 import { AvisoCertificado } from "./AvisoCertificado";
@@ -42,6 +48,7 @@ import { BotonVolverPaso } from "./BotonVolverPaso";
 import { DatoVenta } from "./DatoVenta";
 import { DialogoCondicionalVencida } from "./DialogoCondicionalVencida";
 import { DialogoPatenteRepetida } from "./DialogoPatenteRepetida";
+import { DialogoTransferencia } from "./DialogoTransferencia";
 import { ListaOpciones } from "./ListaOpciones";
 import { PasoConfirmarVenta } from "./PasoConfirmarVenta";
 import { PasoEfectivo } from "./PasoEfectivo";
@@ -58,6 +65,7 @@ type Paso =
   | "descuento"
   | "pago-condicional"
   | "medio"
+  | "transferencia"
   | "mixto"
   | "efectivo"
   | "confirmar";
@@ -91,8 +99,10 @@ interface Pendiente {
  * patente → (si ya tiene ventas) aviso con sus ventas anteriores y "¿Continuar?" → (si tiene una condicional vigente) la vuelta del servicio, que cobra lo que faltaba, o (si
  * venció) otra condicional o el servicio completo → categoría → servicio → (si el servicio tiene un
  * certificado condicional) el de siempre o el condicional → (si el servicio tiene) descuento →
- * (condicional sin descuento) total o 50% → medio de pago → (mixto) cuánto paga en efectivo (el resto
- * va por transferencia) → (con efectivo) cuánto entregó y el vuelto → confirmación con la patente en grande.
+ * (condicional sin descuento) total o 50% → medio de pago (1 Efectivo, 2 QR/Móvil, 3 Transferencia,
+ * 4 Mixto) → (transferencia) ventana de quién paga: consumidor final o empresa (Factura A, con
+ * buscador y pagado/pendiente) → (mixto) cuánto paga en efectivo (el resto va por QR/Móvil) → (con
+ * efectivo) cuánto entregó y el vuelto → confirmación con la patente en grande.
  * Números o flechas para marcar, Enter para seguir, Esc para volver.
  *
  * Los montos en pantalla son una vista previa (precio del servicio, precio final que calculó la BD en
@@ -148,6 +158,14 @@ export function FormularioVenta({
   // "Continuar con el certificado" en el aviso de condicional vencida: vuelta fuera de plazo (migración 46).
   const [vueltaVencida, setVueltaVencida] = useState(false);
   const [buscandoCondicional, setBuscandoCondicional] = useState(false);
+  // Transferencia bancaria (migración 64): quién paga y, al pasar la patente, la empresa de su última
+  // transferencia (la ventana la propone).
+  const [transferencia, setTransferencia] = useState<EleccionTransferencia | null>(null);
+  const [empresaPatente, setEmpresaPatente] = useState<EmpresaEncontrada | null>(null);
+  const [avisoEmpresaPatente, setAvisoEmpresaPatente] = useState<string | null>(null);
+  // Número de la última lectura de la empresa de la patente: una respuesta vieja (de otra patente o
+  // de una venta ya terminada) no pisa la propuesta.
+  const lecturaEmpresa = useRef(0);
   // Patente repetida (migración 45): sus ventas anteriores y el paso al que sigue si continúa.
   const [repetida, setRepetida] = useState<{
     ventas: VentaAnteriorDePatente[];
@@ -254,8 +272,35 @@ export function FormularioVenta({
     setVueltaElegida(false);
     setVueltaVencida(false);
     setRepetida(null);
+    setTransferencia(null);
+    lecturaEmpresa.current += 1;
+    setEmpresaPatente(null);
+    setAvisoEmpresaPatente(null);
     limpiarCobro();
     irA("patente");
+  }
+
+  /**
+   * Empresa de la última transferencia de la patente (`empresa_de_patente`), en segundo plano: es
+   * solo una propuesta para la ventana de transferencia, así que la venta no la espera para avanzar.
+   * Si llega tarde, la ventana la toma cuando está; si falla, la ventana lo avisa y la venta sigue.
+   */
+  function leerEmpresaDePatente(deLaPatente: string) {
+    lecturaEmpresa.current += 1;
+    const lectura = lecturaEmpresa.current;
+    setEmpresaPatente(null);
+    setAvisoEmpresaPatente(null);
+    queryClient.query(consultaEmpresaDePatente(deLaPatente)).then(
+      (empresa) => {
+        if (lectura === lecturaEmpresa.current) setEmpresaPatente(empresa);
+      },
+      (e: unknown) => {
+        if (lectura !== lecturaEmpresa.current) return;
+        setAvisoEmpresaPatente(
+          `No se pudo revisar la empresa de esta patente: ${mensajeDeError(e)}`,
+        );
+      },
+    );
   }
 
   /** Elige un servicio (con su categoría) desde las pantallas de la condicional. */
@@ -327,6 +372,8 @@ export function FormularioVenta({
   async function revisarPatente() {
     if (buscandoCondicional) return;
     setBuscandoCondicional(true);
+    setTransferencia(null);
+    leerEmpresaDePatente(patente);
     const [condicionalesLeidas, anteriores] = await Promise.allSettled([
       queryClient.query(consultaCondicionales(patente)),
       queryClient.query(consultaVentasAnteriores(patente)),
@@ -385,6 +432,7 @@ export function FormularioVenta({
       condicional: esCondicional,
       condicionalMitad: alMitad,
       vueltaVencida: esVueltaVencida ? vuelta.venta_id : null,
+      transferencia: transferencia?.cliente ?? null,
     });
     if (!resultado.datos) {
       setErrorServidor(Object.values(resultado.errores).join(" "));
@@ -416,7 +464,13 @@ export function FormularioVenta({
           venta.descuento_nombre === null
             ? null
             : { nombre: venta.descuento_nombre, monto: venta.monto_descuento },
-        medio: sinCargo ? "Sin cargo" : "medio" in cobro ? MEDIOS_PAGO[cobro.medio] : "Mixto",
+        medio: sinCargo
+          ? "Sin cargo"
+          : "medio" in cobro
+            ? cobro.medio === "transferencia" && transferencia
+              ? textoMedioTransferencia(transferencia)
+              : MEDIOS_PAGO[cobro.medio]
+            : "Mixto",
         detallePagos: "medio" in cobro ? null : detallePagos(cobro.pagos),
         efectivo,
         recibido: montoRecibido,
@@ -488,6 +542,8 @@ export function FormularioVenta({
       irA("efectivo");
     } else if (opcion === "mixto") {
       irA("mixto");
+    } else if (opcion === "transferencia") {
+      irA("transferencia");
     } else {
       prepararConfirmacion({ medio: opcion }, null, "medio");
     }
@@ -551,8 +607,21 @@ export function FormularioVenta({
       : vuelta !== null && precioFinal === 0
         ? "Sin cargo"
         : "medio" in pendiente.cobro
-          ? MEDIOS_PAGO[pendiente.cobro.medio]
+          ? pendiente.cobro.medio === "transferencia" && transferencia
+            ? textoMedioTransferencia(transferencia)
+            : MEDIOS_PAGO[pendiente.cobro.medio]
           : `Mixto: ${detallePagos(pendiente.cobro.pagos)}`;
+  // Transferencia de una empresa: pagado o pendiente, en grande en la confirmación.
+  const destacadoConfirmacion =
+    pendiente !== null &&
+    "medio" in pendiente.cobro &&
+    pendiente.cobro.medio === "transferencia" &&
+    transferencia?.cliente.cliente === "empresa"
+      ? {
+          texto: textoPago(transferencia.cliente.pagada),
+          pendiente: !transferencia.cliente.pagada,
+        }
+      : null;
   const detalleConfirmacion = [
     ...(vuelta !== null
       ? [
@@ -918,6 +987,25 @@ export function FormularioVenta({
           </>
         )}
 
+        {pasoVisible === "transferencia" && (
+          <>
+            <h2 className="text-2xl font-semibold md:text-3xl">4. Medio de pago: Transferencia</h2>
+            <DialogoTransferencia
+              precio={precioFinal}
+              propuesta={empresaPatente}
+              avisoPropuesta={avisoEmpresaPatente}
+              inicial={transferencia}
+              onConfirmar={(eleccion) => {
+                setTransferencia(eleccion);
+                prepararConfirmacion({ medio: "transferencia" }, null, "transferencia");
+              }}
+              onVolver={() => {
+                irA("medio");
+              }}
+            />
+          </>
+        )}
+
         {pasoVisible === "mixto" && servicio && (
           <PasoEfectivoMixto
             texto={efectivoMixto}
@@ -964,6 +1052,7 @@ export function FormularioVenta({
             precio={precioFinal}
             medio={textoMedio}
             detalle={detalleConfirmacion}
+            destacado={destacadoConfirmacion}
             ocupado={registrar.isPending}
             onConfirmar={() => void confirmar()}
             onVolver={() => {

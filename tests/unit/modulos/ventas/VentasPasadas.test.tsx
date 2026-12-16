@@ -176,7 +176,12 @@ describe("VentasPasadas (admin)", () => {
     await userEvent.click(within(dialogo).getByLabelText("Servicio"));
     await userEvent.click(await screen.findByRole("option", { name: "VTV auto" }));
     await userEvent.click(within(dialogo).getByLabelText("Medio de pago"));
-    await userEvent.click(await screen.findByRole("option", { name: "Transferencia" }));
+    // Con fecha pasada: efectivo o QR/Móvil (la transferencia bancaria necesita turno y cliente).
+    expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual([
+      "Efectivo",
+      "QR/Móvil",
+    ]);
+    await userEvent.click(screen.getByRole("option", { name: "QR/Móvil" }));
     await userEvent.click(within(dialogo).getByRole("button", { name: "Cargar venta" }));
 
     await waitFor(() => {
@@ -184,6 +189,7 @@ describe("VentasPasadas (admin)", () => {
         p_fecha: "2026-10-15",
         p_hora: "00:00",
         p_caja_id: 2,
+        p_medio_pago: "qr",
       });
     });
   });
@@ -209,7 +215,7 @@ describe("VentasPasadas (admin)", () => {
     await userEvent.click(within(dialogo).getByLabelText("Servicio"));
     await userEvent.click(await screen.findByRole("option", { name: "VTV auto" }));
     await userEvent.click(within(dialogo).getByLabelText("Medio de pago"));
-    await userEvent.click(await screen.findByRole("option", { name: "Transferencia" }));
+    await userEvent.click(await screen.findByRole("option", { name: "QR/Móvil" }));
     await userEvent.click(within(dialogo).getByRole("button", { name: "Cargar venta" }));
 
     expect(

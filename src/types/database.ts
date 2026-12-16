@@ -57,6 +57,12 @@ isOneToOne: false
       foreignKeyName: "alertas_venta_fk"
       columns: ["venta_id"]
 isOneToOne: false
+      referencedRelation: "v_ventas_empresas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "alertas_venta_fk"
+      columns: ["venta_id"]
+isOneToOne: false
       referencedRelation: "v_ventas_mixtas"
       referencedColumns: ["id"]
     },{
@@ -303,6 +309,20 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"empresas": {
+                  Row: {
+                    "activa": boolean,"actualizado_en": string,"creado_en": string,"cuit": string,"email": string | null,"id": number,"nota": string | null,"razon_social": string,"telefono": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "activa"?: boolean,"actualizado_en"?: string,"creado_en"?: string,"cuit": string,"email"?: string | null,"id"?: never,"nota"?: string | null,"razon_social": string,"telefono"?: string | null
+                  }
+                  Update: {
+                    "activa"?: boolean,"actualizado_en"?: string,"creado_en"?: string,"cuit"?: string,"email"?: string | null,"id"?: never,"nota"?: string | null,"razon_social"?: string,"telefono"?: string | null
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"facturacion_auditoria": {
                   Row: {
                     "accion": string,"ambiente": string,"creado_en": string,"id": number,"usuario_id": string
@@ -421,16 +441,48 @@ isOneToOne: true
       referencedColumns: ["id"]
     }
                   ]
-                },"gastos": {
+                },"facturas_a": {
                   Row: {
-                    "anulado": boolean,"anulado_en": string | null,"anulado_motivo": string | null,"anulado_por": string | null,"caja_id": number | null,"categoria_id": number,"corrige_a": number | null,"creado_en": string,"fuente": Database["public"]['Enums']["fuente_fondos"],"id": number,"monto": number,"nota": string,"reemplazado_por": number | null,"turno_id": number | null,"usuario_id": string
+                    "archivo_path": string | null,"comprobante_path": string | null,"creada_en": string,"creada_por": string,"depositada_en": string | null,"depositada_por": string | null,"deposito_nota": string | null,"empresa_id": number,"fecha": string,"id": number,"nota": string | null,"numero": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "anulado"?: boolean,"anulado_en"?: string | null,"anulado_motivo"?: string | null,"anulado_por"?: string | null,"caja_id"?: number | null,"categoria_id": number,"corrige_a"?: number | null,"creado_en"?: string,"fuente": Database["public"]['Enums']["fuente_fondos"],"id"?: never,"monto": number,"nota": string,"reemplazado_por"?: number | null,"turno_id"?: number | null,"usuario_id": string
+                    "archivo_path"?: string | null,"comprobante_path"?: string | null,"creada_en"?: string,"creada_por": string,"depositada_en"?: string | null,"depositada_por"?: string | null,"deposito_nota"?: string | null,"empresa_id": number,"fecha": string,"id"?: never,"nota"?: string | null,"numero"?: string | null
                   }
                   Update: {
-                    "anulado"?: boolean,"anulado_en"?: string | null,"anulado_motivo"?: string | null,"anulado_por"?: string | null,"caja_id"?: number | null,"categoria_id"?: number,"corrige_a"?: number | null,"creado_en"?: string,"fuente"?: Database["public"]['Enums']["fuente_fondos"],"id"?: never,"monto"?: number,"nota"?: string,"reemplazado_por"?: number | null,"turno_id"?: number | null,"usuario_id"?: string
+                    "archivo_path"?: string | null,"comprobante_path"?: string | null,"creada_en"?: string,"creada_por"?: string,"depositada_en"?: string | null,"depositada_por"?: string | null,"deposito_nota"?: string | null,"empresa_id"?: number,"fecha"?: string,"id"?: never,"nota"?: string | null,"numero"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "facturas_a_creada_por_fkey"
+      columns: ["creada_por"]
+isOneToOne: false
+      referencedRelation: "perfiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "facturas_a_depositada_por_fkey"
+      columns: ["depositada_por"]
+isOneToOne: false
+      referencedRelation: "perfiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "facturas_a_empresa_id_fkey"
+      columns: ["empresa_id"]
+isOneToOne: false
+      referencedRelation: "empresas"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"gastos": {
+                  Row: {
+                    "anulado": boolean,"anulado_en": string | null,"anulado_motivo": string | null,"anulado_por": string | null,"anulado_tras_cierre": boolean,"caja_id": number | null,"categoria_id": number,"corrige_a": number | null,"creado_en": string,"fuente": Database["public"]['Enums']["fuente_fondos"],"id": number,"monto": number,"nota": string,"reemplazado_por": number | null,"turno_id": number | null,"usuario_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "anulado"?: boolean,"anulado_en"?: string | null,"anulado_motivo"?: string | null,"anulado_por"?: string | null,"anulado_tras_cierre"?: boolean,"caja_id"?: number | null,"categoria_id": number,"corrige_a"?: number | null,"creado_en"?: string,"fuente": Database["public"]['Enums']["fuente_fondos"],"id"?: never,"monto": number,"nota": string,"reemplazado_por"?: number | null,"turno_id"?: number | null,"usuario_id": string
+                  }
+                  Update: {
+                    "anulado"?: boolean,"anulado_en"?: string | null,"anulado_motivo"?: string | null,"anulado_por"?: string | null,"anulado_tras_cierre"?: boolean,"caja_id"?: number | null,"categoria_id"?: number,"corrige_a"?: number | null,"creado_en"?: string,"fuente"?: Database["public"]['Enums']["fuente_fondos"],"id"?: never,"monto"?: number,"nota"?: string,"reemplazado_por"?: number | null,"turno_id"?: number | null,"usuario_id"?: string
                   }
                   Relationships: [
                     {
@@ -581,6 +633,12 @@ isOneToOne: false
       foreignKeyName: "movimientos_certificado_venta_fk"
       columns: ["venta_id"]
 isOneToOne: false
+      referencedRelation: "v_ventas_empresas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "movimientos_certificado_venta_fk"
+      columns: ["venta_id"]
+isOneToOne: false
       referencedRelation: "v_ventas_mixtas"
       referencedColumns: ["id"]
     },{
@@ -626,6 +684,12 @@ isOneToOne: false
       columns: ["usuario_id"]
 isOneToOne: false
       referencedRelation: "perfiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "movimientos_efectivo_venta_fk"
+      columns: ["venta_id"]
+isOneToOne: false
+      referencedRelation: "v_ventas_empresas"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "movimientos_efectivo_venta_fk"
@@ -697,14 +761,14 @@ isOneToOne: false
                   ]
                 },"turnos": {
                   Row: {
-                    "abierto_en": string,"abierto_por": string | null,"caja_id": number,"cantidad_ventas": number | null,"cerrado_en": string | null,"diferencia_cierre": number | null,"efectivo_cierre": number | null,"efectivo_contado": number | null,"efectivo_esperado": number | null,"efectivo_inicial": number | null,"id": number,"observaciones": string | null,"total_efectivo": number | null,"total_gastos": number | null,"total_transferencia": number | null,"usuario_id": string | null
+                    "abierto_en": string,"abierto_por": string | null,"caja_id": number,"cantidad_ventas": number | null,"cerrado_en": string | null,"cerrado_por": string | null,"diferencia_cierre": number | null,"efectivo_cierre": number | null,"efectivo_contado": number | null,"efectivo_esperado": number | null,"efectivo_inicial": number | null,"id": number,"observaciones": string | null,"total_efectivo": number | null,"total_gastos": number | null,"total_qr": number | null,"total_transferencia": number | null,"total_transferencia_pendiente": number | null,"usuario_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "abierto_en"?: string,"abierto_por"?: string | null,"caja_id": number,"cantidad_ventas"?: number | null,"cerrado_en"?: string | null,"diferencia_cierre"?: never,"efectivo_cierre"?: number | null,"efectivo_contado"?: number | null,"efectivo_esperado"?: number | null,"efectivo_inicial"?: number | null,"id"?: never,"observaciones"?: string | null,"total_efectivo"?: number | null,"total_gastos"?: number | null,"total_transferencia"?: number | null,"usuario_id"?: string | null
+                    "abierto_en"?: string,"abierto_por"?: string | null,"caja_id": number,"cantidad_ventas"?: number | null,"cerrado_en"?: string | null,"cerrado_por"?: string | null,"diferencia_cierre"?: never,"efectivo_cierre"?: number | null,"efectivo_contado"?: number | null,"efectivo_esperado"?: number | null,"efectivo_inicial"?: number | null,"id"?: never,"observaciones"?: string | null,"total_efectivo"?: number | null,"total_gastos"?: number | null,"total_qr"?: number | null,"total_transferencia"?: number | null,"total_transferencia_pendiente"?: number | null,"usuario_id"?: string | null
                   }
                   Update: {
-                    "abierto_en"?: string,"abierto_por"?: string | null,"caja_id"?: number,"cantidad_ventas"?: number | null,"cerrado_en"?: string | null,"diferencia_cierre"?: never,"efectivo_cierre"?: number | null,"efectivo_contado"?: number | null,"efectivo_esperado"?: number | null,"efectivo_inicial"?: number | null,"id"?: never,"observaciones"?: string | null,"total_efectivo"?: number | null,"total_gastos"?: number | null,"total_transferencia"?: number | null,"usuario_id"?: string | null
+                    "abierto_en"?: string,"abierto_por"?: string | null,"caja_id"?: number,"cantidad_ventas"?: number | null,"cerrado_en"?: string | null,"cerrado_por"?: string | null,"diferencia_cierre"?: never,"efectivo_cierre"?: number | null,"efectivo_contado"?: number | null,"efectivo_esperado"?: number | null,"efectivo_inicial"?: number | null,"id"?: never,"observaciones"?: string | null,"total_efectivo"?: number | null,"total_gastos"?: number | null,"total_qr"?: number | null,"total_transferencia"?: number | null,"total_transferencia_pendiente"?: number | null,"usuario_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -718,6 +782,12 @@ isOneToOne: false
       columns: ["caja_id"]
 isOneToOne: false
       referencedRelation: "cajas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "turnos_cerrado_por_fkey"
+      columns: ["cerrado_por"]
+isOneToOne: false
+      referencedRelation: "perfiles"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "turnos_usuario_id_fkey"
@@ -749,6 +819,12 @@ isOneToOne: false
       foreignKeyName: "venta_impuestos_venta_id_fkey"
       columns: ["venta_id"]
 isOneToOne: false
+      referencedRelation: "v_ventas_empresas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "venta_impuestos_venta_id_fkey"
+      columns: ["venta_id"]
+isOneToOne: false
       referencedRelation: "v_ventas_mixtas"
       referencedColumns: ["id"]
     },{
@@ -775,6 +851,12 @@ isOneToOne: false
       foreignKeyName: "venta_pagos_venta_id_fkey"
       columns: ["venta_id"]
 isOneToOne: false
+      referencedRelation: "v_ventas_empresas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "venta_pagos_venta_id_fkey"
+      columns: ["venta_id"]
+isOneToOne: false
       referencedRelation: "v_ventas_mixtas"
       referencedColumns: ["id"]
     },{
@@ -787,14 +869,14 @@ isOneToOne: false
                   ]
                 },"ventas": {
                   Row: {
-                    "anulada": boolean,"anulada_en": string | null,"anulada_motivo": string | null,"anulada_por": string | null,"caja_id": number,"cargada_en": string | null,"categoria_id": number,"certificado_id": number | null,"condicional_saldo": number | null,"condicional_servicio_id": number | null,"condicional_vence": string | null,"condicional_vencida_de": number | null,"costo_certificado": number,"creado_en": string,"descuento_id": number | null,"descuento_nombre": string | null,"descuento_tipo": Database["public"]['Enums']["tipo_descuento"] | null,"descuento_valor": number | null,"factura_cae": string | null,"factura_cae_vto": string | null,"factura_cliente_id": number | null,"factura_emision_id": number | null,"factura_fecha": string | null,"factura_iva": number | null,"factura_neto": number | null,"factura_numero": number | null,"factura_pto_vta": number | null,"factura_tipo": number | null,"facturado_at": string | null,"id": number,"medio_pago": Database["public"]['Enums']["medio_pago"] | null,"monto_descuento": number,"nc_at": string | null,"nc_cae": string | null,"nc_cae_vto": string | null,"nc_emision_id": number | null,"nc_fecha": string | null,"nc_iva": number | null,"nc_neto": number | null,"nc_numero": number | null,"nc_pto_vta": number | null,"nc_tipo": number | null,"patente": string | null,"precio": number,"precio_lista": number,"servicio_id": number,"servicio_nombre": string,"sin_stock": boolean,"turno_id": number | null,"usuario_id": string,"vuelta_de": number | null,"vuelta_fuera_de_plazo": boolean
+                    "anulada": boolean,"anulada_en": string | null,"anulada_motivo": string | null,"anulada_por": string | null,"anulada_tras_cierre": boolean,"caja_id": number,"cargada_en": string | null,"categoria_id": number,"certificado_id": number | null,"cliente_transferencia": Database["public"]['Enums']["cliente_transferencia"] | null,"cobrada_en": string | null,"cobrada_por": string | null,"cobro_factura_a_id": number | null,"condicional_saldo": number | null,"condicional_servicio_id": number | null,"condicional_vence": string | null,"condicional_vencida_de": number | null,"costo_certificado": number,"creado_en": string,"descuento_id": number | null,"descuento_nombre": string | null,"descuento_tipo": Database["public"]['Enums']["tipo_descuento"] | null,"descuento_valor": number | null,"empresa_id": number | null,"factura_a_id": number | null,"factura_cae": string | null,"factura_cae_vto": string | null,"factura_cliente_id": number | null,"factura_emision_id": number | null,"factura_fecha": string | null,"factura_iva": number | null,"factura_neto": number | null,"factura_numero": number | null,"factura_pto_vta": number | null,"factura_tipo": number | null,"facturado_at": string | null,"id": number,"medio_pago": Database["public"]['Enums']["medio_pago"] | null,"monto_descuento": number,"nc_at": string | null,"nc_cae": string | null,"nc_cae_vto": string | null,"nc_emision_id": number | null,"nc_fecha": string | null,"nc_iva": number | null,"nc_neto": number | null,"nc_numero": number | null,"nc_pto_vta": number | null,"nc_tipo": number | null,"patente": string | null,"precio": number,"precio_lista": number,"servicio_id": number,"servicio_nombre": string,"sin_stock": boolean,"turno_id": number | null,"usuario_id": string,"vuelta_de": number | null,"vuelta_fuera_de_plazo": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "anulada"?: boolean,"anulada_en"?: string | null,"anulada_motivo"?: string | null,"anulada_por"?: string | null,"caja_id": number,"cargada_en"?: string | null,"categoria_id": number,"certificado_id"?: number | null,"condicional_saldo"?: number | null,"condicional_servicio_id"?: number | null,"condicional_vence"?: string | null,"condicional_vencida_de"?: number | null,"costo_certificado"?: number,"creado_en"?: string,"descuento_id"?: number | null,"descuento_nombre"?: string | null,"descuento_tipo"?: Database["public"]['Enums']["tipo_descuento"] | null,"descuento_valor"?: number | null,"factura_cae"?: string | null,"factura_cae_vto"?: string | null,"factura_cliente_id"?: number | null,"factura_emision_id"?: number | null,"factura_fecha"?: string | null,"factura_iva"?: number | null,"factura_neto"?: number | null,"factura_numero"?: number | null,"factura_pto_vta"?: number | null,"factura_tipo"?: number | null,"facturado_at"?: string | null,"id"?: never,"medio_pago"?: Database["public"]['Enums']["medio_pago"] | null,"monto_descuento"?: number,"nc_at"?: string | null,"nc_cae"?: string | null,"nc_cae_vto"?: string | null,"nc_emision_id"?: number | null,"nc_fecha"?: string | null,"nc_iva"?: number | null,"nc_neto"?: number | null,"nc_numero"?: number | null,"nc_pto_vta"?: number | null,"nc_tipo"?: number | null,"patente"?: string | null,"precio": number,"precio_lista": number,"servicio_id": number,"servicio_nombre": string,"sin_stock"?: boolean,"turno_id"?: number | null,"usuario_id": string,"vuelta_de"?: number | null,"vuelta_fuera_de_plazo"?: boolean
+                    "anulada"?: boolean,"anulada_en"?: string | null,"anulada_motivo"?: string | null,"anulada_por"?: string | null,"anulada_tras_cierre"?: boolean,"caja_id": number,"cargada_en"?: string | null,"categoria_id": number,"certificado_id"?: number | null,"cliente_transferencia"?: Database["public"]['Enums']["cliente_transferencia"] | null,"cobrada_en"?: string | null,"cobrada_por"?: string | null,"cobro_factura_a_id"?: number | null,"condicional_saldo"?: number | null,"condicional_servicio_id"?: number | null,"condicional_vence"?: string | null,"condicional_vencida_de"?: number | null,"costo_certificado"?: number,"creado_en"?: string,"descuento_id"?: number | null,"descuento_nombre"?: string | null,"descuento_tipo"?: Database["public"]['Enums']["tipo_descuento"] | null,"descuento_valor"?: number | null,"empresa_id"?: number | null,"factura_a_id"?: number | null,"factura_cae"?: string | null,"factura_cae_vto"?: string | null,"factura_cliente_id"?: number | null,"factura_emision_id"?: number | null,"factura_fecha"?: string | null,"factura_iva"?: number | null,"factura_neto"?: number | null,"factura_numero"?: number | null,"factura_pto_vta"?: number | null,"factura_tipo"?: number | null,"facturado_at"?: string | null,"id"?: never,"medio_pago"?: Database["public"]['Enums']["medio_pago"] | null,"monto_descuento"?: number,"nc_at"?: string | null,"nc_cae"?: string | null,"nc_cae_vto"?: string | null,"nc_emision_id"?: number | null,"nc_fecha"?: string | null,"nc_iva"?: number | null,"nc_neto"?: number | null,"nc_numero"?: number | null,"nc_pto_vta"?: number | null,"nc_tipo"?: number | null,"patente"?: string | null,"precio": number,"precio_lista": number,"servicio_id": number,"servicio_nombre": string,"sin_stock"?: boolean,"turno_id"?: number | null,"usuario_id": string,"vuelta_de"?: number | null,"vuelta_fuera_de_plazo"?: boolean
                   }
                   Update: {
-                    "anulada"?: boolean,"anulada_en"?: string | null,"anulada_motivo"?: string | null,"anulada_por"?: string | null,"caja_id"?: number,"cargada_en"?: string | null,"categoria_id"?: number,"certificado_id"?: number | null,"condicional_saldo"?: number | null,"condicional_servicio_id"?: number | null,"condicional_vence"?: string | null,"condicional_vencida_de"?: number | null,"costo_certificado"?: number,"creado_en"?: string,"descuento_id"?: number | null,"descuento_nombre"?: string | null,"descuento_tipo"?: Database["public"]['Enums']["tipo_descuento"] | null,"descuento_valor"?: number | null,"factura_cae"?: string | null,"factura_cae_vto"?: string | null,"factura_cliente_id"?: number | null,"factura_emision_id"?: number | null,"factura_fecha"?: string | null,"factura_iva"?: number | null,"factura_neto"?: number | null,"factura_numero"?: number | null,"factura_pto_vta"?: number | null,"factura_tipo"?: number | null,"facturado_at"?: string | null,"id"?: never,"medio_pago"?: Database["public"]['Enums']["medio_pago"] | null,"monto_descuento"?: number,"nc_at"?: string | null,"nc_cae"?: string | null,"nc_cae_vto"?: string | null,"nc_emision_id"?: number | null,"nc_fecha"?: string | null,"nc_iva"?: number | null,"nc_neto"?: number | null,"nc_numero"?: number | null,"nc_pto_vta"?: number | null,"nc_tipo"?: number | null,"patente"?: string | null,"precio"?: number,"precio_lista"?: number,"servicio_id"?: number,"servicio_nombre"?: string,"sin_stock"?: boolean,"turno_id"?: number | null,"usuario_id"?: string,"vuelta_de"?: number | null,"vuelta_fuera_de_plazo"?: boolean
+                    "anulada"?: boolean,"anulada_en"?: string | null,"anulada_motivo"?: string | null,"anulada_por"?: string | null,"anulada_tras_cierre"?: boolean,"caja_id"?: number,"cargada_en"?: string | null,"categoria_id"?: number,"certificado_id"?: number | null,"cliente_transferencia"?: Database["public"]['Enums']["cliente_transferencia"] | null,"cobrada_en"?: string | null,"cobrada_por"?: string | null,"cobro_factura_a_id"?: number | null,"condicional_saldo"?: number | null,"condicional_servicio_id"?: number | null,"condicional_vence"?: string | null,"condicional_vencida_de"?: number | null,"costo_certificado"?: number,"creado_en"?: string,"descuento_id"?: number | null,"descuento_nombre"?: string | null,"descuento_tipo"?: Database["public"]['Enums']["tipo_descuento"] | null,"descuento_valor"?: number | null,"empresa_id"?: number | null,"factura_a_id"?: number | null,"factura_cae"?: string | null,"factura_cae_vto"?: string | null,"factura_cliente_id"?: number | null,"factura_emision_id"?: number | null,"factura_fecha"?: string | null,"factura_iva"?: number | null,"factura_neto"?: number | null,"factura_numero"?: number | null,"factura_pto_vta"?: number | null,"factura_tipo"?: number | null,"facturado_at"?: string | null,"id"?: never,"medio_pago"?: Database["public"]['Enums']["medio_pago"] | null,"monto_descuento"?: number,"nc_at"?: string | null,"nc_cae"?: string | null,"nc_cae_vto"?: string | null,"nc_emision_id"?: number | null,"nc_fecha"?: string | null,"nc_iva"?: number | null,"nc_neto"?: number | null,"nc_numero"?: number | null,"nc_pto_vta"?: number | null,"nc_tipo"?: number | null,"patente"?: string | null,"precio"?: number,"precio_lista"?: number,"servicio_id"?: number,"servicio_nombre"?: string,"sin_stock"?: boolean,"turno_id"?: number | null,"usuario_id"?: string,"vuelta_de"?: number | null,"vuelta_fuera_de_plazo"?: boolean
                   }
                   Relationships: [
                     {
@@ -828,10 +910,34 @@ isOneToOne: false
       referencedRelation: "v_stock_certificados"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "ventas_cobrada_por_fkey"
+      columns: ["cobrada_por"]
+isOneToOne: false
+      referencedRelation: "perfiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "ventas_cobro_factura_a_id_fkey"
+      columns: ["cobro_factura_a_id"]
+isOneToOne: false
+      referencedRelation: "facturas_a"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "ventas_cobro_factura_a_id_fkey"
+      columns: ["cobro_factura_a_id"]
+isOneToOne: false
+      referencedRelation: "v_facturas_a"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "ventas_condicional_servicio_id_fkey"
       columns: ["condicional_servicio_id"]
 isOneToOne: false
       referencedRelation: "servicios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "ventas_condicional_vencida_de_fkey"
+      columns: ["condicional_vencida_de"]
+isOneToOne: false
+      referencedRelation: "v_ventas_empresas"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "ventas_condicional_vencida_de_fkey"
@@ -851,6 +957,24 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "descuentos"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "ventas_empresa_id_fkey"
+      columns: ["empresa_id"]
+isOneToOne: false
+      referencedRelation: "empresas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "ventas_factura_a"
+      columns: ["factura_a_id","empresa_id"]
+isOneToOne: false
+      referencedRelation: "facturas_a"
+      referencedColumns: ["id","empresa_id"]
+    },{
+      foreignKeyName: "ventas_factura_a"
+      columns: ["factura_a_id","empresa_id"]
+isOneToOne: false
+      referencedRelation: "v_facturas_a"
+      referencedColumns: ["id","empresa_id"]
     },{
       foreignKeyName: "ventas_factura_cliente_id_fkey"
       columns: ["factura_cliente_id"]
@@ -892,6 +1016,12 @@ isOneToOne: false
       columns: ["usuario_id"]
 isOneToOne: false
       referencedRelation: "perfiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "ventas_vuelta_de_fkey"
+      columns: ["vuelta_de"]
+isOneToOne: false
+      referencedRelation: "v_ventas_empresas"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "ventas_vuelta_de_fkey"
@@ -942,6 +1072,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"v_facturas_a": {
+                  Row: {
+                    "archivo_path": string | null,"cantidad_anuladas": number | null,"cantidad_pendientes": number | null,"cantidad_ventas": number | null,"cobrado": number | null,"comprobante_path": string | null,"creada_en": string,"creada_por": string,"creada_por_nombre": string | null,"depositada": boolean | null,"depositada_en": string | null,"depositada_por": string | null,"depositada_por_nombre": string | null,"deposito_nota": string | null,"empresa_cuit": string,"empresa_id": number,"empresa_razon_social": string,"estado": string | null,"fecha": string,"id": number,"nota": string | null,"numero": string | null,"pendiente": number | null,"total": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "facturas_a_creada_por_fkey"
+      columns: ["creada_por"]
+isOneToOne: false
+      referencedRelation: "perfiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "facturas_a_depositada_por_fkey"
+      columns: ["depositada_por"]
+isOneToOne: false
+      referencedRelation: "perfiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "facturas_a_empresa_id_fkey"
+      columns: ["empresa_id"]
+isOneToOne: false
+      referencedRelation: "empresas"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"v_gastos_por_categoria": {
                   Row: {
                     "cantidad": number | null,"categoria": string,"categoria_id": number,"fecha": string | null,"fuente": Database["public"]['Enums']["fuente_fondos"],"rubro": string,"rubro_id": number,"total": number | null
@@ -952,7 +1108,7 @@ isOneToOne: false
                   ]
                 },"v_movimientos_caja": {
                   Row: {
-                    "anulada": boolean | null,"caja_id": number | null,"caja_nombre": string | null,"categoria_gasto_id": number | null,"concepto": string | null,"corrige_a": number | null,"descuento_nombre": string | null,"detalle": string | null,"fecha": string | null,"fecha_local": string | null,"id": number | null,"medio": string | null,"monto": number | null,"monto_descuento": number | null,"motivo_anulacion": string | null,"nota": string | null,"pagos": Json | null,"patente": string | null,"precio_lista": number | null,"reemplazado_por": number | null,"servicio_id": number | null,"sin_stock": boolean | null,"tipo": string | null,"turno_id": number | null,"usuario_id": string | null,"usuario_nombre": string | null
+                    "anulada": boolean | null,"caja_id": number | null,"caja_nombre": string | null,"categoria_gasto_id": number | null,"cliente_transferencia": string | null,"cobrada_en": string | null,"concepto": string | null,"corrige_a": number | null,"descuento_nombre": string | null,"detalle": string | null,"empresa_id": number | null,"empresa_razon_social": string | null,"fecha": string | null,"fecha_local": string | null,"id": number | null,"medio": string | null,"monto": number | null,"monto_descuento": number | null,"motivo_anulacion": string | null,"nota": string | null,"pagos": Json | null,"patente": string | null,"precio_lista": number | null,"reemplazado_por": number | null,"servicio_id": number | null,"sin_stock": boolean | null,"tipo": string | null,"turno_id": number | null,"usuario_id": string | null,"usuario_nombre": string | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -992,6 +1148,12 @@ isOneToOne: false
       foreignKeyName: "movimientos_efectivo_venta_fk"
       columns: ["venta_id"]
 isOneToOne: false
+      referencedRelation: "v_ventas_empresas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "movimientos_efectivo_venta_fk"
+      columns: ["venta_id"]
+isOneToOne: false
       referencedRelation: "v_ventas_mixtas"
       referencedColumns: ["id"]
     },{
@@ -1004,7 +1166,7 @@ isOneToOne: false
                   ]
                 },"v_movimientos_fondos": {
                   Row: {
-                    "caja_id": number | null,"caja_nombre": string | null,"clave": string | null,"compra_id": number | null,"cuenta": Database["public"]['Enums']["cuenta_fondos"] | null,"descripcion": string | null,"fecha": string | null,"fecha_local": string | null,"gasto_id": number | null,"monto": number | null,"movimiento_id": number | null,"nota": string | null,"origen": string | null,"pago_mixto": boolean | null,"sentido": string | null,"tipo": string | null,"turno_id": number | null,"usuario_id": string | null,"usuario_nombre": string | null,"venta_id": number | null,"venta_pasada": boolean | null
+                    "caja_id": number | null,"caja_nombre": string | null,"clave": string | null,"compra_id": number | null,"cuenta": Database["public"]['Enums']["cuenta_fondos"] | null,"descripcion": string | null,"empresa_id": number | null,"factura_a_id": number | null,"fecha": string | null,"fecha_local": string | null,"gasto_id": number | null,"monto": number | null,"movimiento_id": number | null,"nota": string | null,"origen": string | null,"pago_mixto": boolean | null,"sentido": string | null,"tipo": string | null,"turno_id": number | null,"usuario_id": string | null,"usuario_nombre": string | null,"venta_id": number | null,"venta_pasada": boolean | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -1020,7 +1182,7 @@ isOneToOne: false
                   ]
                 },"v_turnos": {
                   Row: {
-                    "abierto": boolean | null,"abierto_en": string,"abierto_por": string | null,"abierto_por_nombre": string | null,"atendido_por": (string)[] | null,"caja_id": number,"caja_nombre": string,"cantidad_ventas": number | null,"cerrado_en": string | null,"diferencia_cierre": number | null,"efectivo_cierre": number | null,"efectivo_contado": number | null,"efectivo_en_caja": number | null,"efectivo_esperado": number | null,"efectivo_inicial": number | null,"fecha_apertura": string | null,"gastos_efectivo": number | null,"gastos_total": number | null,"id": number,"neto": number | null,"observaciones": string | null,"total_efectivo": number | null,"total_gastos": number | null,"total_transferencia": number | null,"ventas_cantidad": number | null,"ventas_efectivo": number | null,"ventas_total": number | null,"ventas_transferencia": number | null
+                    "abierto": boolean | null,"abierto_en": string,"abierto_por": string | null,"abierto_por_nombre": string | null,"atendido_por": (string)[] | null,"caja_id": number,"caja_nombre": string,"cantidad_ventas": number | null,"cerrado_en": string | null,"cerrado_por": string | null,"cerrado_por_nombre": string | null,"diferencia_cierre": number | null,"efectivo_cierre": number | null,"efectivo_contado": number | null,"efectivo_en_caja": number | null,"efectivo_esperado": number | null,"efectivo_inicial": number | null,"fecha_apertura": string | null,"gastos_efectivo": number | null,"gastos_total": number | null,"id": number,"neto": number | null,"observaciones": string | null,"total_efectivo": number | null,"total_gastos": number | null,"total_qr": number | null,"total_transferencia": number | null,"total_transferencia_pendiente": number | null,"ventas_cantidad": number | null,"ventas_efectivo": number | null,"ventas_qr": number | null,"ventas_total": number | null,"ventas_transferencia": number | null,"ventas_transferencia_pendiente": number | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -1036,6 +1198,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "cajas"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "turnos_cerrado_por_fkey"
+      columns: ["cerrado_por"]
+isOneToOne: false
+      referencedRelation: "perfiles"
+      referencedColumns: ["id"]
     }
                   ]
                 },"v_turnos_abiertos": {
@@ -1046,9 +1214,83 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"v_ventas_empresas": {
+                  Row: {
+                    "anulada": boolean,"anulada_en": string | null,"caja_id": number,"caja_nombre": string | null,"categoria_nombre": string | null,"certificado_nombre": string | null,"cobrada_al_vender": boolean | null,"cobrada_en": string | null,"cobrada_por": string | null,"cobrada_por_nombre": string | null,"cobro_factura_a_id": number | null,"condicional": boolean | null,"creado_en": string,"dias_sin_cobrar": number | null,"empresa_cuit": string,"empresa_id": number | null,"empresa_razon_social": string,"factura_a_id": number | null,"factura_numero": string | null,"fecha_local": string | null,"id": number,"patente": string | null,"pendiente": boolean | null,"precio": number,"servicio_id": number,"servicio_nombre": string,"turno_id": number | null,"usuario_id": string,"usuario_nombre": string | null,"vencida": boolean | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "ventas_caja_id_fkey"
+      columns: ["caja_id"]
+isOneToOne: false
+      referencedRelation: "cajas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "ventas_cobrada_por_fkey"
+      columns: ["cobrada_por"]
+isOneToOne: false
+      referencedRelation: "perfiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "ventas_cobro_factura_a_id_fkey"
+      columns: ["cobro_factura_a_id"]
+isOneToOne: false
+      referencedRelation: "facturas_a"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "ventas_cobro_factura_a_id_fkey"
+      columns: ["cobro_factura_a_id"]
+isOneToOne: false
+      referencedRelation: "v_facturas_a"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "ventas_empresa_id_fkey"
+      columns: ["empresa_id"]
+isOneToOne: false
+      referencedRelation: "empresas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "ventas_factura_a"
+      columns: ["factura_a_id","empresa_id"]
+isOneToOne: false
+      referencedRelation: "facturas_a"
+      referencedColumns: ["id","empresa_id"]
+    },{
+      foreignKeyName: "ventas_factura_a"
+      columns: ["factura_a_id","empresa_id"]
+isOneToOne: false
+      referencedRelation: "v_facturas_a"
+      referencedColumns: ["id","empresa_id"]
+    },{
+      foreignKeyName: "ventas_servicio_id_fkey"
+      columns: ["servicio_id"]
+isOneToOne: false
+      referencedRelation: "servicios"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "ventas_turno_id_fkey"
+      columns: ["turno_id"]
+isOneToOne: false
+      referencedRelation: "turnos"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "ventas_turno_id_fkey"
+      columns: ["turno_id"]
+isOneToOne: false
+      referencedRelation: "v_turnos"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "ventas_usuario_id_fkey"
+      columns: ["usuario_id"]
+isOneToOne: false
+      referencedRelation: "perfiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"v_ventas_mixtas": {
                   Row: {
-                    "anulada": boolean,"anulada_en": string | null,"anulada_motivo": string | null,"caja_id": number,"caja_nombre": string | null,"creado_en": string,"fecha_local": string | null,"id": number,"pago_efectivo": number | null,"pago_transferencia": number | null,"pagos": Json | null,"patente": string | null,"precio": number,"servicio_nombre": string,"turno_id": number | null,"usuario_id": string,"usuario_nombre": string | null
+                    "anulada": boolean,"anulada_en": string | null,"anulada_motivo": string | null,"caja_id": number,"caja_nombre": string | null,"creado_en": string,"fecha_local": string | null,"id": number,"pago_efectivo": number | null,"pago_qr": number | null,"pagos": Json | null,"patente": string | null,"precio": number,"servicio_nombre": string,"turno_id": number | null,"usuario_id": string,"usuario_nombre": string | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -1081,7 +1323,10 @@ isOneToOne: false
                 }
           }
           Functions: {
-            "_calcular_impuestos_venta":
+            "_archivo_factura_a":
+{ Args: { "p_empresa_id": number,"p_es_comprobante": boolean,"p_factura_id": number,"p_path": string }; Returns: string
+                           },
+"_calcular_impuestos_venta":
 { Args: { "p_venta_id": number }; Returns: undefined
                            },
 "_certificado_para":
@@ -1096,6 +1341,27 @@ isOneToOne: false
 "_exigir_usuario":
 { Args: Record<PropertyKey, never>; Returns: Database["public"]['Enums']["rol_usuario"]
                            },
+"_factura_a_para_cambiar":
+{ Args: { "p_factura_id": number,"p_sin_depositar": boolean }; Returns: {
+              "archivo_path": string | null,
+"comprobante_path": string | null,
+"creada_en": string,
+"creada_por": string,
+"depositada_en": string | null,
+"depositada_por": string | null,
+"deposito_nota": string | null,
+"empresa_id": number,
+"fecha": string,
+"id": number,
+"nota": string | null,
+"numero": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "facturas_a"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "_facturacion_auditar":
 { Args: { "p_accion": string,"p_ambiente": string,"p_usuario_id": string }; Returns: {
               "accion": string,
@@ -1331,6 +1597,9 @@ isOneToOne: false
               "anulada": boolean,"anulada_en": string,"anulada_motivo": string,"caja_id": number,"caja_nombre": string,"creado_en": string,"emision_en_curso_estado": string,"emision_en_curso_id": number,"factura_cae": string,"factura_cae_vto": string,"factura_clase": string,"factura_cliente_id": number,"factura_emision_id": number,"factura_fecha": string,"factura_iva": number,"factura_neto": number,"factura_numero": number,"factura_numero_texto": string,"factura_pto_vta": number,"factura_tipo": number,"facturado_at": string,"fecha": string,"id": number,"medio": string,"nc_at": string,"nc_cae": string,"nc_cae_vto": string,"nc_emision_id": number,"nc_fecha": string,"nc_iva": number,"nc_neto": number,"nc_numero": number,"nc_numero_texto": string,"nc_pto_vta": number,"nc_tipo": number,"patente": string,"precio": number,"servicio_nombre": string,"usuario_id": string,"vendedor": string
             }[]
                            },
+"_fecha_factura_a":
+{ Args: { "p_fecha": string }; Returns: string
+                           },
 "_inicio_dia_local":
 { Args: { "p_dia": string }; Returns: string
                            },
@@ -1340,6 +1609,7 @@ isOneToOne: false
 "anulado_en": string | null,
 "anulado_motivo": string | null,
 "anulado_por": string | null,
+"anulado_tras_cierre": boolean,
 "caja_id": number | null,
 "categoria_id": number,
 "corrige_a": number | null,
@@ -1396,8 +1666,14 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"_texto_busqueda":
+{ Args: { "p_texto": string }; Returns: string
+                           },
 "_texto_obligatorio":
 { Args: { "p_mensaje": string,"p_valor": string }; Returns: string
+                           },
+"_texto_opcional":
+{ Args: { "p_maximo": number,"p_nombre": string,"p_texto": string }; Returns: string
                            },
 "_turno_para_trabajar":
 { Args: { "p_para_actualizar": boolean,"p_turno_id": number }; Returns: {
@@ -1406,6 +1682,7 @@ isOneToOne: false
 "caja_id": number,
 "cantidad_ventas": number | null,
 "cerrado_en": string | null,
+"cerrado_por": string | null,
 "diferencia_cierre": number | null,
 "efectivo_cierre": number | null,
 "efectivo_contado": number | null,
@@ -1415,7 +1692,9 @@ isOneToOne: false
 "observaciones": string | null,
 "total_efectivo": number | null,
 "total_gastos": number | null,
+"total_qr": number | null,
 "total_transferencia": number | null,
+"total_transferencia_pendiente": number | null,
 "usuario_id": string | null
             }
                           SetofOptions: {
@@ -1439,6 +1718,9 @@ isOneToOne: false
 "_validar_rango_reporte":
 { Args: { "p_desde": string,"p_hasta": string }; Returns: undefined
                            },
+"_ventas_para_factura_a":
+{ Args: { "p_empresa_id": number,"p_factura_id": number,"p_venta_ids": (number)[] }; Returns: (number)[]
+                           },
 "_verificar_pagos_venta":
 { Args: { "p_venta_id": number }; Returns: undefined
                            },
@@ -1449,6 +1731,7 @@ isOneToOne: false
 "caja_id": number,
 "cantidad_ventas": number | null,
 "cerrado_en": string | null,
+"cerrado_por": string | null,
 "diferencia_cierre": number | null,
 "efectivo_cierre": number | null,
 "efectivo_contado": number | null,
@@ -1458,12 +1741,77 @@ isOneToOne: false
 "observaciones": string | null,
 "total_efectivo": number | null,
 "total_gastos": number | null,
+"total_qr": number | null,
 "total_transferencia": number | null,
+"total_transferencia_pendiente": number | null,
 "usuario_id": string | null
             }
                           SetofOptions: {
         from: "*"
         to: "turnos"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"actualizar_factura_a":
+{ Args: { "p_factura_id": number,"p_fecha": string,"p_nota"?: string,"p_numero"?: string }; Returns: {
+              "archivo_path": string | null,
+"comprobante_path": string | null,
+"creada_en": string,
+"creada_por": string,
+"depositada_en": string | null,
+"depositada_por": string | null,
+"deposito_nota": string | null,
+"empresa_id": number,
+"fecha": string,
+"id": number,
+"nota": string | null,
+"numero": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "facturas_a"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"adjuntar_archivo_factura_a":
+{ Args: { "p_archivo_path": string,"p_factura_id": number }; Returns: {
+              "archivo_path": string | null,
+"comprobante_path": string | null,
+"creada_en": string,
+"creada_por": string,
+"depositada_en": string | null,
+"depositada_por": string | null,
+"deposito_nota": string | null,
+"empresa_id": number,
+"fecha": string,
+"id": number,
+"nota": string | null,
+"numero": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "facturas_a"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"adjuntar_comprobante_factura_a":
+{ Args: { "p_comprobante_path": string,"p_factura_id": number }; Returns: {
+              "archivo_path": string | null,
+"comprobante_path": string | null,
+"creada_en": string,
+"creada_por": string,
+"depositada_en": string | null,
+"depositada_por": string | null,
+"deposito_nota": string | null,
+"empresa_id": number,
+"fecha": string,
+"id": number,
+"nota": string | null,
+"numero": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "facturas_a"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -1495,6 +1843,7 @@ isOneToOne: false
 "anulado_en": string | null,
 "anulado_motivo": string | null,
 "anulado_por": string | null,
+"anulado_tras_cierre": boolean,
 "caja_id": number | null,
 "categoria_id": number,
 "corrige_a": number | null,
@@ -1519,10 +1868,15 @@ isOneToOne: false
 "anulada_en": string | null,
 "anulada_motivo": string | null,
 "anulada_por": string | null,
+"anulada_tras_cierre": boolean,
 "caja_id": number,
 "cargada_en": string | null,
 "categoria_id": number,
 "certificado_id": number | null,
+"cliente_transferencia": Database["public"]['Enums']["cliente_transferencia"] | null,
+"cobrada_en": string | null,
+"cobrada_por": string | null,
+"cobro_factura_a_id": number | null,
 "condicional_saldo": number | null,
 "condicional_servicio_id": number | null,
 "condicional_vence": string | null,
@@ -1533,6 +1887,8 @@ isOneToOne: false
 "descuento_nombre": string | null,
 "descuento_tipo": Database["public"]['Enums']["tipo_descuento"] | null,
 "descuento_valor": number | null,
+"empresa_id": number | null,
+"factura_a_id": number | null,
 "factura_cae": string | null,
 "factura_cae_vto": string | null,
 "factura_cliente_id": number | null,
@@ -1574,10 +1930,23 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"archivos_facturas_a_sin_uso":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "path": string,"subido_en": string
+            }[]
+                           },
+"buscar_empresas":
+{ Args: { "p_texto": string }; Returns: {
+              "cuit": string,"id": number,"razon_social": string
+            }[]
+                           },
 "cajas_para_turno":
 { Args: Record<PropertyKey, never>; Returns: {
               "abierto_en": string,"id": number,"nombre": string,"ocupada": boolean,"turno_id": number
             }[]
+                           },
+"cantidad_ventas_empresa_vencidas":
+{ Args: Record<PropertyKey, never>; Returns: number
                            },
 "cerrar_turno":
 { Args: { "p_efectivo_contado": number,"p_observaciones"?: string,"p_turno_id": number }; Returns: {
@@ -1586,6 +1955,7 @@ isOneToOne: false
 "caja_id": number,
 "cantidad_ventas": number | null,
 "cerrado_en": string | null,
+"cerrado_por": string | null,
 "diferencia_cierre": number | null,
 "efectivo_cierre": number | null,
 "efectivo_contado": number | null,
@@ -1595,7 +1965,9 @@ isOneToOne: false
 "observaciones": string | null,
 "total_efectivo": number | null,
 "total_gastos": number | null,
+"total_qr": number | null,
 "total_transferencia": number | null,
+"total_transferencia_pendiente": number | null,
 "usuario_id": string | null
             }
                           SetofOptions: {
@@ -1612,7 +1984,7 @@ isOneToOne: false
                            },
 "certificados_servicios_de_turno":
 { Args: { "p_turno_id": number }; Returns: {
-              "agrupacion": string,"anuladas": number,"cantidad": number,"categoria_nombre": string,"condicional": boolean,"efectivo_cantidad": number,"efectivo_total": number,"id": number,"nombre": string,"precio": number,"transferencia_cantidad": number,"transferencia_total": number
+              "agrupacion": string,"anuladas": number,"cantidad": number,"categoria_nombre": string,"condicional": boolean,"efectivo_cantidad": number,"efectivo_total": number,"id": number,"nombre": string,"precio": number,"qr_cantidad": number,"qr_total": number,"transferencia_cantidad": number,"transferencia_pendiente_cantidad": number,"transferencia_pendiente_total": number,"transferencia_total": number
             }[]
                            },
 "comparacion_anual":
@@ -1657,6 +2029,7 @@ isOneToOne: false
 "anulado_en": string | null,
 "anulado_motivo": string | null,
 "anulado_por": string | null,
+"anulado_tras_cierre": boolean,
 "caja_id": number | null,
 "categoria_id": number,
 "corrige_a": number | null,
@@ -1675,6 +2048,27 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"crear_factura_a":
+{ Args: { "p_archivo_path"?: string,"p_empresa_id": number,"p_fecha": string,"p_nota"?: string,"p_numero"?: string,"p_venta_ids": (number)[] }; Returns: {
+              "archivo_path": string | null,
+"comprobante_path": string | null,
+"creada_en": string,
+"creada_por": string,
+"depositada_en": string | null,
+"depositada_por": string | null,
+"deposito_nota": string | null,
+"empresa_id": number,
+"fecha": string,
+"id": number,
+"nota": string | null,
+"numero": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "facturas_a"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "cuit_valido":
 { Args: { "p_cuit": string }; Returns: boolean
                            },
@@ -1682,6 +2076,9 @@ isOneToOne: false
 { Args: { "p_servicio_id": number }; Returns: {
               "id": number,"monto_descuento": number,"nombre": string,"precio_final": number,"precio_lista": number,"tipo": Database["public"]['Enums']["tipo_descuento"],"valor": number
             }[]
+                           },
+"detalle_movimiento_fondos":
+{ Args: { "p_clave": string }; Returns: Json
                            },
 "efectivo_en_caja_de_turno":
 { Args: { "p_turno_id": number }; Returns: number
@@ -1705,6 +2102,32 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"eliminar_factura_a":
+{ Args: { "p_factura_id": number }; Returns: {
+              "archivo_path": string | null,
+"comprobante_path": string | null,
+"creada_en": string,
+"creada_por": string,
+"depositada_en": string | null,
+"depositada_por": string | null,
+"deposito_nota": string | null,
+"empresa_id": number,
+"fecha": string,
+"id": number,
+"nota": string | null,
+"numero": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "facturas_a"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"empresa_de_patente":
+{ Args: { "p_patente": string }; Returns: {
+              "cuit": string,"id": number,"razon_social": string
+            }[]
+                           },
 "es_admin":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
@@ -1771,9 +2194,51 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"fijar_ventas_factura_a":
+{ Args: { "p_factura_id": number,"p_venta_ids": (number)[] }; Returns: {
+              "archivo_path": string | null,
+"comprobante_path": string | null,
+"creada_en": string,
+"creada_por": string,
+"depositada_en": string | null,
+"depositada_por": string | null,
+"deposito_nota": string | null,
+"empresa_id": number,
+"fecha": string,
+"id": number,
+"nota": string | null,
+"numero": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "facturas_a"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "marcar_alertas_leidas":
 { Args: { "p_ids"?: (number)[] }; Returns: number
                            },
+"marcar_factura_a_depositada":
+{ Args: { "p_comprobante_path"?: string,"p_factura_id": number,"p_nota"?: string }; Returns: {
+              "archivo_path": string | null,
+"comprobante_path": string | null,
+"creada_en": string,
+"creada_por": string,
+"depositada_en": string | null,
+"depositada_por": string | null,
+"deposito_nota": string | null,
+"empresa_id": number,
+"fecha": string,
+"id": number,
+"nota": string | null,
+"numero": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "facturas_a"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "movimiento_efectivo":
 { Args: { "p_monto": number,"p_nota": string,"p_tipo": Database["public"]['Enums']["tipo_mov_efectivo"] }; Returns: {
               "creado_en": string,
@@ -1801,6 +2266,8 @@ isOneToOne: false
 "compra_id": number | null,
 "cuenta": Database["public"]['Enums']["cuenta_fondos"] | null,
 "descripcion": string | null,
+"empresa_id": number | null,
+"factura_a_id": number | null,
 "fecha": string | null,
 "fecha_local": string | null,
 "gasto_id": number | null,
@@ -1823,6 +2290,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"nombre_empresa":
+{ Args: { "p_empresa_id": number }; Returns: string
+                           },
 "nombre_usuario":
 { Args: { "p_usuario_id": string }; Returns: string
                            },
@@ -1858,6 +2328,7 @@ isOneToOne: false
 "anulado_en": string | null,
 "anulado_motivo": string | null,
 "anulado_por": string | null,
+"anulado_tras_cierre": boolean,
 "caja_id": number | null,
 "categoria_id": number,
 "corrige_a": number | null,
@@ -1877,15 +2348,20 @@ isOneToOne: false
         isSetofReturn: false
       } },
 "registrar_venta":
-{ Args: { "p_condicional"?: boolean,"p_condicional_mitad"?: boolean,"p_descuento_id"?: number,"p_medio_pago"?: Database["public"]['Enums']["medio_pago"],"p_pagos"?: Json,"p_patente"?: string,"p_precio_esperado"?: number,"p_servicio_id": number,"p_turno_id": number,"p_vuelta_vencida"?: number }; Returns: {
+{ Args: { "p_cliente_transferencia"?: Database["public"]['Enums']["cliente_transferencia"],"p_condicional"?: boolean,"p_condicional_mitad"?: boolean,"p_descuento_id"?: number,"p_empresa_id"?: number,"p_medio_pago"?: Database["public"]['Enums']["medio_pago"],"p_pagos"?: Json,"p_patente"?: string,"p_precio_esperado"?: number,"p_servicio_id": number,"p_transferencia_pagada"?: boolean,"p_turno_id": number,"p_vuelta_vencida"?: number }; Returns: {
               "anulada": boolean,
 "anulada_en": string | null,
 "anulada_motivo": string | null,
 "anulada_por": string | null,
+"anulada_tras_cierre": boolean,
 "caja_id": number,
 "cargada_en": string | null,
 "categoria_id": number,
 "certificado_id": number | null,
+"cliente_transferencia": Database["public"]['Enums']["cliente_transferencia"] | null,
+"cobrada_en": string | null,
+"cobrada_por": string | null,
+"cobro_factura_a_id": number | null,
 "condicional_saldo": number | null,
 "condicional_servicio_id": number | null,
 "condicional_vence": string | null,
@@ -1896,6 +2372,8 @@ isOneToOne: false
 "descuento_nombre": string | null,
 "descuento_tipo": Database["public"]['Enums']["tipo_descuento"] | null,
 "descuento_valor": number | null,
+"empresa_id": number | null,
+"factura_a_id": number | null,
 "factura_cae": string | null,
 "factura_cae_vto": string | null,
 "factura_cliente_id": number | null,
@@ -1943,10 +2421,15 @@ isOneToOne: false
 "anulada_en": string | null,
 "anulada_motivo": string | null,
 "anulada_por": string | null,
+"anulada_tras_cierre": boolean,
 "caja_id": number,
 "cargada_en": string | null,
 "categoria_id": number,
 "certificado_id": number | null,
+"cliente_transferencia": Database["public"]['Enums']["cliente_transferencia"] | null,
+"cobrada_en": string | null,
+"cobrada_por": string | null,
+"cobro_factura_a_id": number | null,
 "condicional_saldo": number | null,
 "condicional_servicio_id": number | null,
 "condicional_vence": string | null,
@@ -1957,6 +2440,8 @@ isOneToOne: false
 "descuento_nombre": string | null,
 "descuento_tipo": Database["public"]['Enums']["tipo_descuento"] | null,
 "descuento_valor": number | null,
+"empresa_id": number | null,
+"factura_a_id": number | null,
 "factura_cae": string | null,
 "factura_cae_vto": string | null,
 "factura_cliente_id": number | null,
@@ -2010,7 +2495,12 @@ isOneToOne: false
                            },
 "resumen_diario":
 { Args: { "p_desde"?: string,"p_hasta"?: string }; Returns: {
-              "cantidad_ventas": number,"costo_certificados": number,"fecha": string,"flujo_neto": number,"margen_bruto": number,"total_efectivo": number,"total_gastos": number,"total_transferencia": number,"total_ventas": number,"ventas_sin_stock": number
+              "cantidad_ventas": number,"costo_certificados": number,"fecha": string,"flujo_neto": number,"margen_bruto": number,"total_efectivo": number,"total_gastos": number,"total_qr": number,"total_transferencia": number,"total_transferencia_pendiente": number,"total_ventas": number,"ventas_sin_stock": number
+            }[]
+                           },
+"resumen_empresas":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "activa": boolean,"cobradas_cantidad": number,"cobradas_total": number,"cuit": string,"empresa_id": number,"pendientes_cantidad": number,"pendientes_total": number,"razon_social": string,"sin_factura_cantidad": number,"ultima_venta": string,"vencidas_cantidad": number
             }[]
                            },
 "resumen_fondos":
@@ -2025,12 +2515,12 @@ isOneToOne: false
                            },
 "resumen_impuestos":
 { Args: { "p_desde"?: string,"p_hasta"?: string,"p_turno_id"?: number }; Returns: {
-              "agrupacion": string,"cantidad_ventas": number,"id": number,"nombre": string,"total": number,"total_efectivo": number,"total_transferencia": number
+              "agrupacion": string,"cantidad_ventas": number,"id": number,"nombre": string,"total": number,"total_efectivo": number,"total_qr": number,"total_transferencia": number
             }[]
                            },
 "resumen_turnos":
 { Args: { "p_desde"?: string,"p_hasta"?: string }; Returns: {
-              "cantidad_turnos": number,"gastos_total": number,"neto": number,"turnos_abiertos": number,"ventas_cantidad": number,"ventas_efectivo": number,"ventas_total": number,"ventas_transferencia": number
+              "cantidad_turnos": number,"gastos_total": number,"neto": number,"turnos_abiertos": number,"ventas_cantidad": number,"ventas_efectivo": number,"ventas_qr": number,"ventas_total": number,"ventas_transferencia": number,"ventas_transferencia_pendiente": number
             }[]
                            },
 "resumen_ventas_de_turno":
@@ -2040,7 +2530,7 @@ isOneToOne: false
                            },
 "resumen_ventas_mixtas":
 { Args: { "p_desde"?: string,"p_hasta"?: string }; Returns: {
-              "cantidad_ventas": number,"incluido_en_cuentas": boolean,"total": number,"total_efectivo": number,"total_transferencia": number
+              "cantidad_ventas": number,"incluido_en_cuentas": boolean,"total": number,"total_efectivo": number,"total_qr": number
             }[]
                            },
 "rol_actual":
@@ -2049,6 +2539,11 @@ isOneToOne: false
 "stock_certificados_valorizado":
 { Args: Record<PropertyKey, never>; Returns: {
               "activo": boolean,"aplica_a": string,"categoria_ids": (number)[],"condicional": boolean,"costo_promedio": number,"costo_unidad": number,"dias_vuelta": number,"hojas_por_unidad": number,"id": number,"nombre": string,"semaforo": string,"servicio_ids": (number)[],"stock_hojas": number,"stock_minimo": number,"todos_servicios": boolean,"unidad_compra": Database["public"]['Enums']["unidad_compra"],"valor_stock": number
+            }[]
+                           },
+"transferencias_de_turno":
+{ Args: { "p_turno_id": number }; Returns: {
+              "cliente": Database["public"]['Enums']["cliente_transferencia"],"cobradas_cantidad": number,"cobradas_total": number,"empresa_id": number,"empresa_razon_social": string,"pendientes_cantidad": number,"pendientes_total": number
             }[]
                            },
 "turno_abierto":
@@ -2064,6 +2559,11 @@ isOneToOne: false
               "certificado_nombre": string,"condicional": boolean,"fecha": string,"servicio_nombre": string,"venta_id": number,"vuelta": boolean
             }[]
                            },
+"ventas_empresa_vencidas":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "creado_en": string,"dias": number,"empresa_id": number,"empresa_razon_social": string,"factura_a_id": number,"fecha": string,"patente": string,"precio": number,"servicio_nombre": string,"venta_id": number
+            }[]
+                           },
 "ventas_por_dia":
 { Args: { "p_desde": string,"p_hasta": string }; Returns: {
               "cantidad": number,"fecha": string,"total": number
@@ -2071,12 +2571,17 @@ isOneToOne: false
                            },
 "ventas_por_patente":
 { Args: { "p_patente": string }; Returns: {
-              "anulada": boolean,"caja_nombre": string,"categoria_nombre": string,"certificado_nombre": string,"condicional_saldo": number,"condicional_servicio": string,"condicional_vence": string,"creado_en": string,"id": number,"medio": string,"patente": string,"precio": number,"servicio_nombre": string,"sin_stock": boolean,"usuario_nombre": string,"venta_pasada": boolean,"vuelta_de": number,"vuelta_venta_id": number
+              "anulada": boolean,"caja_nombre": string,"categoria_nombre": string,"certificado_nombre": string,"cliente_transferencia": string,"cobrada_en": string,"condicional_saldo": number,"condicional_servicio": string,"condicional_vence": string,"creado_en": string,"empresa_razon_social": string,"id": number,"medio": string,"patente": string,"precio": number,"servicio_nombre": string,"sin_stock": boolean,"usuario_nombre": string,"venta_pasada": boolean,"vuelta_de": number,"vuelta_venta_id": number
+            }[]
+                           },
+"ventas_transferencia_de_turno":
+{ Args: { "p_turno_id": number }; Returns: {
+              "anulada": boolean,"anulada_en": string,"cliente": Database["public"]['Enums']["cliente_transferencia"],"cobrada_en": string,"cobrada_por": string,"cobrada_por_nombre": string,"creado_en": string,"empresa_id": number,"empresa_razon_social": string,"factura_a_id": number,"factura_depositada": boolean,"factura_numero": string,"id": number,"patente": string,"pendiente": boolean,"precio": number,"servicio_nombre": string,"usuario_id": string,"usuario_nombre": string
             }[]
                            }
           }
           Enums: {
-            "cuenta_fondos": "efectivo"|"transferencia","fuente_fondos": "efectivo"|"transferencia","medio_pago": "efectivo"|"transferencia","rol_usuario": "admin"|"cajero","tipo_alerta": "venta_sin_stock"|"stock_bajo","tipo_descuento": "porcentaje"|"monto_fijo","tipo_impuesto": "porcentaje"|"monto_fijo","tipo_mov_certificado": "compra"|"venta"|"ajuste"|"anulacion_compra"|"revaluacion","tipo_mov_efectivo": "fondo_inicial"|"ingreso"|"retiro"|"venta"|"anulacion_venta"|"gasto"|"anulacion_gasto"|"apertura_turno"|"cierre_turno"|"faltante_cierre"|"sobrante_cierre","tipo_mov_fondos": "fondo_inicial"|"ingreso"|"retiro","unidad_compra": "caja"|"libreta"|"unidad"
+            "cliente_transferencia": "consumidor_final"|"empresa","cuenta_fondos": "efectivo"|"transferencia","fuente_fondos": "efectivo"|"transferencia","medio_pago": "efectivo"|"qr"|"transferencia","rol_usuario": "admin"|"cajero","tipo_alerta": "venta_sin_stock"|"stock_bajo","tipo_descuento": "porcentaje"|"monto_fijo","tipo_impuesto": "porcentaje"|"monto_fijo","tipo_mov_certificado": "compra"|"venta"|"ajuste"|"anulacion_compra"|"revaluacion","tipo_mov_efectivo": "fondo_inicial"|"ingreso"|"retiro"|"venta"|"anulacion_venta"|"gasto"|"anulacion_gasto"|"apertura_turno"|"cierre_turno"|"faltante_cierre"|"sobrante_cierre","tipo_mov_fondos": "fondo_inicial"|"ingreso"|"retiro","unidad_compra": "caja"|"libreta"|"unidad"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -2196,7 +2701,7 @@ export const Constants = {
           }
         },"public": {
           Enums: {
-            "cuenta_fondos": ["efectivo", "transferencia"],"fuente_fondos": ["efectivo", "transferencia"],"medio_pago": ["efectivo", "transferencia"],"rol_usuario": ["admin", "cajero"],"tipo_alerta": ["venta_sin_stock", "stock_bajo"],"tipo_descuento": ["porcentaje", "monto_fijo"],"tipo_impuesto": ["porcentaje", "monto_fijo"],"tipo_mov_certificado": ["compra", "venta", "ajuste", "anulacion_compra", "revaluacion"],"tipo_mov_efectivo": ["fondo_inicial", "ingreso", "retiro", "venta", "anulacion_venta", "gasto", "anulacion_gasto", "apertura_turno", "cierre_turno", "faltante_cierre", "sobrante_cierre"],"tipo_mov_fondos": ["fondo_inicial", "ingreso", "retiro"],"unidad_compra": ["caja", "libreta", "unidad"]
+            "cliente_transferencia": ["consumidor_final", "empresa"],"cuenta_fondos": ["efectivo", "transferencia"],"fuente_fondos": ["efectivo", "transferencia"],"medio_pago": ["efectivo", "qr", "transferencia"],"rol_usuario": ["admin", "cajero"],"tipo_alerta": ["venta_sin_stock", "stock_bajo"],"tipo_descuento": ["porcentaje", "monto_fijo"],"tipo_impuesto": ["porcentaje", "monto_fijo"],"tipo_mov_certificado": ["compra", "venta", "ajuste", "anulacion_compra", "revaluacion"],"tipo_mov_efectivo": ["fondo_inicial", "ingreso", "retiro", "venta", "anulacion_venta", "gasto", "anulacion_gasto", "apertura_turno", "cierre_turno", "faltante_cierre", "sobrante_cierre"],"tipo_mov_fondos": ["fondo_inicial", "ingreso", "retiro"],"unidad_compra": ["caja", "libreta", "unidad"]
           }
         }
 } as const

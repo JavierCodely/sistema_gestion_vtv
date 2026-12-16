@@ -24,7 +24,7 @@ const IIBB = {
   nombre: "Ingresos brutos",
   tipo: "porcentaje",
   valor: 3,
-  medios: ["efectivo", "transferencia"],
+  medios: ["efectivo", "qr", "transferencia"],
   todos_servicios: true,
   activo: true,
   impuesto_servicios: [],
@@ -56,7 +56,8 @@ const TOTAL = {
   cantidad_ventas: 4,
   total: 1912.5,
   total_efectivo: 750,
-  total_transferencia: 1162.5,
+  total_qr: 900,
+  total_transferencia: 262.5,
 };
 
 beforeEach(() => {
@@ -91,7 +92,8 @@ beforeEach(() => {
         cantidad_ventas: 4,
         total: 1650,
         total_efectivo: 750,
-        total_transferencia: 900,
+        total_qr: 900,
+        total_transferencia: 0,
       },
       {
         agrupacion: "impuesto",
@@ -100,6 +102,7 @@ beforeEach(() => {
         cantidad_ventas: 2,
         total: 262.5,
         total_efectivo: 0,
+        total_qr: 0,
         total_transferencia: 262.5,
       },
     ],
@@ -185,7 +188,7 @@ describe("Impuestos (admin): catálogo", () => {
           nombre: "Fijo",
           tipo: "monto_fijo",
           valor: 1500.5,
-          medios: ["efectivo", "transferencia"],
+          medios: ["efectivo", "qr", "transferencia"],
           activo: true,
         },
       ]);
@@ -290,7 +293,8 @@ describe("Impuestos (admin): reporte", () => {
     });
     expect(normal((await screen.findByTestId("impuestos-Total")).textContent)).toBe("$ 1.912,50");
     expect(normal(screen.getByTestId("impuestos-Efectivo").textContent)).toBe("$ 750,00");
-    expect(normal(screen.getByTestId("impuestos-Transferencia").textContent)).toBe("$ 1.162,50");
+    expect(normal(screen.getByTestId("impuestos-QR/Móvil").textContent)).toBe("$ 900,00");
+    expect(normal(screen.getByTestId("impuestos-Transferencia").textContent)).toBe("$ 262,50");
     expect(screen.queryByTestId("impuestos-Tarjeta")).not.toBeInTheDocument();
     expect(normal(screen.getByTestId("impuestos-Ventas alcanzadas").textContent)).toBe("4");
     const tasa = screen.getByTestId("reporte-impuesto-Tasa transferencia");
@@ -298,7 +302,7 @@ describe("Impuestos (admin): reporte", () => {
       within(tasa)
         .getAllByRole("cell")
         .map((c) => normal(c.textContent)),
-    ).toEqual(["Tasa transferencia", "2", "$ 0,00", "$ 262,50", "$ 262,50"]);
+    ).toEqual(["Tasa transferencia", "2", "$ 0,00", "$ 0,00", "$ 262,50", "$ 262,50"]);
   });
 
   it("con un año y 'Todo el año' trae el año entero; con un mes, ese mes", async () => {

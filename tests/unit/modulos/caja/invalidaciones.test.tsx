@@ -29,7 +29,8 @@ function conCliente<T>(hook: () => T) {
 const VENTA = {
   turnoId: 5,
   servicioId: 1,
-  cobro: { medio: "transferencia" as const },
+  cobro: { medio: "qr" as const },
+  transferencia: null,
   patente: null,
   descuentoId: null,
   precioEsperado: 30000,
@@ -57,7 +58,7 @@ describe("useRegistrarVenta: lo que vuelve a leer", () => {
     expect(argumentosRpc("registrar_venta")).toEqual({
       p_turno_id: 5,
       p_servicio_id: 1,
-      p_medio_pago: "transferencia",
+      p_medio_pago: "qr",
       p_precio_esperado: 30000,
     });
     expect(invalidadas()).toEqual(
@@ -70,6 +71,44 @@ describe("useRegistrarVenta: lo que vuelve a leer", () => {
         ...CATALOGO_DE_VENTA,
       ]),
     );
+  });
+
+  it("por transferencia manda el cliente: consumidor final (pagada) o empresa (pagada o pendiente)", async () => {
+    responderRpc("registrar_venta", { data: { id: 1 } });
+    const { result, invalidadas } = conCliente(() => useRegistrarVenta());
+    await act(() =>
+      result.current.mutateAsync({
+        ...VENTA,
+        cobro: { medio: "transferencia" },
+        transferencia: { cliente: "consumidor_final" },
+      }),
+    );
+    expect(argumentosRpc("registrar_venta")).toEqual({
+      p_turno_id: 5,
+      p_servicio_id: 1,
+      p_medio_pago: "transferencia",
+      p_precio_esperado: 30000,
+      p_cliente_transferencia: "consumidor_final",
+      p_transferencia_pagada: true,
+    });
+    await act(() =>
+      result.current.mutateAsync({
+        ...VENTA,
+        cobro: { medio: "transferencia" },
+        transferencia: { cliente: "empresa", empresaId: 7, pagada: false },
+      }),
+    );
+    expect(argumentosRpc("registrar_venta")).toEqual({
+      p_turno_id: 5,
+      p_servicio_id: 1,
+      p_medio_pago: "transferencia",
+      p_precio_esperado: 30000,
+      p_cliente_transferencia: "empresa",
+      p_empresa_id: 7,
+      p_transferencia_pagada: false,
+    });
+    // Una venta a una empresa cambia lo que debe: Facturas A se vuelve a leer.
+    expect(invalidadas()).toEqual(expect.arrayContaining([["empresas"]]));
   });
 
   it("tras un rechazo (ej. precio cambiado) también relee el catálogo y los descuentos", async () => {

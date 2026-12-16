@@ -19,7 +19,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/compartido/ui/table";
-import { MEDIOS_PAGO, type MedioPago } from "@/modulos/caja/api/consultas";
+import { CLIENTES_TRANSFERENCIA, MEDIOS_PAGO, type MedioPago } from "@/modulos/caja/api/consultas";
 import {
   MINIMO_BUSQUEDA_PATENTE,
   useVentasPorPatente,
@@ -216,7 +216,26 @@ export function BuscarPatente() {
                           {formatearMoneda(venta.precio)}
                         </TableCell>
                         <TableCell data-label="Medio" className={tachada}>
-                          {textoMedio(venta.medio)}
+                          <div>
+                            {textoMedio(venta.medio)}
+                            {venta.cliente_transferencia !== null && (
+                              <span className="flex flex-wrap items-center justify-end gap-1 text-xs text-muted-foreground md:justify-start">
+                                {venta.cliente_transferencia === "empresa"
+                                  ? (venta.empresa_razon_social ?? CLIENTES_TRANSFERENCIA.empresa)
+                                  : CLIENTES_TRANSFERENCIA.consumidor_final}
+                                {venta.cobrada_en !== null ? (
+                                  <Badge variant="secondary">Cobrada</Badge>
+                                ) : venta.anulada ? null : (
+                                  <Badge
+                                    variant="outline"
+                                    className="border-amber-500 text-amber-700 dark:text-amber-400"
+                                  >
+                                    Pendiente
+                                  </Badge>
+                                )}
+                              </span>
+                            )}
+                          </div>
                         </TableCell>
                         <TableCell data-label="Caja · Vendió" className={tachada}>
                           <div>

@@ -8,7 +8,8 @@
 --   - TODAS las ventas (con turno y con fecha pasada, vigentes y anuladas; condicionales y vueltas),
 --     con su cobro (`venta_pagos`), sus impuestos calculados, sus facturas y notas de crédito
 --     (columnas factura_*/nc_* y `facturacion_emisiones`, con su log de ARCA; también las facturas de
---     prueba), y las alertas de esas ventas.
+--     prueba), las facturas A de empresas (migración 65; sus archivos en Storage › facturas-a no se
+--     borran desde SQL) y las alertas de esas ventas.
 --   - TODOS los turnos (abiertos y cerrados). Los gastos que estaban en un turno se conservan, sin
 --     turno (siguen con su caja).
 --   - Fondos en $ 0: se vacía el libro de la caja de cambio (saldo $ 0) y los movimientos manuales de
@@ -60,7 +61,7 @@ begin
   -- Nadie vende, gasta, abre/cierra turnos ni mueve Fondos mientras tanto.
   lock table public.ventas, public.venta_pagos, public.turnos, public.gastos, public.facturacion_emisiones,
     public.movimientos_efectivo, public.movimientos_fondos, public.movimientos_certificado,
-    public.caja_efectivo, public.cuentas_fondos
+    public.caja_efectivo, public.cuentas_fondos, public.facturas_a
     in share row exclusive mode;
 
   -- Facturación: las ventas dejan de apuntar a sus emisiones y se borran las emisiones (las NC
@@ -98,6 +99,8 @@ begin
   delete from public.venta_pagos where venta_id is not null;
   delete from public.ventas where id is not null;
   get diagnostics v_ventas = row_count;
+  -- Facturas A (sus depósitos en Fondos salían de las ventas: ya no están).
+  delete from public.facturas_a where id is not null;
 
   -- Turnos: los gastos que estaban en uno quedan sin turno (conservan la caja).
   update public.gastos set turno_id = null where turno_id is not null;
@@ -146,6 +149,7 @@ select
   (select count(*) from public.venta_pagos)                                as pagos,
   (select count(*) from public.turnos)                                     as turnos,
   (select count(*) from public.facturacion_emisiones)                      as facturas_y_nc,
+  (select count(*) from public.facturas_a)                                 as facturas_a,
   (select saldo from public.caja_efectivo)                                 as saldo_efectivo,
   (select coalesce(sum(monto), 0) from public.movimientos_efectivo)        as suma_libro_efectivo,
   (select coalesce(sum(m.monto), 0) from public.movimientos_fondos m where m.cuenta = 'transferencia')

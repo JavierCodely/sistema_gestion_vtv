@@ -90,20 +90,20 @@ reset role;
 
 -- =================================================================================== ventas de prueba
 select pg_temp.abrir_turno_para(:'admin', :'facturador', :caja, 1000) as turno \gset
-select (registrar_venta(:turno, :servicio, 'transferencia', 'FA111AA')).id as v_fact \gset
+select (registrar_venta(:turno, :servicio, 'qr', 'FA111AA')).id as v_fact \gset
 reset role;
 select pg_temp.como(:'anula');
-select (registrar_venta(:turno, :servicio, 'transferencia', 'FA222BB')).id as v_anula \gset
+select (registrar_venta(:turno, :servicio, 'qr', 'FA222BB')).id as v_anula \gset
 select anular_venta(:v_anula, 'Error de carga');
 reset role;
 select pg_temp.como(:'gratis');
-select registrar_venta(:turno, :srv_gratis, 'transferencia', 'FA333CC');
+select registrar_venta(:turno, :srv_gratis, 'qr', 'FA333CC');
 reset role;
 select pg_temp.como(:'vende_nc');
-select (registrar_venta(:turno, :servicio, 'transferencia', 'FA444DD')).id as v_nc \gset
+select (registrar_venta(:turno, :servicio, 'qr', 'FA444DD')).id as v_nc \gset
 reset role;
 select pg_temp.como(:'admin');
-select registrar_venta_pasada(fecha_local(now()) - 2, '10:00', :caja, :servicio, 'transferencia', 5000);
+select registrar_venta_pasada(fecha_local(now()) - 2, '10:00', :caja, :servicio, 'qr', 5000);
 reset role;
 
 -- ================================================================== como la app (rol facturacion_app)
@@ -209,7 +209,7 @@ select ok(
 
 -- Con las ventas ya bloqueadas por la propia transacción, el for update repetido no se traba.
 select pg_temp.como(:'admin');
-select (registrar_venta(:turno, :servicio, 'transferencia', 'FA555EE')).id as v_otra \gset
+select (registrar_venta(:turno, :servicio, 'qr', 'FA555EE')).id as v_otra \gset
 reset role;
 set local role facturacion_app;
 select _facturacion_cambiar_ambiente('homologacion', null, :'admin');

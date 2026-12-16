@@ -113,13 +113,13 @@ test("turno completo: el admin abre la caja con efectivo inicial, el cajero vend
   await expect(pc.getByTestId("total-realizadas")).toHaveText(/\$\s?50\.000,00\s*2 ventas/);
   await expect(pc.getByTestId("total-anuladas")).toHaveText(/\$\s?0,00\s*0 ventas/);
 
-  // Ventana "Certificados y servicios" (migración 53): precio y cuántas en efectivo y por
-  // transferencia; el cajero no ve lo cobrado en $
+  // Ventana "Certificados y servicios" (migración 53): precio y cuántas en efectivo, por QR/Móvil y
+  // por transferencia; el cajero no ve lo cobrado en $
   await pc.getByRole("button", { name: "Certificados y servicios" }).click();
   const ventanaCajero = pc.getByRole("dialog", { name: "Certificados y servicios" });
   await expect(
     ventanaCajero.getByRole("row").filter({ hasText: servicio }).getByRole("cell"),
-  ).toHaveText([new RegExp(servicio), /\$\s?25\.000,00/, "1", "1"]);
+  ).toHaveText([new RegExp(servicio), /\$\s?25\.000,00/, "1", "0", "1", "0"]);
   await expect(
     ventanaCajero.getByRole("columnheader", { name: "Cobrado en efectivo" }),
   ).toHaveCount(0);
@@ -194,8 +194,18 @@ test("turno completo: el admin abre la caja con efectivo inicial, el cajero vend
   await expect(page.getByTestId("efectivo-en-caja")).toHaveText(/35\.000,00/);
 
   // Anular la venta por transferencia: deja de sumar
-  const ventaTransferencia = page.getByRole("row").filter({ hasText: "AA111AA" });
+  const ventaTransferencia = page
+    .getByRole("region", { name: "Ventas y gastos" })
+    .getByRole("row")
+    .filter({ hasText: "AA111AA" });
   await expect(ventaTransferencia).toContainText("Transferencia");
+  // Control de las transferencias (migración 68): la venta con quién la registró
+  const control = page
+    .getByRole("region", { name: "Control de las transferencias" })
+    .getByRole("row")
+    .filter({ hasText: "AA111AA" });
+  await expect(control).toContainText(`Cajero ${sufijo}`);
+  await expect(control).toContainText("Pagado");
   await ventaTransferencia.getByRole("button", { name: /^Anular venta/ }).click();
   const anular = page.getByRole("dialog", { name: /^Anular venta/ });
   await anular.getByRole("button", { name: "Anular venta" }).click();
@@ -213,7 +223,18 @@ test("turno completo: el admin abre la caja con efectivo inicial, el cajero vend
   const ventanaAdmin = page.getByRole("dialog", { name: "Certificados y servicios" });
   await expect(
     ventanaAdmin.getByRole("row").filter({ hasText: servicio }).getByRole("cell"),
-  ).toHaveText([new RegExp(servicio), /\$\s?25\.000,00/, "1", "0", /\$\s?25\.000,00/, /\$\s?0,00/]);
+  ).toHaveText([
+    new RegExp(servicio),
+    /\$\s?25\.000,00/,
+    "1",
+    "0",
+    "0",
+    "0",
+    /\$\s?25\.000,00/,
+    /\$\s?0,00/,
+    /\$\s?0,00/,
+    /\$\s?0,00/,
+  ]);
   await page.keyboard.press("Escape");
   await expect(ventanaAdmin).toBeHidden();
 

@@ -2,7 +2,12 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TablaVentas } from "@/modulos/caja/componentes/TablaVentas";
 import { renderConQuery } from "@tests/soporte/render";
-import { llamadas, reiniciarSupabaseFalso, responderRpc } from "@tests/soporte/supabase-falso";
+import {
+  argumentosRpc,
+  llamadas,
+  reiniciarSupabaseFalso,
+  responderRpc,
+} from "@tests/soporte/supabase-falso";
 import { ventaDePrueba } from "../ventas/datos";
 
 vi.mock("@/compartido/lib/supabase", async () => ({
@@ -45,6 +50,89 @@ describe("TablaVentas", () => {
       expect(celdas.find((c) => c.dataset.label === etiqueta)).toHaveClass("max-md:hidden!");
     }
     expect(celdas.find((c) => c.dataset.label === "Patente")).not.toHaveClass("max-md:hidden!");
+  });
+
+  it("medio: QR/Móvil y Transferencia con el cliente y, sin cobrar, la marca Pendiente", async () => {
+    responderRpc("nombre_empresa", { data: "Transportes Sur SA" });
+    renderConQuery(
+      <TablaVentas
+        ventas={[
+          ventaDePrueba({ id: 1, medio_pago: "qr" }),
+          ventaDePrueba({
+            id: 2,
+            medio_pago: "transferencia",
+            cliente_transferencia: "empresa",
+            empresa_id: 3,
+            cobrada_en: null,
+          }),
+          ventaDePrueba({
+            id: 3,
+            medio_pago: "transferencia",
+            cliente_transferencia: "consumidor_final",
+            cobrada_en: "2026-11-20T12:30:00Z",
+          }),
+        ]}
+      />,
+    );
+    const medio = (id: number) =>
+      screen.getByTestId(`venta-${String(id)}`).querySelector('td[data-label="Medio"]');
+    expect(medio(1)).toHaveTextContent("QR/Móvil");
+    expect(medio(2)).toHaveTextContent("Transferencia");
+    // La razón social viene de `nombre_empresa` (migración 66): también para el cajero, que no lee
+    // la tabla `empresas`.
+    await waitFor(() => {
+      expect(medio(2)).toHaveTextContent("Transportes Sur SA");
+    });
+    expect(argumentosRpc("nombre_empresa")).toEqual({ p_empresa_id: 3 });
+    expect(within(medio(2) as HTMLElement).getByText("Pendiente")).toBeInTheDocument();
+    expect(medio(3)).toHaveTextContent("Consumidor final");
+    expect(within(medio(3) as HTMLElement).queryByText("Pendiente")).toBeNull();
+  });
+
+  it("una transferencia anulada sin cobrar no lleva la marca Pendiente", async () => {
+    responderRpc("nombre_empresa", { data: "Transportes Sur SA" });
+    renderConQuery(
+      <TablaVentas
+        ventas={[
+          ventaDePrueba({
+            id: 4,
+            medio_pago: "transferencia",
+            cliente_transferencia: "empresa",
+            empresa_id: 3,
+            cobrada_en: null,
+            anulada: true,
+            anulada_motivo: "Error",
+          }),
+        ]}
+      />,
+    );
+    const medio = screen.getByTestId("venta-4").querySelector('td[data-label="Medio"]');
+    await waitFor(() => {
+      expect(medio).toHaveTextContent("Transportes Sur SA");
+    });
+    expect(within(medio as HTMLElement).queryByText("Pendiente")).toBeNull();
+  });
+
+  it('transferencia de una empresa que no se puede mostrar (la BD devuelve NULL): "Empresa"', async () => {
+    responderRpc("nombre_empresa", { data: null });
+    renderConQuery(
+      <TablaVentas
+        ventas={[
+          ventaDePrueba({
+            id: 4,
+            medio_pago: "transferencia",
+            cliente_transferencia: "empresa",
+            empresa_id: 3,
+            cobrada_en: "2026-11-21T12:30:00Z",
+          }),
+        ]}
+      />,
+    );
+    const medio = screen.getByTestId("venta-4").querySelector('td[data-label="Medio"]');
+    await waitFor(() => {
+      expect(medio).toHaveTextContent("Empresa");
+    });
+    expect(medio).not.toHaveTextContent("…");
   });
 
   it("marca las condicionales (hasta cuándo) y las vueltas sin cargo", () => {

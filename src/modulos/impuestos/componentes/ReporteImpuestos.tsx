@@ -26,11 +26,12 @@ function Totales({ fila }: { fila: FilaResumenImpuestos }) {
   const datos: [string, string][] = [
     ["Total", formatearMoneda(fila.total)],
     ["Efectivo", formatearMoneda(fila.total_efectivo)],
+    ["QR/Móvil", formatearMoneda(fila.total_qr)],
     ["Transferencia", formatearMoneda(fila.total_transferencia)],
     ["Ventas alcanzadas", formatearNumero(fila.cantidad_ventas)],
   ];
   return (
-    <dl className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-3 lg:grid-cols-4">
+    <dl className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-3 lg:grid-cols-5">
       {datos.map(([etiqueta, valor]) => (
         <div key={etiqueta}>
           <dt className="text-xs text-muted-foreground">{etiqueta}</dt>
@@ -110,6 +111,7 @@ export function ReporteImpuestos() {
                     <TableHead>Impuesto</TableHead>
                     <TableHead className="text-right">Ventas</TableHead>
                     <TableHead className="text-right">Efectivo</TableHead>
+                    <TableHead className="text-right">QR/Móvil</TableHead>
                     <TableHead className="text-right">Transferencia</TableHead>
                     <TableHead className="text-right">Total</TableHead>
                   </TableRow>
@@ -125,6 +127,9 @@ export function ReporteImpuestos() {
                       </TableCell>
                       <TableCell data-label="Efectivo" className="text-right tabular-nums">
                         {formatearMoneda(fila.total_efectivo)}
+                      </TableCell>
+                      <TableCell data-label="QR/Móvil" className="text-right tabular-nums">
+                        {formatearMoneda(fila.total_qr)}
                       </TableCell>
                       <TableCell data-label="Transferencia" className="text-right tabular-nums">
                         {formatearMoneda(fila.total_transferencia)}

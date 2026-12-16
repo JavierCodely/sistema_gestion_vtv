@@ -33,6 +33,15 @@ describe("fetchConLimite", () => {
     expect(Date.now() - inicio).toBeGreaterThanOrEqual(70);
   });
 
+  it("los archivos de Storage tienen su propio límite, más largo (subir 10 MB lleva tiempo)", async () => {
+    const f = fetchConLimite({ base: colgado, pedidoMs: 20, funcionMs: 20, archivoMs: 80 });
+    const inicio = Date.now();
+    await expect(
+      f("http://127.0.0.1:54321/storage/v1/object/facturas-a/empresa/1/a.pdf"),
+    ).rejects.toMatchObject({ name: "TimeoutError" });
+    expect(Date.now() - inicio).toBeGreaterThanOrEqual(70);
+  });
+
   it("respeta el signal propio del pedido (cancelación de TanStack Query)", async () => {
     const f = fetchConLimite({ base: colgado, pedidoMs: 5_000 });
     const control = new AbortController();

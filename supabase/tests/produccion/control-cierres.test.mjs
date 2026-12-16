@@ -18,18 +18,18 @@ const HELPERS = leer("supabase/tests/database/_helpers.psql");
 
 // Turno cerrado con todo lo que tiene que contemplar el control:
 // · venta en efectivo de $ 20.000, anulada DESPUÉS del cierre (la foto la sigue contando);
-// · venta mixta: $ 5.000 en efectivo + $ 15.000 por transferencia;
-// · venta por transferencia anulada ANTES del cierre (no cuenta);
+// · venta mixta: $ 5.000 en efectivo + $ 15.000 por QR;
+// · venta por QR anulada ANTES del cierre (no cuenta);
 // · gasto en efectivo de $ 1.000 pagado con el cajón.
-// Foto esperada: 2 ventas, efectivo 25.000, transferencia 15.000, gastos 1.000,
+// Foto esperada: 2 ventas, efectivo 25.000, QR 15.000, transferencia 0, gastos 1.000,
 // efectivo esperado 100 + 25.000 − 1.000 = 24.100 (y el admin cuenta lo mismo al cerrar).
 const ESCENARIO = String.raw`
 select * from pg_temp.escenario() \gset
 select pg_temp.abrir_turno_para(:'admin', :'cajero', :caja, 100) as turno \gset
 select (registrar_venta(:turno, :servicio, 'efectivo', 'CTL111')).id as v_efectivo \gset
 select (registrar_venta(:turno, :servicio, null, 'CTL222',
-  p_pagos => '[{"medio":"efectivo","monto":5000},{"medio":"transferencia","monto":15000}]')).id as v_mixta \gset
-select (registrar_venta(:turno, :servicio, 'transferencia', 'CTL333')).id as v_antes \gset
+  p_pagos => '[{"medio":"efectivo","monto":5000},{"medio":"qr","monto":15000}]')).id as v_mixta \gset
+select (registrar_venta(:turno, :servicio, 'qr', 'CTL333')).id as v_antes \gset
 select anular_venta(:v_antes, 'Anulada antes del cierre');
 select registrar_gasto((select id from categorias_gasto where nombre = 'Comida'), 1000, 'efectivo',
   'Almuerzo', :turno);
@@ -38,11 +38,6 @@ select pg_temp.como(:'admin');
 select cerrar_turno(:turno, 24100);
 select anular_venta(:v_efectivo, 'Anulada después del cierre');
 reset role;
--- Todo el escenario es una sola transacción: anular_venta guarda anulada_en = now() (el inicio de
--- la transacción), que queda antes de cerrado_en (clock_timestamp()). En la app cada anulación es
--- otra transacción posterior al cierre: se pone la hora que tendría.
-update public.ventas set anulada_en = (select cerrado_en from public.turnos where id = :turno) + interval '1 minute'
-where id = :v_efectivo;
 `;
 
 /** Corre el escenario, la adulteración (SQL que puede usar :turno y :v_mixta) y el control. */
@@ -105,13 +100,13 @@ test("un cierre correcto da ok, con anuladas antes y después del cierre, pago m
 test("la foto guardada es la esperada (el control compara contra estos números)", () => {
   const r = controlar(String.raw`
     \o
-    select 'foto', row(cantidad_ventas, total_efectivo, total_transferencia,
+    select 'foto', row(cantidad_ventas, total_efectivo, total_qr, total_transferencia,
                        total_gastos, efectivo_cierre)::text
     from public.turnos where id = :turno;
     \o /dev/null
   `);
   const foto = r.filas.find((f) => f.control === "foto");
-  assert.equal(foto.detalle, "(2,25000.00,15000.00,1000.00,24100.00)");
+  assert.equal(foto.detalle, "(2,25000.00,15000.00,0.00,1000.00,24100.00)");
 });
 
 test("detecta un total del cierre adulterado y dice cuánto se guardó y cuánto da", () => {
@@ -229,13 +224,13 @@ test("detecta un turno sin el movimiento de apertura en la caja de cambio", () =
 
 test("detecta una venta cuyos pagos no suman el precio", () => {
   const r = controlar(String.raw`
-    update public.venta_pagos set monto = monto - 1 where venta_id = :v_mixta and medio = 'transferencia';
+    update public.venta_pagos set monto = monto - 1 where venta_id = :v_mixta and medio = 'qr';
   `);
   const fila = control(r, "Ventas: los pagos suman el precio");
   assert.equal(fila.ok, "f");
   assert.match(fila.detalle, new RegExp(`venta ${r.ventaMixta}: precio 20000.00, pagos 19999.00`));
-  // El cierre guardó 15.000 de transferencia y ahora los pagos dan 14.999: también lo marca.
-  assert.match(delTurno(r).detalle, /transferencia: guardado 15000\.00, calculado 14999\.00/);
+  // El cierre guardó 15.000 de QR y ahora los pagos dan 14.999: también lo marca.
+  assert.match(delTurno(r).detalle, /QR: guardado 15000\.00, calculado 14999\.00/);
 });
 
 test("detecta un saldo de la caja de cambio distinto de su libro", () => {
@@ -258,9 +253,9 @@ test("detecta un movimiento de la caja de cambio que no parte del saldo anterior
 test("un turno anterior a la migración 27 (sin efectivo inicial ni devuelto) no se marca", () => {
   const r = controlar(String.raw`
     insert into public.turnos (caja_id, abierto_en, cerrado_en, cantidad_ventas, total_efectivo,
-                               total_transferencia, total_gastos)
+                               total_qr, total_transferencia, total_gastos)
     values (:caja, now() - interval '2 days', now() - interval '2 days' + interval '8 hours',
-            0, 0, 0, 0)
+            0, 0, 0, 0, 0)
     returning id as viejo \gset
     \o
     select 'viejo', :viejo;
@@ -272,23 +267,22 @@ test("un turno anterior a la migración 27 (sin efectivo inicial ni devuelto) no
   assert.equal(fila.ok, "t");
 });
 
-// Turno en la otra caja con dos ventas mixtas ($ 8.000 en efectivo + $ 12.000 por transferencia):
+// Turno en la otra caja con dos ventas mixtas ($ 8.000 en efectivo + $ 12.000 por QR):
 // una anulada antes del cierre (no cuenta) y otra anulada después (sigue en la foto; de la caja de
-// cambio sale solo su parte en efectivo y la transferencia tiene su reverso en Fondos).
+// cambio sale solo su parte en efectivo y su parte en QR, que entró con el cierre a la cuenta
+// transferencia de Fondos, tiene su reverso ahí).
 const MIXTAS_ANULADAS = String.raw`
   select pg_temp.abrir_turno_para(:'admin', :'cajero', :caja2, 300) as turno_m \gset
   select (registrar_venta(:turno_m, :servicio, null, 'MIX111',
-    p_pagos => '[{"medio":"efectivo","monto":8000},{"medio":"transferencia","monto":12000}]')).id as m_antes \gset
+    p_pagos => '[{"medio":"efectivo","monto":8000},{"medio":"qr","monto":12000}]')).id as m_antes \gset
   select (registrar_venta(:turno_m, :servicio, null, 'MIX222',
-    p_pagos => '[{"medio":"efectivo","monto":8000},{"medio":"transferencia","monto":12000}]')).id as m_despues \gset
+    p_pagos => '[{"medio":"efectivo","monto":8000},{"medio":"qr","monto":12000}]')).id as m_despues \gset
   select anular_venta(:m_antes, 'Mixta anulada antes del cierre');
   reset role;
   select pg_temp.como(:'admin');
   select cerrar_turno(:turno_m, 8300);
   select anular_venta(:m_despues, 'Mixta anulada después del cierre');
   reset role;
-  update public.ventas set anulada_en = (select cerrado_en from public.turnos where id = :turno_m) + interval '1 minute'
-  where id = :m_despues;
 `;
 
 test("mixtas anuladas antes y después del cierre: la foto cuenta solo la anulada después", () => {
@@ -296,7 +290,7 @@ test("mixtas anuladas antes y después del cierre: la foto cuenta solo la anulad
     ${MIXTAS_ANULADAS}
     \o
     select 'turno_m', :turno_m;
-    select 'foto_m', row(cantidad_ventas, total_efectivo, total_transferencia,
+    select 'foto_m', row(cantidad_ventas, total_efectivo, total_qr,
                          total_gastos, efectivo_cierre)::text
     from public.turnos where id = :turno_m;
     \o /dev/null
@@ -315,7 +309,7 @@ test("mixtas anuladas antes y después del cierre: la foto cuenta solo la anulad
   assert.equal(control(r, "Caja de cambio: cada movimiento parte del saldo anterior").ok, "t");
 });
 
-test("mixta anulada después del cierre: sale solo el efectivo de la caja de cambio y la transferencia se revierte en Fondos", () => {
+test("mixta anulada después del cierre: sale solo el efectivo de la caja de cambio y el QR se revierte en Fondos", () => {
   const r = controlar(String.raw`
     ${MIXTAS_ANULADAS}
     \o
@@ -326,6 +320,7 @@ test("mixta anulada después del cierre: sale solo el efectivo de la caja de cam
     from public.v_movimientos_fondos where venta_id = :m_despues and cuenta <> 'efectivo';
     select 'fondos_antes', string_agg(cuenta || ' ' || origen || ' ' || monto, ', ' order by origen, cuenta)
     from public.v_movimientos_fondos where venta_id = :m_antes and cuenta <> 'efectivo';
+    select 'cierre_qr_m', monto from public.v_movimientos_fondos where clave = format('cierre_qr:%s', lpad(:turno_m::text, 19, '0'));
     reset role;
     \o /dev/null
   `);
@@ -335,13 +330,9 @@ test("mixta anulada después del cierre: sale solo el efectivo de la caja de cam
   assert.equal(valor("caja_cambio_despues"), "-8000.00");
   // Anulada antes: su efectivo vuelve del cajón, la caja de cambio no se toca.
   assert.equal(valor("caja_cambio_antes"), "0");
-  // La parte por transferencia entra una sola vez y se revierte una sola vez.
-  assert.equal(
-    valor("fondos_despues"),
-    "transferencia venta 12000.00, transferencia venta_anulada -12000.00",
-  );
-  assert.equal(
-    valor("fondos_antes"),
-    "transferencia venta 12000.00, transferencia venta_anulada -12000.00",
-  );
+  // La parte en QR entró con el cierre del turno (una fila por turno): la anulada después tiene su
+  // reverso; la anulada antes nunca entró ni sale.
+  assert.equal(valor("fondos_despues"), "transferencia venta_anulada -12000.00");
+  assert.equal(valor("fondos_antes"), "");
+  assert.equal(valor("cierre_qr_m"), "12000.00");
 });

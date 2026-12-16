@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Cargando } from "@/compartido/componentes/Cargando";
 import { TextoLargo, type DetalleTexto } from "@/compartido/componentes/TextoLargo";
 import { mensajeDeError } from "@/compartido/lib/errores";
@@ -5,6 +6,7 @@ import { formatearDia, formatearFechaHora, formatearMoneda } from "@/compartido/
 import type { RangoFechas } from "@/compartido/lib/rango-fechas";
 import { Alert, AlertDescription } from "@/compartido/ui/alert";
 import { Badge } from "@/compartido/ui/badge";
+import { cn } from "@/compartido/lib/utils";
 import { Button } from "@/compartido/ui/button";
 import {
   Table,
@@ -16,6 +18,7 @@ import {
 } from "@/compartido/ui/table";
 import { useLibroFondos, type MovimientoFondos } from "../api/consultas";
 import { esReverso, NOMBRE_CUENTA, nombreOrigen, type Cuenta } from "../lib/fondos";
+import { DialogoDetalleMovimiento } from "./DialogoDetalleMovimiento";
 import { MontoConSigno } from "./MontoConSigno";
 
 /** Datos del movimiento para la ventana del texto completo (descripción o nota largas). */
@@ -24,7 +27,9 @@ function detallesMovimiento(m: MovimientoFondos): DetalleTexto[] {
     { etiqueta: "Fecha", valor: formatearFechaHora(m.fecha) },
     {
       etiqueta: "Origen",
-      valor: esReverso(m.origen) ? `${nombreOrigen(m.origen)} (reverso)` : nombreOrigen(m.origen),
+      valor: esReverso(m.origen)
+        ? `${nombreOrigen(m.origen, m.clave)} (reverso)`
+        : nombreOrigen(m.origen, m.clave),
     },
     { etiqueta: "Caja", valor: m.caja_nombre ?? "—" },
     { etiqueta: "Quién", valor: m.usuario_nombre ?? "—" },
@@ -36,10 +41,14 @@ function detallesMovimiento(m: MovimientoFondos): DetalleTexto[] {
  * Libro de una cuenta en el rango elegido (`v_movimientos_fondos`), del más nuevo al más viejo, con
  * "Ver más". Ingresos en verde, egresos en rojo; los reversos de anulaciones y las ventas mixtas se
  * marcan. En efectivo muestra además el saldo de la caja de cambio después de cada movimiento.
+ * En Transferencia cada fila se abre (clic en cualquier parte o el botón "Ver") y muestra de qué es:
+ * las ventas QR de un cierre, la factura A y las ventas de un depósito, o la venta.
  */
 export function LibroCuenta({ cuenta, rango }: { cuenta: Cuenta; rango: RangoFechas }) {
   const libro = useLibroFondos(cuenta, rango);
   const conSaldo = cuenta === "efectivo";
+  const conDetalle = cuenta === "transferencia";
+  const [abierto, setAbierto] = useState<MovimientoFondos | null>(null);
   const idTitulo = `titulo-libro-${cuenta}`;
   const periodo = `Del ${formatearDia(rango.desde)} al ${formatearDia(rango.hasta)}`;
 
@@ -76,17 +85,31 @@ export function LibroCuenta({ cuenta, rango }: { cuenta: Cuenta; rango: RangoFec
                   <TableHead>Quién</TableHead>
                   <TableHead className="text-right">Monto</TableHead>
                   {conSaldo && <TableHead className="text-right">Saldo</TableHead>}
+                  {conDetalle && <TableHead className="text-right">Detalle</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {libro.data.pages.flat().map((m) => (
-                  <TableRow key={m.clave} data-testid={`movimiento-${m.clave}`}>
+                  <TableRow
+                    key={m.clave}
+                    data-testid={`movimiento-${m.clave}`}
+                    className={cn(conDetalle && "cursor-pointer hover:bg-muted/60")}
+                    onClick={
+                      conDetalle
+                        ? (e) => {
+                            // Los botones de la fila (texto largo, "Ver") ya hacen lo suyo.
+                            if ((e.target as HTMLElement).closest("a, button")) return;
+                            setAbierto(m);
+                          }
+                        : undefined
+                    }
+                  >
                     <TableCell data-label="Fecha" className="whitespace-nowrap">
                       {formatearFechaHora(m.fecha)}
                     </TableCell>
                     <TableCell data-label="Origen">
                       <div className="flex flex-wrap items-center gap-1">
-                        <span className="whitespace-nowrap">{nombreOrigen(m.origen)}</span>
+                        <span className="whitespace-nowrap">{nombreOrigen(m.origen, m.clave)}</span>
                         {esReverso(m.origen) && <Badge variant="outline">Reverso</Badge>}
                         {m.pago_mixto && <Badge variant="secondary">Mixto</Badge>}
                         {m.venta_pasada && <Badge variant="outline">Fecha pasada</Badge>}
@@ -128,6 +151,21 @@ export function LibroCuenta({ cuenta, rango }: { cuenta: Cuenta; rango: RangoFec
                         {m.saldo_resultante === null ? "—" : formatearMoneda(m.saldo_resultante)}
                       </TableCell>
                     )}
+                    {conDetalle && (
+                      <TableCell data-acciones="" className="text-right">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`Ver de qué es: ${m.descripcion ?? nombreOrigen(m.origen, m.clave)}`}
+                          onClick={() => {
+                            setAbierto(m);
+                          }}
+                        >
+                          Ver
+                        </Button>
+                      </TableCell>
+                    )}
                   </TableRow>
                 ))}
               </TableBody>
@@ -144,6 +182,15 @@ export function LibroCuenta({ cuenta, rango }: { cuenta: Cuenta; rango: RangoFec
             </Button>
           )}
         </>
+      )}
+      {abierto && (
+        <DialogoDetalleMovimiento
+          clave={abierto.clave}
+          titulo={`${nombreOrigen(abierto.origen, abierto.clave)} · ${formatearFechaHora(abierto.fecha)}`}
+          onCerrar={() => {
+            setAbierto(null);
+          }}
+        />
       )}
     </section>
   );

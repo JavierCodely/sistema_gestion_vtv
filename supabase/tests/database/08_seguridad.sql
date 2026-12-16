@@ -1,6 +1,6 @@
 begin;
 \ir _helpers.psql
-select plan(23);
+select plan(24);
 
 select * from pg_temp.escenario() \gset
 select pg_temp.crear_usuario('cajero2@test.local') as cajero2 \gset
@@ -27,7 +27,7 @@ select ok(not has_function_privilege('authenticated',
 select ok(not has_function_privilege('authenticated',
   'public._insertar_gasto(bigint, numeric, public.fuente_fondos, text, bigint)', 'execute'),
   '_insertar_gasto no se puede llamar desde el cliente');
-select ok(not has_function_privilege('anon', 'public.registrar_venta(bigint, bigint, public.medio_pago, text, jsonb, bigint, numeric, boolean, boolean, bigint)', 'execute'),
+select ok(not has_function_privilege('anon', 'public.registrar_venta(bigint, bigint, public.medio_pago, text, jsonb, bigint, numeric, boolean, boolean, bigint, public.cliente_transferencia, bigint, boolean)', 'execute'),
   'anon no puede vender');
 
 -- Pagos de ventas y disponibilidad de descuentos: solo por RPC (migraciones 30 y 31)
@@ -87,6 +87,13 @@ select is(
      and has_table_privilege('facturacion_app', c.oid,
            'select, insert, update, delete, truncate, references, trigger')),
   '', 'facturacion_app no tiene privilegios sobre ninguna tabla, vista ni secuencia');
+-- service_role: solo lo necesario sobre empresas y facturas A (migración 68, como la 61 con facturacion_*).
+select ok(
+  (select bool_and(not has_table_privilege('service_role', c.oid, 'truncate')
+                   and not has_table_privilege('service_role', c.oid, 'references')
+                   and not has_table_privilege('service_role', c.oid, 'trigger'))
+   from pg_class c where c.oid in ('public.empresas'::regclass, 'public.facturas_a'::regclass)),
+  'service_role no tiene TRUNCATE, REFERENCES ni TRIGGER sobre empresas y facturas_a');
 select ok(
   (select not (rolsuper or rolbypassrls or rolinherit) from pg_roles where rolname = 'facturacion_app')
   and not exists (select 1 from pg_auth_members m
@@ -102,7 +109,7 @@ reset role;
 -- Aislamiento: de un turno cerrado el cajero no ve nada (migración 33)
 reset role;
 select pg_temp.abrir_turno_para(:'admin', :'cajero', :caja) as turno1 \gset
-select registrar_venta(:turno1, :servicio, 'transferencia', p_patente => $p$AB123CD$p$);
+select registrar_venta(:turno1, :servicio, 'qr', p_patente => $p$AB123CD$p$);
 reset role;
 select pg_temp.como(:'admin');
 select cerrar_turno(:turno1, efectivo_en_caja_de_turno(:turno1));
@@ -119,7 +126,7 @@ reset role;
 -- Usuario desactivado no opera
 update perfiles set activo = false where id = :'cajero2';
 select pg_temp.como(:'cajero2');
-select throws_ok(format($$select registrar_venta(%s, %s, 'transferencia', p_patente => $p$AB123CD$p$)$$, :turno2, :servicio),
+select throws_ok(format($$select registrar_venta(%s, %s, 'qr', p_patente => $p$AB123CD$p$)$$, :turno2, :servicio),
   '42501', 'Usuario no autenticado o desactivado', 'un usuario desactivado no puede vender');
 reset role;
 

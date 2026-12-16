@@ -37,18 +37,18 @@ select (registrar_venta(:turno, :servicio, 'efectivo', 'AAA111')).id as p1 \gset
 select (registrar_venta(:turno, :servicio, 'efectivo', 'DDD444')).id as p2 \gset
 -- Marzo 2002
 select (registrar_venta(:turno, :servicio, 'efectivo', 'AAA111')).id as v1 \gset
-select (registrar_venta(:turno, :moto, 'transferencia', 'BBB222')).id as v2 \gset
-select (registrar_venta(:turno, :servicio, 'transferencia', 'AAA111')).id as v3 \gset
+select (registrar_venta(:turno, :moto, 'qr', 'BBB222')).id as v2 \gset
+select (registrar_venta(:turno, :servicio, 'qr', 'AAA111')).id as v3 \gset
 select (registrar_venta(:turno, :servicio, 'efectivo', 'CCC333')).id as v4 \gset
 select anular_venta(:v4, 'Se cargó mal');
 -- Condicionales: KKK vuelve en plazo, LLL al 50% sigue vigente, MMM vuelve fuera de plazo,
 -- NNN vence sin volver, PPP vence y se cobra de nuevo.
-select (registrar_venta(:turno, :servicio, 'transferencia', 'KKK111', p_condicional => true)).id as c1 \gset
+select (registrar_venta(:turno, :servicio, 'qr', 'KKK111', p_condicional => true)).id as c1 \gset
 select (registrar_venta(:turno, :servicio, 'efectivo', 'KKK111', p_precio_esperado => 0)).id as vk1 \gset
-select (registrar_venta(:turno, :servicio, 'transferencia', 'LLL222', p_condicional => true, p_condicional_mitad => true)).id as c2 \gset
-select (registrar_venta(:turno, :servicio, 'transferencia', 'MMM333', p_condicional => true)).id as c3 \gset
-select (registrar_venta(:turno, :servicio, 'transferencia', 'NNN444', p_condicional => true)).id as c4 \gset
-select (registrar_venta(:turno, :servicio, 'transferencia', 'PPP555', p_condicional => true)).id as c5 \gset
+select (registrar_venta(:turno, :servicio, 'qr', 'LLL222', p_condicional => true, p_condicional_mitad => true)).id as c2 \gset
+select (registrar_venta(:turno, :servicio, 'qr', 'MMM333', p_condicional => true)).id as c3 \gset
+select (registrar_venta(:turno, :servicio, 'qr', 'NNN444', p_condicional => true)).id as c4 \gset
+select (registrar_venta(:turno, :servicio, 'qr', 'PPP555', p_condicional => true)).id as c5 \gset
 reset role;
 update ventas set condicional_vence = fecha_local(now()) - 1 where id in (:c3, :c4, :c5);
 select pg_temp.como(:'cajero');

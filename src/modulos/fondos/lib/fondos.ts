@@ -41,6 +41,8 @@ const ORIGENES = {
   manual: "Manual",
   apertura_turno: "Apertura de turno",
   cierre_turno: "Cierre de turno",
+  /** Depósito de una factura A de una empresa (migración 65): cobra sus transferencias pendientes. */
+  deposito: "Depósito de factura A",
   /** Conteo al cerrar un turno que no cuadró (migración 58): egreso / ingreso aparte del cierre. */
   faltante_cierre: "Faltante de caja",
   sobrante_cierre: "Sobrante de caja",
@@ -48,8 +50,16 @@ const ORIGENES = {
 
 export type Origen = keyof typeof ORIGENES;
 
-/** Nombre legible del origen; uno desconocido (agregado en la BD después) se muestra tal cual. */
-export function nombreOrigen(origen: string): string {
+/**
+ * Nombre legible del origen; uno desconocido (agregado en la BD después) se muestra tal cual. Con la
+ * `clave` se distinguen las filas de la cuenta transferencia (migración 65): el QR/Móvil de un turno
+ * entra con su cierre (`cierre_qr:<turno>`, origen `cierre_turno`) y una venta puede ser por QR o por
+ * transferencia bancaria (`venta:<id>:qr` / `venta:<id>:transferencia`).
+ */
+export function nombreOrigen(origen: string, clave = ""): string {
+  if (clave.startsWith("cierre_qr:")) return "Cierre de QR/Móvil";
+  if (origen === "venta" && clave.endsWith(":transferencia")) return "Venta por transferencia";
+  if (origen === "venta" && clave.endsWith(":qr")) return "Venta por QR/Móvil";
   return origen in ORIGENES ? ORIGENES[origen as Origen] : origen;
 }
 

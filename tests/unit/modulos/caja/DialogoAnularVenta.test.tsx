@@ -94,6 +94,32 @@ describe("DialogoAnularVenta", () => {
     );
   });
 
+  it("al cajero: una venta ya cobrada con el depósito de una factura A la anula el admin (42501)", async () => {
+    responderRpc("anular_venta", {
+      error: {
+        code: "42501",
+        message:
+          "Esta venta ya se cobró con el depósito de una factura A: la anula el administrador",
+      },
+    });
+    renderConQuery(
+      <DialogoAnularVenta
+        venta={venta({ medio_pago: "transferencia", cliente_transferencia: "empresa" })}
+        onCerrar={vi.fn()}
+      />,
+    );
+    await userEvent.type(screen.getByLabelText("Motivo"), "Error");
+    await waitFor(() => {
+      expect(botonAnular()).toBeEnabled();
+    });
+    await userEvent.click(botonAnular());
+    // Se muestra tal cual (no el "No tenés permiso" genérico de un 42501 de Postgres).
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Esta venta ya se cobró con el depósito de una factura A: la anula el administrador",
+    );
+    expect(screen.queryByText(/No tenés permiso/)).toBeNull();
+  });
+
   it("facturada: avisa que la nota de crédito queda pendiente para la app de facturación", async () => {
     responderRpc("anular_venta", { data: { id: 81, anulada: true } });
     responderFactura({ factura_tipo: 6, factura_pto_vta: 3, factura_numero: 41 });

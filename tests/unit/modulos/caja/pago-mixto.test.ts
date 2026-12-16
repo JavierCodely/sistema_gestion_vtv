@@ -32,10 +32,10 @@ describe("revisarPagoMixto (vista previa: efectivo + resto)", () => {
 });
 
 describe("pagosMixtos", () => {
-  it("efectivo primero y el resto por transferencia (no hay tarjeta, migración 54)", () => {
+  it("efectivo primero y el resto por QR/Móvil (migración 64: el mixto es efectivo + QR)", () => {
     expect(pagosMixtos(5000, 13000)).toEqual([
       { medio: "efectivo", monto: 5000 },
-      { medio: "transferencia", monto: 13000 },
+      { medio: "qr", monto: 13000 },
     ]);
   });
 });

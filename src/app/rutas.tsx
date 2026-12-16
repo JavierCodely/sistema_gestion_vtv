@@ -120,6 +120,18 @@ export const rutas: RouteObject[] = [
               Component: (await import("@/modulos/fondos/paginas/Fondos")).Fondos,
             }),
           },
+          {
+            path: "facturas-a",
+            lazy: async () => ({
+              Component: (await import("@/modulos/empresas/paginas/FacturasA")).FacturasA,
+            }),
+          },
+          {
+            path: "facturas-a/empresas/:id",
+            lazy: async () => ({
+              Component: (await import("@/modulos/empresas/paginas/DetalleEmpresa")).DetalleEmpresa,
+            }),
+          },
           // La sección se llamaba "Caja de efectivo": la dirección vieja abre la pestaña Efectivo.
           { path: "efectivo", element: <Navigate to="/admin/fondos?pestana=efectivo" replace /> },
         ],

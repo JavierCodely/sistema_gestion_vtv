@@ -14,6 +14,8 @@ import { Badge } from "@/compartido/ui/badge";
 import { Button } from "@/compartido/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/compartido/ui/card";
 import { DialogoCerrarTurno } from "@/modulos/caja/componentes/DialogoCerrarTurno";
+import { ControlTransferencias } from "@/modulos/caja/componentes/ControlTransferencias";
+import { TransferenciasDelTurno } from "@/modulos/caja/componentes/TransferenciasDelTurno";
 import { useTurno, type Turno } from "../api/consultas";
 import { useVentasEnVivo } from "@/modulos/caja/api/tiempo-real";
 import { DiferenciaCierre } from "../componentes/DiferenciaCierre";
@@ -129,6 +131,40 @@ function EfectivoDeCaja({ turno }: { turno: Turno }) {
   );
 }
 
+/**
+ * Foto del cierre de las transferencias (migración 67): lo cobrado y lo que quedó pendiente de cobro
+ * al cerrar, por separado. Los cierres anteriores a la 64 no tienen la foto (NULL): no se muestra.
+ */
+function TransferenciasAlCerrar({ turno }: { turno: Turno }) {
+  if (turno.abierto || turno.total_transferencia === null) return null;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>Cobros al cerrar el turno</h2>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2">
+        <DatosEfectivo
+          filas={[
+            ["QR/Móvil", "cierre-foto-qr", turno.total_qr],
+            ["Transferencia cobrada", "cierre-foto-transferencia", turno.total_transferencia],
+            [
+              "Pendiente de cobro",
+              "cierre-foto-transferencia-pendiente",
+              turno.total_transferencia_pendiente ?? 0,
+            ],
+          ]}
+        />
+        <p className="text-xs text-muted-foreground">
+          Lo pendiente son transferencias de empresas que al cerrar todavía no habían depositado: no
+          está en la transferencia cobrada ni en el neto.
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
 /** Un turno: totales, ventas (con anulación), gastos y cierre si quedó abierto. Solo admin. */
 export function DetalleTurno() {
   const id = Number(useParams().id);
@@ -204,6 +240,9 @@ export function DetalleTurno() {
               valores={turno.data}
             />
             <EfectivoDeCaja turno={turno.data} />
+            <TransferenciasAlCerrar turno={turno.data} />
+            <TransferenciasDelTurno turnoId={turno.data.id} />
+            <ControlTransferencias turnoId={turno.data.id} />
 
             <section aria-labelledby="titulo-ventas-turno" className="flex flex-col gap-3">
               <h2 id="titulo-ventas-turno" className="text-lg font-semibold">

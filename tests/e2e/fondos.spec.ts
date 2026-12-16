@@ -108,7 +108,7 @@ test("fondos: dos ventas por transferencia y una mixta, un gasto y un saldo inic
   await expect(page).toHaveURL("/admin/fondos?pestana=mixto");
   const mixtasAntes = await leer(page, "mixtas-cantidad");
 
-  // --- Cajero: dos ventas por transferencia y una mixta (efectivo + transferencia)
+  // --- Cajero: dos ventas por transferencia (consumidor final) y una mixta (efectivo + QR/Móvil)
   const contextoCajero = await browser.newContext();
   const pc = await contextoCajero.newPage();
   await ingresar(pc, CAJERO);
@@ -132,12 +132,12 @@ test("fondos: dos ventas por transferencia y una mixta, un gasto y un saldo inic
     .getByRole("option", { name: new RegExp(`^${servicio}`) })
     .click();
   await expect(pc.getByRole("listbox", { name: "4. Medio de pago" })).toBeFocused();
-  await pc.keyboard.press("3");
+  await pc.keyboard.press("4");
   await pc.keyboard.press("Enter");
   await expect(pc.getByLabel("5. Pago mixto: ¿cuánto paga en efectivo? ($)")).toBeFocused();
   await pc.keyboard.type("8.000");
   await expect(pc.getByTestId("resto-mixto")).toHaveText(/\$\s?12\.000,00/);
-  // El resto va por transferencia, sin preguntar
+  // El resto va por QR/Móvil, sin preguntar
   await pc.keyboard.press("Enter");
   // Pagó justo el efectivo
   await expect(pc.getByLabel("6. ¿Cuánto te entregó en efectivo? ($)")).toBeFocused();
@@ -146,7 +146,7 @@ test("fondos: dos ventas por transferencia y una mixta, un gasto y un saldo inic
   // (Los avisos de las ventas anteriores pueden seguir en pantalla: se mira la "Última venta".)
   const ultima = pc.getByTestId("ultima-venta");
   await expect(ultima).toContainText(servicio);
-  await expect(ultima).toContainText(/Efectivo \$\s?8\.000,00 \+ Transferencia \$\s?12\.000,00/);
+  await expect(ultima).toContainText(/Efectivo \$\s?8\.000,00 \+ QR\/Móvil \$\s?12\.000,00/);
   await contextoCajero.close();
 
   // --- Admin: un gasto por transferencia ($ 3.000) desde Gastos
@@ -175,30 +175,28 @@ test("fondos: dos ventas por transferencia y una mixta, un gasto y un saldo inic
   await saldoInicial.getByRole("button", { name: "Guardar" }).click();
   await expect(page.getByText("Saldo inicial registrado en transferencias.")).toBeVisible();
 
-  // --- Totales: transferencia +20.000 +20.000 (ventas) +12.000 (parte de la mixta) +50.000 (saldo
-  // inicial) −3.000 (gasto); la parte en efectivo de la mixta queda en el cajón (entra a la cuenta
-  // efectivo al cerrar el turno)
+  // --- Totales: transferencia +20.000 +20.000 (ventas) +50.000 (saldo inicial) −3.000 (gasto). La
+  // mixta no suma todavía: su efectivo queda en el cajón y su QR/Móvil entra con el cierre del turno
+  // (migración 65), los dos al cerrar.
   await esperarMonto(
     page,
     "resumen-transferencia-ingresos",
-    antes.transferenciaIngresos + 20_000 + 20_000 + 12_000 + 50_000,
+    antes.transferenciaIngresos + 20_000 + 20_000 + 50_000,
   );
   await esperarMonto(page, "resumen-transferencia-egresos", antes.transferenciaEgresos + 3_000);
-  await esperarMonto(page, "resumen-transferencia-saldo", antes.transferenciaSaldo + 99_000);
-  await esperarMonto(page, "saldo-transferencia", antes.transferenciaSaldo + 99_000);
+  await esperarMonto(page, "resumen-transferencia-saldo", antes.transferenciaSaldo + 87_000);
+  await esperarMonto(page, "saldo-transferencia", antes.transferenciaSaldo + 87_000);
 
-  // --- Libro de transferencias: cada movimiento con su signo (de la mixta, solo su parte)
+  // --- Libro de transferencias: cada movimiento con su signo (la mixta, recién al cerrar)
   await expect(page.getByTestId("periodo-libro-transferencia")).toHaveText(
     /^Del \d{2}\/\d{2}\/\d{4} al \d{2}\/\d{2}\/\d{4}$/,
   );
   const libro = page.getByRole("region", { name: "Movimientos de Transferencia" });
   const ventaTransferencia = libro.getByRole("row").filter({ hasText: patenteTransferencia });
-  await expect(ventaTransferencia).toContainText("Venta");
+  await expect(ventaTransferencia).toContainText("Venta por transferencia");
   await expect(ventaTransferencia).toContainText(caja);
   await expect(ventaTransferencia).toContainText(/\+\$\s?20\.000,00/);
-  const mixtaTransferencia = libro.getByRole("row").filter({ hasText: patenteMixta });
-  await expect(mixtaTransferencia).toContainText("Mixto");
-  await expect(mixtaTransferencia).toContainText(/\+\$\s?12\.000,00/);
+  await expect(libro.getByRole("row").filter({ hasText: patenteMixta })).toHaveCount(0);
   const filaGasto = libro.getByRole("row").filter({ hasText: notaGasto });
   await expect(filaGasto).toContainText("Gasto");
   await expect(filaGasto).toContainText(subcategoria);

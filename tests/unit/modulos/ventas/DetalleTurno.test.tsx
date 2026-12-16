@@ -96,7 +96,8 @@ describe("DetalleTurno (admin)", () => {
     renderRuta("/admin/ventas/turnos/5", admin());
 
     expect(normal((await screen.findByTestId("total-Neto")).textContent)).toBe("$ 45.000,00");
-    expect(normal(screen.getByTestId("total-Transferencia").textContent)).toBe("$ 20.000,00");
+    expect(normal(screen.getByTestId("total-QR/Móvil").textContent)).toBe("$ 20.000,00");
+    expect(normal(screen.getByTestId("total-Transferencia").textContent)).toBe("$ 0,00");
     expect(screen.queryByTestId("total-Tarjeta")).not.toBeInTheDocument();
     expect(normal(screen.getByTestId("total-Gastos").textContent)).toBe("$ 5.000,00");
     expect(screen.getByText("Observaciones: Sin novedad")).toBeInTheDocument();
@@ -177,6 +178,132 @@ describe("DetalleTurno (admin)", () => {
     expect(normal(screen.getByTestId("efectivo-gastos").textContent)).toBe("$ 5.000,00");
     expect(screen.queryByRole("heading", { name: "Al cerrar el turno" })).not.toBeInTheDocument();
     expect(screen.queryByTestId("efectivo-ventas-cierre")).not.toBeInTheDocument();
+  });
+
+  it("lo pendiente de cobro va aparte: en los totales y en la foto del cierre", async () => {
+    responder("v_turnos", "select", {
+      data: turnoDePrueba({
+        abierto: false,
+        cerrado_en: "2026-11-20T20:00:00Z",
+        // La BD ya separa: transferencia cobrada 10.000, pendiente 25.000 (fuera del neto).
+        ventas_transferencia: 10000,
+        ventas_transferencia_pendiente: 25000,
+        ventas_total: 85000,
+        neto: 55000,
+        total_qr: 20000,
+        total_transferencia: 10000,
+        total_transferencia_pendiente: 25000,
+      }),
+    });
+    renderRuta("/admin/ventas/turnos/5", admin());
+    expect(normal((await screen.findByTestId("total-Transferencia")).textContent)).toBe(
+      "$ 10.000,00",
+    );
+    expect(normal(screen.getByTestId("total-Pendiente de cobro").textContent)).toBe("$ 25.000,00");
+    // El neto es el de la BD: no se le vuelve a restar lo pendiente.
+    expect(normal(screen.getByTestId("total-Neto").textContent)).toBe("$ 55.000,00");
+    expect(screen.getByRole("heading", { name: "Cobros al cerrar el turno" })).toBeInTheDocument();
+    expect(normal(screen.getByTestId("cierre-foto-transferencia").textContent)).toBe("$ 10.000,00");
+    expect(normal(screen.getByTestId("cierre-foto-transferencia-pendiente").textContent)).toBe(
+      "$ 25.000,00",
+    );
+  });
+
+  it("un turno abierto o un cierre sin foto de transferencias no muestra los cobros al cerrar", async () => {
+    responder("v_turnos", "select", { data: turnoDePrueba() });
+    renderRuta("/admin/ventas/turnos/5", admin());
+    await screen.findByTestId("total-Neto");
+    expect(
+      screen.queryByRole("heading", { name: "Cobros al cerrar el turno" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("control de las transferencias: quién registró, quién cobró, anuladas tachadas y factura A", async () => {
+    const base = {
+      creado_en: "2026-11-20T13:00:00Z",
+      servicio_nombre: "VTV auto",
+      precio: 30000,
+      cliente: "empresa",
+      empresa_id: 3,
+      empresa_razon_social: "Transportes Sur SA",
+      usuario_id: "c1",
+      usuario_nombre: "Carlos Demo",
+      anulada: false,
+      anulada_en: null,
+      factura_a_id: null,
+      factura_numero: null,
+      factura_depositada: null,
+    };
+    responder("v_turnos", "select", { data: turnoDePrueba() });
+    responderRpc("ventas_transferencia_de_turno", {
+      data: [
+        {
+          ...base,
+          id: 1,
+          patente: "AA111AA",
+          cobrada_en: "2026-11-22T13:00:00Z",
+          cobrada_por: "a1",
+          cobrada_por_nombre: "Ana Administradora",
+          pendiente: false,
+          factura_a_id: 2,
+          factura_numero: "0003-12",
+          factura_depositada: true,
+        },
+        {
+          ...base,
+          id: 2,
+          patente: "BB222BB",
+          cliente: "consumidor_final",
+          empresa_id: null,
+          empresa_razon_social: null,
+          cobrada_en: "2026-11-20T13:00:00Z",
+          cobrada_por: "c1",
+          cobrada_por_nombre: "Carlos Demo",
+          pendiente: false,
+        },
+        {
+          ...base,
+          id: 3,
+          patente: "CC333CC",
+          cobrada_en: null,
+          cobrada_por: null,
+          cobrada_por_nombre: null,
+          pendiente: true,
+          anulada: true,
+          anulada_en: "2026-11-20T14:00:00Z",
+        },
+      ],
+    });
+    renderRuta("/admin/ventas/turnos/5", admin());
+    expect(
+      await screen.findByRole("heading", { name: "Control de las transferencias" }),
+    ).toBeInTheDocument();
+    const depositada = await screen.findByTestId("control-transferencia-1");
+    expect(depositada).toHaveTextContent("Transportes Sur SA");
+    expect(depositada).toHaveTextContent("Pagado");
+    expect(depositada).toHaveTextContent("Cobró: Ana Administradora");
+    expect(depositada).toHaveTextContent("Carlos Demo");
+    expect(depositada).toHaveTextContent("Factura A 0003-12");
+    expect(depositada).toHaveTextContent("Depositada");
+    const final = screen.getByTestId("control-transferencia-2");
+    expect(final).toHaveTextContent("Consumidor final");
+    // La cobró quien la registró: no se repite.
+    expect(final).not.toHaveTextContent("Cobró:");
+    const anulada = screen.getByTestId("control-transferencia-3");
+    expect(anulada).toHaveTextContent("Anulada");
+    expect(anulada).not.toHaveTextContent("Pendiente");
+    expect(within(anulada).getByText("CC333CC")).toHaveClass("line-through");
+  });
+
+  it("si el control de las transferencias falla, el resto del detalle sigue", async () => {
+    responder("v_turnos", "select", { data: turnoDePrueba() });
+    responderRpc("ventas_transferencia_de_turno", {
+      error: { code: "42501", message: "Solo el administrador puede ver esto" },
+    });
+    renderRuta("/admin/ventas/turnos/5", admin());
+    expect(await screen.findByText("Solo el administrador puede ver esto")).toBeInTheDocument();
+    expect(screen.getByTestId("total-Neto")).toBeInTheDocument();
+    expect(await screen.findByTestId("venta-82")).toBeInTheDocument();
   });
 
   it("un turno inexistente o un id inválido lo dicen", async () => {

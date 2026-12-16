@@ -10,7 +10,7 @@ import { BotonVolverPaso } from "./BotonVolverPaso";
 
 /**
  * Pago mixto, primera parte: cuánto paga en efectivo. El resto (precio final − efectivo) se calcula
- * solo, va por transferencia y se ve en grande mientras se escribe. Enter sigue a cuánto entregó.
+ * solo, va por QR/Móvil y se ve en grande mientras se escribe. Enter sigue a cuánto entregó.
  */
 export function PasoEfectivoMixto({
   texto,
@@ -82,7 +82,7 @@ export function PasoEfectivoMixto({
         )}
         aria-live="polite"
       >
-        <p className="text-xl text-muted-foreground">Resto por transferencia</p>
+        <p className="text-xl text-muted-foreground">Resto por QR/Móvil</p>
         <p className="text-5xl font-bold tabular-nums md:text-6xl" data-testid="resto-mixto">
           {revision.resto !== null ? formatearMoneda(revision.resto) : "—"}
         </p>

@@ -2,7 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import { siguienteCursor, siguienteCursorDe, TAMANO_PAGINA } from "@/compartido/lib/paginacion";
 import type { RangoFechas } from "@/compartido/lib/rango-fechas";
 import { supabase } from "@/compartido/lib/supabase";
-import type { Database } from "@/types/database";
+import type { Database, Json } from "@/types/database";
 import type { Cuenta, TipoMovimientoManual } from "../lib/fondos";
 import { claveFondos, clavesFondos } from "./claves";
 import { claveEfectivo } from "./efectivo";
@@ -16,7 +16,7 @@ export type ResumenCuenta = Funciones["resumen_fondos"]["Returns"][number];
 export type ResumenVentasMixtas = Funciones["resumen_ventas_mixtas"]["Returns"][number];
 
 const COLUMNAS_LIBRO =
-  "cuenta, clave, fecha, fecha_local, origen, tipo, sentido, descripcion, nota, monto, usuario_nombre, venta_id, gasto_id, compra_id, movimiento_id, caja_nombre, pago_mixto, venta_pasada";
+  "cuenta, clave, fecha, fecha_local, origen, tipo, sentido, descripcion, nota, monto, usuario_nombre, venta_id, gasto_id, compra_id, movimiento_id, turno_id, caja_nombre, pago_mixto, venta_pasada, factura_a_id";
 
 type FilaLibro = Pick<
   Vistas["v_movimientos_fondos"]["Row"],
@@ -35,9 +35,11 @@ type FilaLibro = Pick<
   | "gasto_id"
   | "compra_id"
   | "movimiento_id"
+  | "turno_id"
   | "caja_nombre"
   | "pago_mixto"
   | "venta_pasada"
+  | "factura_a_id"
 >;
 
 /** Una fila del libro de una cuenta (`v_movimientos_fondos`), con `monto` con signo. */
@@ -168,7 +170,7 @@ export function useResumenVentasMixtas(rango: RangoFechas | null) {
 }
 
 const COLUMNAS_MIXTA =
-  "id, creado_en, caja_nombre, servicio_nombre, patente, usuario_nombre, precio, pago_efectivo, pago_transferencia, anulada, anulada_motivo";
+  "id, creado_en, caja_nombre, servicio_nombre, patente, usuario_nombre, precio, pago_efectivo, pago_qr, anulada, anulada_motivo";
 
 export type VentaMixta = Pick<
   Vistas["v_ventas_mixtas"]["Row"],
@@ -180,7 +182,7 @@ export type VentaMixta = Pick<
   | "usuario_nombre"
   | "precio"
   | "pago_efectivo"
-  | "pago_transferencia"
+  | "pago_qr"
   | "anulada"
   | "anulada_motivo"
 >;
@@ -240,5 +242,226 @@ export function useMovimientoFondos() {
         queryClient.invalidateQueries({ queryKey: claveFondos }),
         queryClient.invalidateQueries({ queryKey: claveEfectivo }),
       ]),
+  });
+}
+
+/** Venta que explica una fila del libro (cierre de QR, depósito o la venta misma). */
+export interface VentaDelMovimiento {
+  id: number;
+  creado_en: string;
+  patente: string | null;
+  servicio_nombre: string;
+  categoria_nombre: string | null;
+  certificado_nombre: string | null;
+  condicional: boolean;
+  /** Lo cobrado en la venta. */
+  precio: number;
+  /** Lo que la venta aporta a esta fila (en un cierre de QR, su parte en QR). */
+  monto: number | null;
+  medio: string;
+  anulada: boolean;
+  anulada_en: string | null;
+  caja_nombre: string | null;
+  usuario_nombre: string | null;
+  cliente_transferencia: string | null;
+  empresa_razon_social: string | null;
+  cobrada_en: string | null;
+  /** En un depósito: la venta la cobró este depósito (las otras ya estaban cobradas). */
+  cobrada_en_este_deposito: boolean;
+}
+
+/** Turno de un cierre de QR. */
+export interface TurnoDelMovimiento {
+  id: number;
+  caja_id: number;
+  caja_nombre: string;
+  abierto_en: string;
+  cerrado_en: string | null;
+  total_qr: number | null;
+}
+
+/** Factura A de un depósito, con sus archivos (paths del bucket `facturas-a`). */
+export interface FacturaDelMovimiento {
+  id: number;
+  empresa_id: number;
+  empresa_razon_social: string;
+  empresa_cuit: string;
+  numero: string | null;
+  fecha: string;
+  nota: string | null;
+  archivo_path: string | null;
+  depositada_en: string | null;
+  depositada_por_nombre: string | null;
+  comprobante_path: string | null;
+  deposito_nota: string | null;
+}
+
+/** Lo que devuelve `detalle_movimiento_fondos(clave)` (migración 65, solo admin). */
+export interface DetalleMovimiento {
+  clave: string;
+  cuenta: Cuenta;
+  origen: string;
+  tipo: string | null;
+  sentido: string;
+  fecha: string;
+  descripcion: string | null;
+  nota: string | null;
+  monto: number;
+  usuario_nombre: string | null;
+  turno: TurnoDelMovimiento | null;
+  factura: FacturaDelMovimiento | null;
+  ventas: VentaDelMovimiento[];
+}
+
+type ObjetoJson = Record<string, Json | undefined>;
+
+function esObjeto(valor: Json | undefined): valor is ObjetoJson {
+  return typeof valor === "object" && valor !== null && !Array.isArray(valor);
+}
+
+/** El detalle llegó con otra forma que la de la migración: se avisa en vez de mostrar datos a medias. */
+export class DetalleMalFormado extends Error {
+  constructor(campo: string) {
+    super(
+      `No se pudo leer el detalle del movimiento (dato inesperado: ${campo}). Recargá la página.`,
+    );
+    this.name = "DetalleMalFormado";
+  }
+}
+
+/** Lectores de un campo del jsonb: controlan el tipo y nombran el campo si no coincide. */
+function lector(objeto: ObjetoJson, donde: string) {
+  const falla = (campo: string): never => {
+    throw new DetalleMalFormado(`${donde}.${campo}`);
+  };
+  return {
+    texto(campo: string): string {
+      const v = objeto[campo];
+      return typeof v === "string" ? v : falla(campo);
+    },
+    textoONulo(campo: string): string | null {
+      const v = objeto[campo];
+      if (v === null || v === undefined) return null;
+      return typeof v === "string" ? v : falla(campo);
+    },
+    numero(campo: string): number {
+      const v = objeto[campo];
+      return typeof v === "number" && Number.isFinite(v) ? v : falla(campo);
+    },
+    numeroONulo(campo: string): number | null {
+      const v = objeto[campo];
+      if (v === null || v === undefined) return null;
+      return typeof v === "number" && Number.isFinite(v) ? v : falla(campo);
+    },
+    booleano(campo: string): boolean {
+      const v = objeto[campo];
+      return typeof v === "boolean" ? v : falla(campo);
+    },
+  };
+}
+
+function aTurno(json: Json | undefined): TurnoDelMovimiento | null {
+  if (json === null || json === undefined) return null;
+  if (!esObjeto(json)) throw new DetalleMalFormado("turno");
+  const l = lector(json, "turno");
+  return {
+    id: l.numero("id"),
+    caja_id: l.numero("caja_id"),
+    caja_nombre: l.texto("caja_nombre"),
+    abierto_en: l.texto("abierto_en"),
+    cerrado_en: l.textoONulo("cerrado_en"),
+    total_qr: l.numeroONulo("total_qr"),
+  };
+}
+
+function aFactura(json: Json | undefined): FacturaDelMovimiento | null {
+  if (json === null || json === undefined) return null;
+  if (!esObjeto(json)) throw new DetalleMalFormado("factura");
+  const l = lector(json, "factura");
+  return {
+    id: l.numero("id"),
+    empresa_id: l.numero("empresa_id"),
+    empresa_razon_social: l.texto("empresa_razon_social"),
+    empresa_cuit: l.texto("empresa_cuit"),
+    numero: l.textoONulo("numero"),
+    fecha: l.texto("fecha"),
+    nota: l.textoONulo("nota"),
+    archivo_path: l.textoONulo("archivo_path"),
+    depositada_en: l.textoONulo("depositada_en"),
+    depositada_por_nombre: l.textoONulo("depositada_por_nombre"),
+    comprobante_path: l.textoONulo("comprobante_path"),
+    deposito_nota: l.textoONulo("deposito_nota"),
+  };
+}
+
+function aVenta(json: Json | undefined, indice: number): VentaDelMovimiento {
+  const donde = `ventas[${String(indice)}]`;
+  if (!esObjeto(json)) throw new DetalleMalFormado(donde);
+  const l = lector(json, donde);
+  return {
+    id: l.numero("id"),
+    creado_en: l.texto("creado_en"),
+    patente: l.textoONulo("patente"),
+    servicio_nombre: l.texto("servicio_nombre"),
+    categoria_nombre: l.textoONulo("categoria_nombre"),
+    certificado_nombre: l.textoONulo("certificado_nombre"),
+    condicional: l.booleano("condicional"),
+    precio: l.numero("precio"),
+    monto: l.numeroONulo("monto"),
+    medio: l.texto("medio"),
+    anulada: l.booleano("anulada"),
+    anulada_en: l.textoONulo("anulada_en"),
+    caja_nombre: l.textoONulo("caja_nombre"),
+    usuario_nombre: l.textoONulo("usuario_nombre"),
+    cliente_transferencia: l.textoONulo("cliente_transferencia"),
+    empresa_razon_social: l.textoONulo("empresa_razon_social"),
+    cobrada_en: l.textoONulo("cobrada_en"),
+    cobrada_en_este_deposito: l.booleano("cobrada_en_este_deposito"),
+  };
+}
+
+const CUENTAS: readonly Cuenta[] = ["efectivo", "transferencia"];
+
+/**
+ * El jsonb llega sin tipo: se arma campo por campo con la forma que define la migración (también
+ * el turno, la factura y cada venta que se muestran). Si algo no coincide, `DetalleMalFormado` con
+ * el campo: la pantalla lo muestra en vez de datos a medias.
+ */
+export function aDetalleMovimiento(json: Json): DetalleMovimiento {
+  if (!esObjeto(json)) throw new DetalleMalFormado("detalle");
+  const l = lector(json, "detalle");
+  const cuenta = CUENTAS.find((c) => c === json.cuenta);
+  if (cuenta === undefined) throw new DetalleMalFormado("detalle.cuenta");
+  const ventas = json.ventas;
+  if (!Array.isArray(ventas)) throw new DetalleMalFormado("detalle.ventas");
+  return {
+    clave: l.texto("clave"),
+    cuenta,
+    origen: l.texto("origen"),
+    tipo: l.textoONulo("tipo"),
+    sentido: l.texto("sentido"),
+    fecha: l.texto("fecha"),
+    descripcion: l.textoONulo("descripcion"),
+    nota: l.textoONulo("nota"),
+    monto: l.numero("monto"),
+    usuario_nombre: l.textoONulo("usuario_nombre"),
+    turno: aTurno(json.turno),
+    factura: aFactura(json.factura),
+    ventas: ventas.map((v, i) => aVenta(v, i)),
+  };
+}
+
+/** De qué es una fila del libro de Fondos (`detalle_movimiento_fondos`). `clave` null: no consulta. */
+export function useDetalleMovimiento(clave: string | null) {
+  return useQuery({
+    queryKey: clavesFondos.detalle(clave ?? ""),
+    enabled: clave !== null,
+    queryFn: async (): Promise<DetalleMovimiento> => {
+      const { data, error } = await supabase.rpc("detalle_movimiento_fondos", {
+        p_clave: clave ?? "",
+      });
+      if (error) throw error;
+      return aDetalleMovimiento(data);
+    },
   });
 }
