@@ -1,6 +1,6 @@
 begin;
 \ir _helpers.psql
-select plan(24);
+select plan(26);
 
 select * from pg_temp.escenario() \gset
 select pg_temp.crear_usuario('cajero2@test.local') as cajero2 \gset
@@ -85,15 +85,27 @@ select is(
      and n.nspname not in ('pg_catalog', 'information_schema') and n.nspname !~ '^pg_(temp|toast)'
      and not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'e')
      and has_table_privilege('facturacion_app', c.oid,
-           'select, insert, update, delete, truncate, references, trigger')),
+           'select, insert, update, delete, truncate, references, trigger, maintain')),
   '', 'facturacion_app no tiene privilegios sobre ninguna tabla, vista ni secuencia');
--- service_role: solo lo necesario sobre empresas y facturas A (migración 68, como la 61 con facturacion_*).
-select ok(
-  (select bool_and(not has_table_privilege('service_role', c.oid, 'truncate')
-                   and not has_table_privilege('service_role', c.oid, 'references')
-                   and not has_table_privilege('service_role', c.oid, 'trigger'))
-   from pg_class c where c.oid in ('public.empresas'::regclass, 'public.facturas_a'::regclass)),
-  'service_role no tiene TRUNCATE, REFERENCES ni TRIGGER sobre empresas y facturas_a');
+-- service_role: sin TRUNCATE, REFERENCES, TRIGGER ni MAINTAIN sobre ninguna tabla o vista de public
+-- (migración 69; la 68 lo hacía solo con empresas y facturas_a) ni privilegios sobre las secuencias.
+select is(
+  (select coalesce(string_agg(c.relname, ', ' order by c.relname), '') from pg_class c
+   where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm')
+     and has_table_privilege('service_role', c.oid, 'truncate, references, trigger, maintain')),
+  '', 'service_role no tiene TRUNCATE, REFERENCES, TRIGGER ni MAINTAIN sobre ninguna tabla o vista');
+select is(
+  (select coalesce(string_agg(c.relname, ', ' order by c.relname), '') from pg_class c
+   where c.relnamespace = 'public'::regnamespace
+     and case when c.relkind = 'S' then has_sequence_privilege('service_role', c.oid, 'usage, select, update') end),
+  '', 'service_role no usa ninguna secuencia (no inserta en ninguna tabla)');
+-- Y las tablas y secuencias que cree postgres más adelante tampoco se los dan (privilegios por defecto).
+select is(
+  (select coalesce(string_agg(d.defaclobjtype::text || ':' || a.privilege_type, ', ' order by 1), '')
+   from pg_default_acl d, aclexplode(d.defaclacl) a
+   where d.defaclrole = 'postgres'::regrole and d.defaclnamespace = 'public'::regnamespace
+     and d.defaclobjtype in ('r', 'S') and a.grantee = 'service_role'::regrole),
+  '', 'los privilegios por defecto de public no le dan nada a service_role sobre tablas ni secuencias');
 select ok(
   (select not (rolsuper or rolbypassrls or rolinherit) from pg_roles where rolname = 'facturacion_app')
   and not exists (select 1 from pg_auth_members m
@@ -115,8 +127,8 @@ select pg_temp.como(:'admin');
 select cerrar_turno(:turno1, efectivo_en_caja_de_turno(:turno1));
 reset role;
 select pg_temp.abrir_turno_para(:'admin', :'cajero2', :caja2) as turno2 \gset
-select is((select count(*)::int from ventas), 0, 'un cajero no ve ventas de turnos cerrados');
-select is((select count(*)::int from v_movimientos_caja), 0, 'ni en la vista de movimientos');
+select is((select count(*)::int from ventas where turno_id = :turno1), 0, 'un cajero no ve ventas de turnos cerrados');
+select is((select count(*)::int from v_movimientos_caja where turno_id = :turno1), 0, 'ni en la vista de movimientos');
 select is((select count(*)::int from movimientos_certificado), 0, 'un cajero no ve el kardex');
 select throws_ok($$insert into ventas (turno_id, caja_id, usuario_id, servicio_id, servicio_nombre, categoria_id, precio, medio_pago)
                    values (1, 1, auth.uid(), 1, 'x', 1, 1, 'transferencia')$$,

@@ -638,6 +638,30 @@ describe("Detalle de una empresa", () => {
     });
   });
 
+  it("una factura sin depositar con todas sus ventas anuladas no figura como pagada ni se deposita", async () => {
+    responder("v_facturas_a", "select", {
+      data: [
+        factura({
+          cantidad_ventas: 0,
+          cantidad_anuladas: 1,
+          cantidad_pendientes: 0,
+          total: 0,
+          pendiente: 0,
+          estado: "sin_ventas",
+        }),
+      ],
+    });
+    renderRuta("/admin/facturas-a/empresas/3", admin);
+    const tarjeta = await screen.findByTestId("factura-a-2");
+    expect(within(tarjeta).getByTestId("factura-sin-ventas-2")).toHaveTextContent(
+      "Sin ventas (todas anuladas)",
+    );
+    expect(tarjeta).not.toHaveTextContent("Sin depositar");
+    expect(within(tarjeta).queryByRole("button", { name: "Depositado" })).toBeNull();
+    expect(within(tarjeta).getByRole("button", { name: "Cambiar ventas" })).toBeInTheDocument();
+    expect(within(tarjeta).getByRole("button", { name: "Eliminar" })).toBeInTheDocument();
+  });
+
   it("eliminar una factura sin depositar borra también su archivo", async () => {
     responderRpc("eliminar_factura_a", {
       data: { id: 2, numero: "0003-12", archivo_path: "empresa/3/a.pdf", comprobante_path: null },

@@ -39,7 +39,9 @@ function VentasDeLaFactura({ facturaId }: { facturaId: number }) {
 /**
  * Una factura A de la empresa: número, fecha, total (de `v_facturas_a`), ventas, si está depositada,
  * el archivo y el comprobante (ver o descargar) y sus acciones. Sin depositar: cambiar las ventas,
- * "Depositado" y eliminar; depositada: adjuntar el comprobante.
+ * "Depositado" y eliminar; depositada: adjuntar el comprobante. Sin depositar y con todas sus ventas
+ * anuladas (`estado = 'sin_ventas'`, migración 69) no hay nada que depositar: "Sin ventas (todas
+ * anuladas)" y sin "Depositado" (se le pueden cambiar las ventas o eliminarla).
  */
 export function TarjetaFacturaA({
   factura,
@@ -52,6 +54,7 @@ export function TarjetaFacturaA({
   const [verVentas, setVerVentas] = useState(false);
   const nombre = factura.numero ?? `#${String(factura.id)}`;
   const depositada = factura.depositada === true;
+  const sinVentas = !depositada && factura.estado === "sin_ventas";
   const cerrar = () => {
     setDialogo(null);
   };
@@ -59,13 +62,17 @@ export function TarjetaFacturaA({
   return (
     <Card
       data-testid={`factura-a-${String(factura.id)}`}
-      className={cn(!depositada && "border-amber-500/70")}
+      className={cn(!depositada && !sinVentas && "border-amber-500/70")}
     >
       <CardHeader className="pb-2">
         <CardTitle className="flex flex-wrap items-center gap-2 text-base">
           Factura A {nombre}
           {depositada ? (
             <Badge variant="secondary">Depositada</Badge>
+          ) : sinVentas ? (
+            <Badge variant="outline" data-testid={`factura-sin-ventas-${String(factura.id)}`}>
+              Sin ventas (todas anuladas)
+            </Badge>
           ) : (
             <Badge
               variant="outline"
@@ -152,7 +159,7 @@ export function TarjetaFacturaA({
           )}
         </div>
         <div className="flex flex-wrap gap-2">
-          {!depositada && (
+          {!depositada && !sinVentas && (
             <Button
               size="sm"
               onClick={() => {

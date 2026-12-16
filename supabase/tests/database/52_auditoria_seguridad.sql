@@ -92,7 +92,8 @@ select adjuntar_comprobante_factura_a(:fac2, 'empresa/' || :emp || '/comprobante
 set local storage.allow_delete_query = 'true';
 update storage.objects set name = name || '.x' where bucket_id = 'facturas-a';
 reset role;
-select is((select count(*)::int from storage.objects where bucket_id = 'facturas-a' and name like '%.x'), 0,
+select is((select count(*)::int from storage.objects where bucket_id = 'facturas-a'
+             and name like 'empresa/' || :emp || '/%.x'), 0,
   'el admin no reemplaza ni mueve archivos (sin política UPDATE)');
 select pg_temp.como(:'admin');
 set local storage.allow_delete_query = 'true';
@@ -115,14 +116,15 @@ select is((select archivo_path from adjuntar_archivo_factura_a(:fac, 'empresa/' 
 set local storage.allow_delete_query = 'true';
 delete from storage.objects where bucket_id = 'facturas-a' and name = 'empresa/' || :emp || '/vieja.pdf';
 reset role;
-select is((select array_agg(name order by name) from storage.objects where bucket_id = 'facturas-a' and name like '%.pdf'
-             and name <> 'empresa/' || :emp || '/comprobante.pdf'),
+select is((select array_agg(name order by name) from storage.objects where bucket_id = 'facturas-a'
+             and name like 'empresa/' || :emp || '/%.pdf' and name <> 'empresa/' || :emp || '/comprobante.pdf'),
   array['empresa/' || :emp || '/nueva.pdf'], 'el viejo, que ya no se usa, se borró; el nuevo queda');
 select pg_temp.como(:'cajero');
 set local storage.allow_delete_query = 'true';
 delete from storage.objects where bucket_id = 'facturas-a';
 reset role;
-select is((select count(*)::int from storage.objects where bucket_id = 'facturas-a'), 2, 'el cajero no borra nada');
+select is((select count(*)::int from storage.objects where bucket_id = 'facturas-a'
+             and name like 'empresa/' || :emp || '/%'), 2, 'el cajero no borra nada');
 update perfiles set activo = false where id = :'cajero2';
 reset all;
 

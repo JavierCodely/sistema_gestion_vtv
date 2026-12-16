@@ -1669,11 +1669,11 @@ isOneToOne: false
 "_texto_busqueda":
 { Args: { "p_texto": string }; Returns: string
                            },
+"_texto_libre":
+{ Args: { "p_maximo": number,"p_nombre": string,"p_saltos_de_linea": boolean,"p_texto": string }; Returns: string
+                           },
 "_texto_obligatorio":
 { Args: { "p_mensaje": string,"p_valor": string }; Returns: string
-                           },
-"_texto_opcional":
-{ Args: { "p_maximo": number,"p_nombre": string,"p_texto": string }; Returns: string
                            },
 "_turno_para_trabajar":
 { Args: { "p_para_actualizar": boolean,"p_turno_id": number }; Returns: {
