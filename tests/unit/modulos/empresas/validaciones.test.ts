@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  empresaNuevaDesdeBusqueda,
   validarDatosFactura,
   validarEmpresa,
+  validarEmpresaNueva,
   validarNotaOpcional,
   type FormularioEmpresa,
 } from "@/modulos/empresas/lib/validaciones";
@@ -62,5 +64,38 @@ describe("validarDatosFactura", () => {
     expect(validarNotaOpcional("x".repeat(501))).toBe(
       "La nota no puede superar los 500 caracteres.",
     );
+  });
+});
+
+describe("empresa nueva desde la caja", () => {
+  it("lo escrito en el buscador va al CUIT si son números y a la razón social si no", () => {
+    expect(empresaNuevaDesdeBusqueda(" 30-71234567-1 ")).toEqual({
+      razonSocial: "",
+      cuit: "30-71234567-1",
+    });
+    expect(empresaNuevaDesdeBusqueda("3071 2345")).toEqual({ razonSocial: "", cuit: "3071 2345" });
+    expect(empresaNuevaDesdeBusqueda(" Trans Sur ")).toEqual({
+      razonSocial: "Trans Sur",
+      cuit: "",
+    });
+    expect(empresaNuevaDesdeBusqueda("")).toEqual({ razonSocial: "", cuit: "" });
+  });
+
+  it("valida razón social y CUIT como la BD y devuelve los datos normalizados", () => {
+    expect(
+      validarEmpresaNueva({ razonSocial: "  Transportes   Sur SA ", cuit: "30-71234567-1" }),
+    ).toEqual({
+      datos: { razon_social: "Transportes Sur SA", cuit: "30712345671" },
+    });
+    expect(validarEmpresaNueva({ razonSocial: " ", cuit: "" }).errores).toEqual({
+      razonSocial: "Ingresá la razón social.",
+      cuit: "Ingresá el CUIT.",
+    });
+    expect(
+      validarEmpresaNueva({ razonSocial: "a".repeat(201), cuit: "30712345672" }).errores,
+    ).toEqual({
+      razonSocial: "La razón social no puede superar los 200 caracteres.",
+      cuit: "El CUIT no es válido: revisá los 11 números.",
+    });
   });
 });

@@ -277,7 +277,7 @@ reset role;
 
 -- Cierre del turno: QR en la cuenta transferencia ----------------------------------------------------
 select pg_temp.como(:'admin');
-select cerrar_turno(:turno, efectivo_en_caja_de_turno(:turno));
+select cerrar_turno(:turno, efectivo_en_caja_de_turno(:turno), (select ventas_qr from v_turnos where id = :turno));
 select is((select row(cuenta::text, origen, monto, turno_id, usuario_nombre)::text from v_movimientos_fondos
            where clave = format('cierre_qr:%s', lpad(:turno::text, 19, '0'))),
   row('transferencia', 'cierre_turno', 55000.00, :turno, 'Usuario admin@test.local')::text,

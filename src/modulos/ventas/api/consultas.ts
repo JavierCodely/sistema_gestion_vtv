@@ -55,6 +55,8 @@ export type Turno = Pick<
   | "efectivo_esperado"
   | "efectivo_contado"
   | "diferencia_cierre"
+  | "qr_contado"
+  | "diferencia_qr"
 >;
 
 /**
@@ -77,7 +79,7 @@ export const claves = {
 };
 
 const COLUMNAS_TURNO =
-  "id, caja_nombre, abierto_por_nombre, atendido_por, abierto_en, cerrado_en, abierto, observaciones, ventas_cantidad, ventas_efectivo, ventas_qr, ventas_transferencia, ventas_transferencia_pendiente, ventas_total, gastos_total, neto, efectivo_inicial, gastos_efectivo, efectivo_en_caja, efectivo_cierre, total_efectivo, total_qr, total_transferencia, total_transferencia_pendiente, efectivo_esperado, efectivo_contado, diferencia_cierre";
+  "id, caja_nombre, abierto_por_nombre, atendido_por, abierto_en, cerrado_en, abierto, observaciones, ventas_cantidad, ventas_efectivo, ventas_qr, ventas_transferencia, ventas_transferencia_pendiente, ventas_total, gastos_total, neto, efectivo_inicial, gastos_efectivo, efectivo_en_caja, efectivo_cierre, total_efectivo, total_qr, total_transferencia, total_transferencia_pendiente, efectivo_esperado, efectivo_contado, diferencia_cierre, qr_contado, diferencia_qr";
 
 /**
  * Turnos con apertura (día de negocio, hora AR: `v_turnos.fecha_apertura`) en el rango, del más

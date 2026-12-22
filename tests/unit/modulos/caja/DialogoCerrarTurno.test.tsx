@@ -80,9 +80,13 @@ function totalesDe(turno: TurnoAbiertoResumen): TotalesParaCierre {
 
 const normal = (texto: string | null) => (texto ?? "").replace(/\s+/g, " ");
 
-/** Escribe el efectivo contado en el cajón (obligatorio). */
-async function contar(dialogo: HTMLElement, monto: string) {
+/**
+ * Escribe el efectivo contado en el cajón y lo que entró por QR/Móvil (los dos obligatorios). Por
+ * defecto el QR cuadra con lo que espera el sistema ($ 20.000).
+ */
+async function contar(dialogo: HTMLElement, monto: string, qr = "20.000") {
   await userEvent.type(within(dialogo).getByLabelText("Efectivo contado en la caja ($)"), monto);
+  await userEvent.type(within(dialogo).getByLabelText("Entró por QR/Móvil ($)"), qr);
 }
 
 function abrir(turnos: TurnoAbiertoResumen[]) {
@@ -107,7 +111,9 @@ describe("DialogoCerrarTurno con elección de turno", () => {
     // Hasta elegir la caja no hay totales ni conteo.
     expect(dialogo).not.toHaveTextContent(/\$\s?\d/);
     expect(within(dialogo).queryByLabelText("Efectivo contado en la caja ($)")).toBeNull();
-    expect(dialogo).toHaveTextContent("Elegí la caja para ver sus totales y contar el efectivo.");
+    expect(dialogo).toHaveTextContent(
+      "Elegí la caja para ver sus totales y contar el efectivo y el QR/Móvil.",
+    );
 
     await userEvent.click(within(dialogo).getByRole("button", { name: "Cerrar turno" }));
     expect(within(dialogo).getByText("Elegí el turno que querés cerrar.")).toBeInTheDocument();
@@ -153,11 +159,14 @@ describe("DialogoCerrarTurno con elección de turno", () => {
     await waitFor(() => {
       expect(argumentosRpc("cerrar_turno")).toEqual({
         p_efectivo_contado: 48250.5,
+        p_qr_contado: 20000,
         p_observaciones: "Fin del día",
         p_turno_id: 7,
       });
     });
-    expect(toast.success).toHaveBeenCalledWith("Turno de Caja 2 cerrado: el efectivo cuadra");
+    expect(toast.success).toHaveBeenCalledWith(
+      "Turno de Caja 2 cerrado: el efectivo y el QR/Móvil cuadran",
+    );
     await waitFor(() => {
       expect(onCerrar).toHaveBeenCalled();
     });
@@ -169,7 +178,11 @@ describe("DialogoCerrarTurno con elección de turno", () => {
     await contar(dialogo, "0");
     await userEvent.click(within(dialogo).getByRole("button", { name: "Cerrar turno" }));
     await waitFor(() => {
-      expect(argumentosRpc("cerrar_turno")).toEqual({ p_turno_id: 4, p_efectivo_contado: 0 });
+      expect(argumentosRpc("cerrar_turno")).toEqual({
+        p_turno_id: 4,
+        p_efectivo_contado: 0,
+        p_qr_contado: 20000,
+      });
     });
   });
 
@@ -224,7 +237,9 @@ describe("DialogoCerrarTurno con elección de turno", () => {
       expect(onCerrar).toHaveBeenCalled();
     });
     expect(toast.warning).toHaveBeenCalledWith(
-      expect.stringMatching(/^Turno de Caja 1 cerrado: faltan \$\s500,00$/),
+      expect.stringMatching(
+        /^Turno de Caja 1 cerrado · efectivo: faltan \$\s500,00 · QR\/Móvil: cuadra$/,
+      ),
     );
     expect(toast.success).not.toHaveBeenCalled();
   });
@@ -238,7 +253,72 @@ describe("DialogoCerrarTurno con elección de turno", () => {
       expect(onCerrar).toHaveBeenCalled();
     });
     expect(toast.warning).toHaveBeenCalledWith(
-      expect.stringMatching(/^Turno de Caja 1 cerrado: sobran \$\s50,50$/),
+      expect.stringMatching(
+        /^Turno de Caja 1 cerrado · efectivo: sobran \$\s50,50 · QR\/Móvil: cuadra$/,
+      ),
+    );
+  });
+
+  it("QR/Móvil: muestra lo que espera el sistema y si lo anotado cuadra, falta o sobra", async () => {
+    const { dialogo } = abrir([CAJA_1]);
+    const diferencia = await within(dialogo).findByTestId("cierre-diferencia-qr");
+    expect(diferencia).toHaveTextContent("—");
+    expect(
+      await within(dialogo).findByText(/El sistema espera \$\s20\.000,00/),
+    ).toBeInTheDocument();
+    const campo = within(dialogo).getByLabelText("Entró por QR/Móvil ($)");
+    await userEvent.type(campo, "20.000");
+    expect(diferencia).toHaveTextContent("Cuadra");
+    await userEvent.clear(campo);
+    await userEvent.type(campo, "19.000");
+    expect(normal(diferencia.textContent)).toBe("Faltan $ 1.000,00");
+    expect(diferencia).toHaveClass("text-destructive");
+    await userEvent.clear(campo);
+    await userEvent.type(campo, "20.500,50");
+    expect(normal(diferencia.textContent)).toBe("Sobran $ 500,50");
+    // El efectivo no se mueve por el QR.
+    expect(within(dialogo).getByTestId("cierre-diferencia")).toHaveTextContent("—");
+  });
+
+  it("el QR/Móvil es obligatorio (0 si no hubo) y se valida antes de enviar", async () => {
+    const { dialogo } = abrir([CAJA_1]);
+    await userEvent.type(
+      within(dialogo).getByLabelText("Efectivo contado en la caja ($)"),
+      "35.000",
+    );
+    const boton = within(dialogo).getByRole("button", { name: "Cerrar turno" });
+    await userEvent.click(boton);
+    expect(
+      within(dialogo).getByText("Anotá cuánto entró por QR/Móvil (0 si no hubo cobros por QR)."),
+    ).toBeInTheDocument();
+    expect(within(dialogo).getByLabelText("Entró por QR/Móvil ($)")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    expect(argumentosRpc("cerrar_turno")).toBeUndefined();
+    await userEvent.type(within(dialogo).getByLabelText("Entró por QR/Móvil ($)"), "0");
+    await userEvent.click(boton);
+    await waitFor(() => {
+      expect(argumentosRpc("cerrar_turno")).toEqual({
+        p_turno_id: 4,
+        p_efectivo_contado: 35000,
+        p_qr_contado: 0,
+      });
+    });
+  });
+
+  it("avisa el faltante de QR/Móvil que calculó la BD", async () => {
+    responderRpc("cerrar_turno", { data: { id: 4, diferencia_cierre: 0, diferencia_qr: -1000 } });
+    const { dialogo, onCerrar } = abrir([CAJA_1]);
+    await contar(dialogo, "35.000", "19.000");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Cerrar turno" }));
+    await waitFor(() => {
+      expect(onCerrar).toHaveBeenCalled();
+    });
+    expect(toast.warning).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /^Turno de Caja 1 cerrado · efectivo: cuadra · QR\/Móvil: faltan \$\s1\.000,00$/,
+      ),
     );
   });
 
@@ -289,7 +369,11 @@ describe("DialogoCerrarTurno con un turno dado", () => {
     await contar(dialogo, "35.000");
     await userEvent.click(within(dialogo).getByRole("button", { name: "Cerrar turno" }));
     await waitFor(() => {
-      expect(argumentosRpc("cerrar_turno")).toEqual({ p_turno_id: 9, p_efectivo_contado: 35000 });
+      expect(argumentosRpc("cerrar_turno")).toEqual({
+        p_turno_id: 9,
+        p_efectivo_contado: 35000,
+        p_qr_contado: 20000,
+      });
     });
     await waitFor(() => {
       expect(onCerrar).toHaveBeenCalled();

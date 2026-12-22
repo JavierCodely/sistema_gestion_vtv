@@ -158,6 +158,8 @@ after(async () => {
       await rpcOk(admin, "cerrar_turno", {
         p_turno_id: turnoId,
         p_efectivo_contado: Number(esperado),
+        // Las ventas de estos tests son en efectivo: no entró nada por QR/Móvil (migración 71).
+        p_qr_contado: 0,
         p_observaciones: "Tests de Facturacion",
       });
     }

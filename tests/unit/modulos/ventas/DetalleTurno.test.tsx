@@ -91,6 +91,10 @@ describe("DetalleTurno (admin)", () => {
         diferencia_cierre: -500,
         efectivo_cierre: 39500,
         efectivo_en_caja: 39500,
+        // QR/Móvil (migración 71): se esperaban 20.000 y se anotaron 21.000.
+        total_qr: 20000,
+        qr_contado: 21000,
+        diferencia_qr: 1000,
       }),
     });
     renderRuta("/admin/ventas/turnos/5", admin());
@@ -109,6 +113,10 @@ describe("DetalleTurno (admin)", () => {
     expect(normal(screen.getByTestId("efectivo-en-caja").textContent)).toBe("$ 39.500,00");
     expect(screen.getByText("Efectivo contado y devuelto")).toBeInTheDocument();
     expect(normal(screen.getByTestId("diferencia-cierre").textContent)).toBe("Faltan $ 500,00");
+    expect(
+      screen.getByText(/QR\/Móvil al cerrar: esperado \$\s20\.000,00 · anotado \$\s21\.000,00/),
+    ).toBeInTheDocument();
+    expect(normal(screen.getByTestId("diferencia-qr").textContent)).toBe("Sobran $ 1.000,00");
     expect(screen.getByRole("heading", { name: "Hoy, sin anuladas" })).toBeInTheDocument();
     expect(normal(screen.getByTestId("efectivo-ventas").textContent)).toBe("$ 30.000,00");
     expect(normal(screen.getByTestId("efectivo-gastos").textContent)).toBe("$ 5.000,00");
@@ -150,9 +158,14 @@ describe("DetalleTurno (admin)", () => {
       within(dialogo).getByLabelText("Efectivo contado en la caja ($)"),
       "35.000",
     );
+    await userEvent.type(within(dialogo).getByLabelText("Entró por QR/Móvil ($)"), "20.000");
     await userEvent.click(within(dialogo).getByRole("button", { name: "Cerrar turno" }));
     await waitFor(() => {
-      expect(argumentosRpc("cerrar_turno")).toEqual({ p_turno_id: 5, p_efectivo_contado: 35000 });
+      expect(argumentosRpc("cerrar_turno")).toEqual({
+        p_turno_id: 5,
+        p_efectivo_contado: 35000,
+        p_qr_contado: 20000,
+      });
     });
   });
 

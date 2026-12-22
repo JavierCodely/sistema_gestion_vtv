@@ -151,6 +151,17 @@ function TablaTurnos({ rango }: { rango: RangoFechas }) {
                         diferencia={t.diferencia_cierre}
                         testId={`conteo-${String(t.id)}`}
                       />
+                      {!t.abierto && t.qr_contado !== null && (
+                        <div className="text-xs">
+                          <span className="text-muted-foreground">QR: </span>
+                          <DiferenciaCierre
+                            abierto={false}
+                            contado={t.qr_contado}
+                            diferencia={t.diferencia_qr}
+                            testId={`conteo-qr-${String(t.id)}`}
+                          />
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell data-acciones="" className="text-right">
                       <Button asChild variant="ghost" size="sm">

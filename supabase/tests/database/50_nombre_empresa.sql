@@ -24,7 +24,7 @@ select (registrar_venta(:turno_cerrado, :servicio, 'transferencia', 'NO111AA', p
   p_empresa_id => :emp_cerrada, p_transferencia_pagada => false)).id as v_cerrada \gset
 reset role;
 select pg_temp.como(:'admin');
-select cerrar_turno(:turno_cerrado, efectivo_en_caja_de_turno(:turno_cerrado));
+select cerrar_turno(:turno_cerrado, efectivo_en_caja_de_turno(:turno_cerrado), (select ventas_qr from v_turnos where id = :turno_cerrado));
 reset role;
 select pg_temp.abrir_turno_para(:'admin', :'cajero', :caja, 100) as turno \gset
 select (registrar_venta(:turno, :servicio, 'transferencia', 'SU111AA', p_cliente_transferencia => 'empresa',

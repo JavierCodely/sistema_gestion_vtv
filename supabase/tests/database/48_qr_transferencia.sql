@@ -186,7 +186,7 @@ select is((select row(total_qr, total_transferencia, total_transferencia_pendien
 select is((select row(cliente_transferencia, empresa_razon_social, cobrada_en)::text from ventas_por_patente('EM222BB')),
   row('empresa', 'Transportes del Sur SA', null)::text, 'ventas_por_patente muestra la empresa');
 
-select cerrar_turno(:turno, efectivo_en_caja_de_turno(:turno));
+select cerrar_turno(:turno, efectivo_en_caja_de_turno(:turno), (select ventas_qr from v_turnos where id = :turno));
 select is((select row(total_efectivo, total_qr, total_transferencia, cerrado_por = :'admin')::text from turnos where id = :turno),
   row(5000.00, 35000.00, 95000.00, true)::text, 'el cierre guarda la foto por medio (transferencia cobrada) y quién cerró');
 select is((select row(total_qr, total_transferencia, cerrado_por_nombre)::text from v_turnos where id = :turno),

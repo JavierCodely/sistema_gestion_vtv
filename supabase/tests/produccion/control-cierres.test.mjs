@@ -35,7 +35,7 @@ select registrar_gasto((select id from categorias_gasto where nombre = 'Comida')
   'Almuerzo', :turno);
 reset role;
 select pg_temp.como(:'admin');
-select cerrar_turno(:turno, 24100);
+select cerrar_turno(:turno, 24100, (select ventas_qr from v_turnos where id = :turno));
 select anular_venta(:v_efectivo, 'Anulada después del cierre');
 reset role;
 `;
@@ -144,7 +144,7 @@ const CIERRE_CONTADO = (contado) => String.raw`
     select pg_temp.abrir_turno_para(:'admin', :'cajero', :caja2, 300) as turno_f \gset
     reset role;
     select pg_temp.como(:'admin');
-    select cerrar_turno(:turno_f, ${contado});
+    select cerrar_turno(:turno_f, ${contado}, (select ventas_qr from v_turnos where id = :turno_f));
     reset role;
 `;
 
@@ -280,7 +280,7 @@ const MIXTAS_ANULADAS = String.raw`
   select anular_venta(:m_antes, 'Mixta anulada antes del cierre');
   reset role;
   select pg_temp.como(:'admin');
-  select cerrar_turno(:turno_m, 8300);
+  select cerrar_turno(:turno_m, 8300, (select ventas_qr from v_turnos where id = :turno_m));
   select anular_venta(:m_despues, 'Mixta anulada después del cierre');
   reset role;
 `;

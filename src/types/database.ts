@@ -311,17 +311,23 @@ isOneToOne: false
                   ]
                 },"empresas": {
                   Row: {
-                    "activa": boolean,"actualizado_en": string,"creado_en": string,"cuit": string,"email": string | null,"id": number,"nota": string | null,"razon_social": string,"telefono": string | null
+                    "activa": boolean,"actualizado_en": string,"creada_por": string | null,"creado_en": string,"cuit": string,"email": string | null,"id": number,"nota": string | null,"razon_social": string,"telefono": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "activa"?: boolean,"actualizado_en"?: string,"creado_en"?: string,"cuit": string,"email"?: string | null,"id"?: never,"nota"?: string | null,"razon_social": string,"telefono"?: string | null
+                    "activa"?: boolean,"actualizado_en"?: string,"creada_por"?: string | null,"creado_en"?: string,"cuit": string,"email"?: string | null,"id"?: never,"nota"?: string | null,"razon_social": string,"telefono"?: string | null
                   }
                   Update: {
-                    "activa"?: boolean,"actualizado_en"?: string,"creado_en"?: string,"cuit"?: string,"email"?: string | null,"id"?: never,"nota"?: string | null,"razon_social"?: string,"telefono"?: string | null
+                    "activa"?: boolean,"actualizado_en"?: string,"creada_por"?: string | null,"creado_en"?: string,"cuit"?: string,"email"?: string | null,"id"?: never,"nota"?: string | null,"razon_social"?: string,"telefono"?: string | null
                   }
                   Relationships: [
-                    
+                    {
+      foreignKeyName: "empresas_creada_por_fkey"
+      columns: ["creada_por"]
+isOneToOne: false
+      referencedRelation: "perfiles"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"facturacion_auditoria": {
                   Row: {
@@ -761,14 +767,14 @@ isOneToOne: false
                   ]
                 },"turnos": {
                   Row: {
-                    "abierto_en": string,"abierto_por": string | null,"caja_id": number,"cantidad_ventas": number | null,"cerrado_en": string | null,"cerrado_por": string | null,"diferencia_cierre": number | null,"efectivo_cierre": number | null,"efectivo_contado": number | null,"efectivo_esperado": number | null,"efectivo_inicial": number | null,"id": number,"observaciones": string | null,"total_efectivo": number | null,"total_gastos": number | null,"total_qr": number | null,"total_transferencia": number | null,"total_transferencia_pendiente": number | null,"usuario_id": string | null
+                    "abierto_en": string,"abierto_por": string | null,"caja_id": number,"cantidad_ventas": number | null,"cerrado_en": string | null,"cerrado_por": string | null,"diferencia_cierre": number | null,"diferencia_qr": number | null,"efectivo_cierre": number | null,"efectivo_contado": number | null,"efectivo_esperado": number | null,"efectivo_inicial": number | null,"id": number,"observaciones": string | null,"qr_contado": number | null,"total_efectivo": number | null,"total_gastos": number | null,"total_qr": number | null,"total_transferencia": number | null,"total_transferencia_pendiente": number | null,"usuario_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "abierto_en"?: string,"abierto_por"?: string | null,"caja_id": number,"cantidad_ventas"?: number | null,"cerrado_en"?: string | null,"cerrado_por"?: string | null,"diferencia_cierre"?: never,"efectivo_cierre"?: number | null,"efectivo_contado"?: number | null,"efectivo_esperado"?: number | null,"efectivo_inicial"?: number | null,"id"?: never,"observaciones"?: string | null,"total_efectivo"?: number | null,"total_gastos"?: number | null,"total_qr"?: number | null,"total_transferencia"?: number | null,"total_transferencia_pendiente"?: number | null,"usuario_id"?: string | null
+                    "abierto_en"?: string,"abierto_por"?: string | null,"caja_id": number,"cantidad_ventas"?: number | null,"cerrado_en"?: string | null,"cerrado_por"?: string | null,"diferencia_cierre"?: never,"diferencia_qr"?: never,"efectivo_cierre"?: number | null,"efectivo_contado"?: number | null,"efectivo_esperado"?: number | null,"efectivo_inicial"?: number | null,"id"?: never,"observaciones"?: string | null,"qr_contado"?: number | null,"total_efectivo"?: number | null,"total_gastos"?: number | null,"total_qr"?: number | null,"total_transferencia"?: number | null,"total_transferencia_pendiente"?: number | null,"usuario_id"?: string | null
                   }
                   Update: {
-                    "abierto_en"?: string,"abierto_por"?: string | null,"caja_id"?: number,"cantidad_ventas"?: number | null,"cerrado_en"?: string | null,"cerrado_por"?: string | null,"diferencia_cierre"?: never,"efectivo_cierre"?: number | null,"efectivo_contado"?: number | null,"efectivo_esperado"?: number | null,"efectivo_inicial"?: number | null,"id"?: never,"observaciones"?: string | null,"total_efectivo"?: number | null,"total_gastos"?: number | null,"total_qr"?: number | null,"total_transferencia"?: number | null,"total_transferencia_pendiente"?: number | null,"usuario_id"?: string | null
+                    "abierto_en"?: string,"abierto_por"?: string | null,"caja_id"?: number,"cantidad_ventas"?: number | null,"cerrado_en"?: string | null,"cerrado_por"?: string | null,"diferencia_cierre"?: never,"diferencia_qr"?: never,"efectivo_cierre"?: number | null,"efectivo_contado"?: number | null,"efectivo_esperado"?: number | null,"efectivo_inicial"?: number | null,"id"?: never,"observaciones"?: string | null,"qr_contado"?: number | null,"total_efectivo"?: number | null,"total_gastos"?: number | null,"total_qr"?: number | null,"total_transferencia"?: number | null,"total_transferencia_pendiente"?: number | null,"usuario_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -1182,7 +1188,7 @@ isOneToOne: false
                   ]
                 },"v_turnos": {
                   Row: {
-                    "abierto": boolean | null,"abierto_en": string,"abierto_por": string | null,"abierto_por_nombre": string | null,"atendido_por": (string)[] | null,"caja_id": number,"caja_nombre": string,"cantidad_ventas": number | null,"cerrado_en": string | null,"cerrado_por": string | null,"cerrado_por_nombre": string | null,"diferencia_cierre": number | null,"efectivo_cierre": number | null,"efectivo_contado": number | null,"efectivo_en_caja": number | null,"efectivo_esperado": number | null,"efectivo_inicial": number | null,"fecha_apertura": string | null,"gastos_efectivo": number | null,"gastos_total": number | null,"id": number,"neto": number | null,"observaciones": string | null,"total_efectivo": number | null,"total_gastos": number | null,"total_qr": number | null,"total_transferencia": number | null,"total_transferencia_pendiente": number | null,"ventas_cantidad": number | null,"ventas_efectivo": number | null,"ventas_qr": number | null,"ventas_total": number | null,"ventas_transferencia": number | null,"ventas_transferencia_pendiente": number | null
+                    "abierto": boolean | null,"abierto_en": string,"abierto_por": string | null,"abierto_por_nombre": string | null,"atendido_por": (string)[] | null,"caja_id": number,"caja_nombre": string,"cantidad_ventas": number | null,"cerrado_en": string | null,"cerrado_por": string | null,"cerrado_por_nombre": string | null,"diferencia_cierre": number | null,"diferencia_qr": number | null,"efectivo_cierre": number | null,"efectivo_contado": number | null,"efectivo_en_caja": number | null,"efectivo_esperado": number | null,"efectivo_inicial": number | null,"fecha_apertura": string | null,"gastos_efectivo": number | null,"gastos_total": number | null,"id": number,"neto": number | null,"observaciones": string | null,"qr_contado": number | null,"total_efectivo": number | null,"total_gastos": number | null,"total_qr": number | null,"total_transferencia": number | null,"total_transferencia_pendiente": number | null,"ventas_cantidad": number | null,"ventas_efectivo": number | null,"ventas_qr": number | null,"ventas_total": number | null,"ventas_transferencia": number | null,"ventas_transferencia_pendiente": number | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -1684,12 +1690,14 @@ isOneToOne: false
 "cerrado_en": string | null,
 "cerrado_por": string | null,
 "diferencia_cierre": number | null,
+"diferencia_qr": number | null,
 "efectivo_cierre": number | null,
 "efectivo_contado": number | null,
 "efectivo_esperado": number | null,
 "efectivo_inicial": number | null,
 "id": number,
 "observaciones": string | null,
+"qr_contado": number | null,
 "total_efectivo": number | null,
 "total_gastos": number | null,
 "total_qr": number | null,
@@ -1733,12 +1741,14 @@ isOneToOne: false
 "cerrado_en": string | null,
 "cerrado_por": string | null,
 "diferencia_cierre": number | null,
+"diferencia_qr": number | null,
 "efectivo_cierre": number | null,
 "efectivo_contado": number | null,
 "efectivo_esperado": number | null,
 "efectivo_inicial": number | null,
 "id": number,
 "observaciones": string | null,
+"qr_contado": number | null,
 "total_efectivo": number | null,
 "total_gastos": number | null,
 "total_qr": number | null,
@@ -1949,7 +1959,7 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: number
                            },
 "cerrar_turno":
-{ Args: { "p_efectivo_contado": number,"p_observaciones"?: string,"p_turno_id": number }; Returns: {
+{ Args: { "p_efectivo_contado": number,"p_observaciones"?: string,"p_qr_contado": number,"p_turno_id": number }; Returns: {
               "abierto_en": string,
 "abierto_por": string | null,
 "caja_id": number,
@@ -1957,12 +1967,14 @@ isOneToOne: false
 "cerrado_en": string | null,
 "cerrado_por": string | null,
 "diferencia_cierre": number | null,
+"diferencia_qr": number | null,
 "efectivo_cierre": number | null,
 "efectivo_contado": number | null,
 "efectivo_esperado": number | null,
 "efectivo_inicial": number | null,
 "id": number,
 "observaciones": string | null,
+"qr_contado": number | null,
 "total_efectivo": number | null,
 "total_gastos": number | null,
 "total_qr": number | null,
@@ -2048,6 +2060,11 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"crear_empresa":
+{ Args: { "p_cuit": string,"p_razon_social": string }; Returns: {
+              "cuit": string,"id": number,"razon_social": string
+            }[]
+                           },
 "crear_factura_a":
 { Args: { "p_archivo_path"?: string,"p_empresa_id": number,"p_fecha": string,"p_nota"?: string,"p_numero"?: string,"p_venta_ids": (number)[] }; Returns: {
               "archivo_path": string | null,

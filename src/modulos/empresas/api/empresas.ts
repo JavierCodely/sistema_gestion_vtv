@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/compartido/lib/supabase";
 import type { Tablas } from "@/compartido/tipos";
 import type { Database } from "@/types/database";
-import type { DatosEmpresa } from "../lib/validaciones";
+import type { DatosEmpresa, DatosEmpresaNueva } from "../lib/validaciones";
 import { claveEmpresas, clavesEmpresas } from "./claves";
 
 type Funciones = Database["public"]["Functions"];
@@ -107,6 +107,29 @@ export function consultaEmpresaDePatente(patente: string) {
       return data[0] ?? null;
     },
   };
+}
+
+/**
+ * Empresa nueva desde la caja (`crear_empresa`, migración 70; cajero o admin): razón social y CUIT.
+ * Devuelve lo mismo que `buscar_empresas`, así queda elegida. La BD rechaza un CUIT o una razón
+ * social ya cargados (con el nombre de la que existe) y lo invalida todo de empresas (búsquedas,
+ * resumen del admin).
+ */
+export function useCrearEmpresa() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (datos: DatosEmpresaNueva): Promise<EmpresaEncontrada> => {
+      const { data, error } = await supabase.rpc("crear_empresa", {
+        p_razon_social: datos.razon_social,
+        p_cuit: datos.cuit,
+      });
+      if (error) throw error;
+      const creada = data[0];
+      if (!creada) throw new Error("No se pudo crear la empresa: volvé a intentarlo.");
+      return creada;
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: claveEmpresas }),
+  });
 }
 
 /** Alta (sin `id`) o edición de una empresa: el admin escribe directo (grants por columna). */

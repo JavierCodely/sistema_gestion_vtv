@@ -34,6 +34,8 @@ export function turnoDePrueba(cambios: Partial<Turno> = {}): Turno {
     efectivo_esperado: null,
     efectivo_contado: null,
     diferencia_cierre: null,
+    qr_contado: null,
+    diferencia_qr: null,
     ...cambios,
   };
 }

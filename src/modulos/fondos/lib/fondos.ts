@@ -58,6 +58,10 @@ export type Origen = keyof typeof ORIGENES;
  */
 export function nombreOrigen(origen: string, clave = ""): string {
   if (clave.startsWith("cierre_qr:")) return "Cierre de QR/Móvil";
+  // El QR/Móvil anotado al cerrar que no cuadró (migración 71), aparte del cierre por lo esperado.
+  if (clave.startsWith("diferencia_qr:")) {
+    return origen === "faltante_cierre" ? "Faltante de QR/Móvil" : "Sobrante de QR/Móvil";
+  }
   if (origen === "venta" && clave.endsWith(":transferencia")) return "Venta por transferencia";
   if (origen === "venta" && clave.endsWith(":qr")) return "Venta por QR/Móvil";
   return origen in ORIGENES ? ORIGENES[origen as Origen] : origen;

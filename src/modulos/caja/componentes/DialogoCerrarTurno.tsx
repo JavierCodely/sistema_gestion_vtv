@@ -19,7 +19,7 @@ import {
 import { Input } from "@/compartido/ui/input";
 import { Label } from "@/compartido/ui/label";
 import { useCerrarTurno, useTotalesParaCierre, type TurnoAbiertoResumen } from "../api/consultas";
-import { revisarConteo } from "../lib/conteo-cierre";
+import { revisarConteo, revisarConteoQr } from "../lib/conteo-cierre";
 import { LARGO_MAXIMO_OBSERVACIONES, validarObservaciones } from "../lib/validaciones";
 import { ElegirTurnoAbierto } from "./ElegirTurnoAbierto";
 import { ControlTransferencias } from "./ControlTransferencias";
@@ -40,11 +40,99 @@ function textoDiferencia(diferencia: number): string {
     : `Sobran ${formatearMoneda(diferencia)}`;
 }
 
+/** Un conteo del cierre: el campo grande y, al lado, si cuadra, falta o sobra (vista previa). */
+function BloqueConteo({
+  id,
+  etiqueta,
+  ayuda,
+  valor,
+  onCambiar,
+  error,
+  diferencia,
+  testIdDiferencia,
+  autoFocus = false,
+}: {
+  id: string;
+  etiqueta: string;
+  ayuda: string;
+  valor: string;
+  onCambiar: (valor: string) => void;
+  error: string | undefined;
+  diferencia: number | null;
+  testIdDiferencia: string;
+  autoFocus?: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex flex-col gap-2 rounded-lg border-2 p-3",
+        diferencia === null && "border-border",
+        diferencia === 0 && "border-primary",
+        diferencia !== null && diferencia < 0 && "border-destructive",
+        diferencia !== null && diferencia > 0 && "border-amber-500",
+      )}
+    >
+      <Label htmlFor={id} className="text-lg font-semibold">
+        {etiqueta}
+      </Label>
+      <div className="grid items-center gap-3 sm:grid-cols-2">
+        <Input
+          id={id}
+          inputMode="decimal"
+          autoComplete="off"
+          autoFocus={autoFocus}
+          maxLength={16}
+          placeholder="0"
+          className="h-14 text-3xl font-semibold tabular-nums md:h-16 md:text-4xl"
+          value={valor}
+          onChange={(e) => {
+            onCambiar(e.target.value);
+          }}
+          {...propsError(id, error)}
+        />
+        <p
+          aria-live="polite"
+          className={cn(
+            "text-3xl font-bold tabular-nums md:text-4xl",
+            diferencia === 0 && "text-primary",
+            diferencia !== null && diferencia < 0 && "text-destructive",
+            diferencia !== null && diferencia > 0 && "text-amber-600 dark:text-amber-400",
+          )}
+          data-testid={testIdDiferencia}
+        >
+          {diferencia === null ? "—" : textoDiferencia(diferencia)}
+        </p>
+      </div>
+      {error && (
+        <p id={`${id}-error`} className="text-base font-medium text-destructive">
+          {error}
+        </p>
+      )}
+      <p className="text-xs text-muted-foreground">{ayuda}</p>
+    </div>
+  );
+}
+
+/** Aviso final con lo que registró la BD (no la vista previa). */
+function avisoCierre(titulo: string, efectivo: number, qr: number) {
+  if (efectivo === 0 && qr === 0) {
+    toast.success(`${titulo}: el efectivo y el QR/Móvil cuadran`);
+    return;
+  }
+  const partes = [
+    `efectivo: ${textoDiferencia(efectivo).toLowerCase()}`,
+    `QR/Móvil: ${textoDiferencia(qr).toLowerCase()}`,
+  ];
+  toast.warning(`${titulo} · ${partes.join(" · ")}`);
+}
+
 /**
  * Cierra el turno de una caja (solo admin): uno dado o uno elegido de la lista de turnos abiertos.
- * Al elegirlo se ven sus totales en vivo y el efectivo que debería haber en el cajón; el conteo es
- * obligatorio y, mientras se escribe, se ve en grande si cuadra, falta o sobra (vista previa). En la
- * caja de cambio queda lo contado y la BD registra el faltante o sobrante (migraciones 57 y 58).
+ * Al elegirlo se ven sus totales en vivo y lo que el sistema espera. Hay dos conteos obligatorios:
+ * el **efectivo** del cajón (migraciones 57 y 58: a la caja de cambio va lo contado) y lo que entró
+ * por **QR/Móvil** (migración 71: en Fondos › Transferencia entra lo esperado y, aparte, el faltante
+ * o sobrante). Mientras se escribe se ve en grande si cada uno cuadra, falta o sobra (vista previa).
+ * La transferencia bancaria no se cuenta: se controla por cliente y depósito.
  */
 export function DialogoCerrarTurno({
   descripcion,
@@ -63,7 +151,8 @@ export function DialogoCerrarTurno({
   );
   const [observaciones, setObservaciones] = useState("");
   const [contado, setContado] = useState("");
-  const [mostrarErrorContado, setMostrarErrorContado] = useState(false);
+  const [qrContado, setQrContado] = useState("");
+  const [mostrarErroresConteo, setMostrarErroresConteo] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [errorTurno, setErrorTurno] = useState<string | undefined>();
   const [errorServidor, setErrorServidor] = useState<string | null>(null);
@@ -72,9 +161,10 @@ export function DialogoCerrarTurno({
   const turnoElegido = turnos?.find((t) => t.id === elegido);
   const turnoId = turnos ? turnoElegido?.id : destino.turnoId;
   const totales = useTotalesParaCierre(turnoId);
-  const esperado = totales.data?.efectivo_en_caja ?? null;
-  const revision = revisarConteo(contado, esperado);
-  const errorContado = mostrarErrorContado ? (revision.error ?? undefined) : undefined;
+  const revision = revisarConteo(contado, totales.data?.efectivo_en_caja ?? null);
+  const revisionQr = revisarConteoQr(qrContado, totales.data?.ventas_qr ?? null);
+  const errorContado = mostrarErroresConteo ? (revision.error ?? undefined) : undefined;
+  const errorQr = mostrarErroresConteo ? (revisionQr.error ?? undefined) : undefined;
 
   const unaVez = useEnvioUnico();
 
@@ -84,30 +174,34 @@ export function DialogoCerrarTurno({
       turnos && turnoId === undefined ? "Elegí el turno que querés cerrar." : undefined;
     setError(problema);
     setErrorTurno(faltaTurno);
-    setMostrarErrorContado(true);
-    if (problema || faltaTurno || turnoId === undefined || revision.contado === null) return;
+    setMostrarErroresConteo(true);
+    if (
+      problema ||
+      faltaTurno ||
+      turnoId === undefined ||
+      revision.contado === null ||
+      revisionQr.contado === null
+    ) {
+      return;
+    }
     setErrorServidor(null);
     try {
       const turno = await cerrar.mutateAsync({
         observaciones: observaciones.trim(),
         turnoId,
         efectivoContado: revision.contado,
+        qrContado: revisionQr.contado,
       });
       const titulo = turnoElegido
         ? `Turno de ${turnoElegido.caja_nombre} cerrado`
         : "Turno cerrado";
-      // La diferencia del aviso es la que registró la BD, no la vista previa.
-      const diferencia = turno.diferencia_cierre ?? 0;
-      if (diferencia === 0) toast.success(`${titulo}: el efectivo cuadra`);
-      else toast.warning(`${titulo}: ${textoDiferencia(diferencia).toLowerCase()}`);
+      avisoCierre(titulo, turno.diferencia_cierre ?? 0, turno.diferencia_qr ?? 0);
       onCerrado?.();
       onCerrar();
     } catch (e) {
       setErrorServidor(mensajeDeError(e));
     }
   }
-
-  const diferencia = revision.diferencia;
 
   return (
     <Dialog
@@ -155,69 +249,38 @@ export function DialogoCerrarTurno({
               {turnoId !== undefined && <TransferenciasDelTurno turnoId={turnoId} compacto />}
               {turnoId !== undefined && <ControlTransferencias turnoId={turnoId} boton />}
             </div>
-            <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-3">
               {turnoId === undefined ? (
                 <p className="rounded-lg border border-dashed p-6 text-center text-lg text-muted-foreground">
-                  Elegí la caja para ver sus totales y contar el efectivo.
+                  Elegí la caja para ver sus totales y contar el efectivo y el QR/Móvil.
                 </p>
               ) : (
                 <>
-                  <div className="flex flex-col gap-2">
-                    <Label htmlFor="cierre-efectivo-contado" className="text-xl font-semibold">
-                      Efectivo contado en la caja ($)
-                    </Label>
-                    <Input
-                      id="cierre-efectivo-contado"
-                      inputMode="decimal"
-                      autoComplete="off"
-                      autoFocus
-                      maxLength={16}
-                      placeholder="0"
-                      className="h-16 text-4xl font-semibold tabular-nums md:h-20 md:text-5xl"
-                      value={contado}
-                      onChange={(e) => {
-                        setContado(e.target.value);
-                      }}
-                      {...propsError("cierre-efectivo-contado", errorContado)}
-                    />
-                    {errorContado && (
-                      <p
-                        id="cierre-efectivo-contado-error"
-                        className="text-base font-medium text-destructive"
-                      >
-                        {errorContado}
-                      </p>
-                    )}
-                  </div>
-                  <div
-                    className={cn(
-                      "rounded-lg border-2 p-4",
-                      diferencia === null && "border-border",
-                      diferencia === 0 && "border-primary",
-                      diferencia !== null && diferencia < 0 && "border-destructive",
-                      diferencia !== null && diferencia > 0 && "border-amber-500",
-                    )}
-                    aria-live="polite"
-                  >
-                    <p className="text-base text-muted-foreground">Diferencia con lo esperado</p>
-                    <p
-                      className={cn(
-                        "text-4xl font-bold tabular-nums md:text-5xl",
-                        diferencia === 0 && "text-primary",
-                        diferencia !== null && diferencia < 0 && "text-destructive",
-                        diferencia !== null &&
-                          diferencia > 0 &&
-                          "text-amber-600 dark:text-amber-400",
-                      )}
-                      data-testid="cierre-diferencia"
-                    >
-                      {diferencia === null ? "—" : textoDiferencia(diferencia)}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      En la caja de cambio queda lo contado; el faltante o sobrante queda registrado
-                      aparte.
-                    </p>
-                  </div>
+                  <BloqueConteo
+                    id="cierre-efectivo-contado"
+                    etiqueta="Efectivo contado en la caja ($)"
+                    ayuda="En la caja de cambio queda lo contado; el faltante o sobrante queda registrado aparte."
+                    valor={contado}
+                    onCambiar={setContado}
+                    error={errorContado}
+                    diferencia={revision.diferencia}
+                    testIdDiferencia="cierre-diferencia"
+                    autoFocus
+                  />
+                  <BloqueConteo
+                    id="cierre-qr-contado"
+                    etiqueta="Entró por QR/Móvil ($)"
+                    ayuda={`Lo que muestra la app del banco o la billetera (0 si no hubo). ${
+                      totales.data
+                        ? `El sistema espera ${formatearMoneda(totales.data.ventas_qr)}`
+                        : "Cargando lo que espera el sistema…"
+                    }: en Fondos › Transferencia entra lo esperado y, aparte, el faltante o sobrante.`}
+                    valor={qrContado}
+                    onCambiar={setQrContado}
+                    error={errorQr}
+                    diferencia={revisionQr.diferencia}
+                    testIdDiferencia="cierre-diferencia-qr"
+                  />
                   <Campo
                     id="cierre-observaciones"
                     etiqueta="Observaciones (opcional)"
