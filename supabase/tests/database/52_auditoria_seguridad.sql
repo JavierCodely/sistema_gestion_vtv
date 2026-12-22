@@ -38,7 +38,7 @@ select is((select row(precio, servicio_nombre, empresa_id, cobrada_en is not nul
            from ventas_transferencia_de_turno(:turno) where id = :v_cf),
   row(20000.00, 'Servicio Test', null, true, true, 'Usuario cajero2@test.local', null)::text,
   'precio, servicio, quién cobró y sin factura');
-select id as fac from crear_factura_a(:emp, array[:v_pend], current_date, '0001-00000033') \gset
+select id as fac from crear_factura_a(:emp, array[:v_pend], public.fecha_local(now()), '0001-00000033') \gset
 select is((select row(factura_a_id, factura_numero, factura_depositada)::text from ventas_transferencia_de_turno(:turno) where id = :v_pend),
   row(:fac, '0001-00000033', false)::text, 'con la factura A (sin depositar)');
 select cerrar_turno(:turno, efectivo_en_caja_de_turno(:turno));
@@ -63,7 +63,7 @@ select (registrar_venta(:turno2, :servicio, 'transferencia', 'DE333CC', p_client
   p_empresa_id => :emp, p_transferencia_pagada => true)).id as v_pagada_al_vender \gset
 reset role;
 select pg_temp.como(:'admin');
-select id as fac2 from crear_factura_a(:emp, array[:v_dep, :v_dep2], current_date) \gset
+select id as fac2 from crear_factura_a(:emp, array[:v_dep, :v_dep2], public.fecha_local(now())) \gset
 select marcar_factura_a_depositada(:fac2);
 reset role;
 select pg_temp.como(:'cajero');

@@ -52,7 +52,7 @@ select (registrar_venta(:turno, :servicio, 'transferencia', 'PRD222', p_cliente_
   p_empresa_id => :emp, p_transferencia_pagada => false)).id as v_emp \gset
 reset role;
 select pg_temp.como(:'auditor');
-select crear_factura_a(:emp, array[:v_emp]::bigint[], current_date);
+select crear_factura_a(:emp, array[:v_emp]::bigint[], public.fecha_local(now()));
 reset role;
 select public._facturacion_auditar(:'auditor', 'generar_clave', 'homologacion');
 select public._facturacion_auditar(:'auditor', 'descargar_clave', 'homologacion');

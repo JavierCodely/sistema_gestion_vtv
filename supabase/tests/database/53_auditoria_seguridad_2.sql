@@ -26,10 +26,10 @@ reset role;
 
 select pg_temp.como(:'admin');
 -- Factura depositada con una venta que se cobró al vender (el depósito no la cobra: sin cobro_factura_a_id).
-select id as fac_dep from crear_factura_a(:emp, array[:v_pagada], current_date, '0001-00000001') \gset
+select id as fac_dep from crear_factura_a(:emp, array[:v_pagada], public.fecha_local(now()), '0001-00000001') \gset
 select marcar_factura_a_depositada(:fac_dep);
 -- Factura sin depositar con una venta pendiente.
-select id as fac_sin from crear_factura_a(:emp, array[:v_pend], current_date, '0001-00000002') \gset
+select id as fac_sin from crear_factura_a(:emp, array[:v_pend], public.fecha_local(now()), '0001-00000002') \gset
 reset role;
 select is((select cobro_factura_a_id from ventas where id = :v_pagada), null::bigint,
   'la venta cobrada al vender no la cobró el depósito');
@@ -59,7 +59,7 @@ reset role;
 select pg_temp.como(:'admin');
 select is((select estado from v_facturas_a where id = :fac_sin), 'pendiente', 'con una venta pendiente: pendiente');
 select is((select estado from v_facturas_a where id = :fac_dep), 'pagada', 'depositada: pagada');
-select id as fac_cobrada from crear_factura_a(:emp, array[:v_pagada2], current_date) \gset
+select id as fac_cobrada from crear_factura_a(:emp, array[:v_pagada2], public.fecha_local(now())) \gset
 select is((select estado from v_facturas_a where id = :fac_cobrada), 'pagada',
   'sin depositar con todas sus ventas sin anular cobradas: pagada');
 select lives_ok(format($$select anular_venta(%s, 'Error de carga')$$, :v_pend), 'el admin sí anula la venta de una factura sin depositar');
@@ -124,23 +124,23 @@ alter table empresas enable trigger empresas_normalizar;
 
 -- 5. facturas_a: número y notas ----------------------------------------------------------------------
 select pg_temp.como(:'admin');
-select throws_ok(format('select crear_factura_a(%s, array[%s], current_date, %L)', :emp, :v_pend2, E'0001​-1'),
+select throws_ok(format('select crear_factura_a(%s, array[%s], public.fecha_local(now()), %L)', :emp, :v_pend2, E'0001​-1'),
   '22023', 'El número de la factura tiene caracteres que no se pueden guardar: escribilo de nuevo sin pegarlo',
   'número con invisible');
-select throws_ok(format('select actualizar_factura_a(%s, current_date, %L)', :fac_sin, E'0001\t1'),
+select throws_ok(format('select actualizar_factura_a(%s, public.fecha_local(now()), %L)', :fac_sin, E'0001\t1'),
   '22023', 'El número de la factura tiene caracteres que no se pueden guardar: escribilo de nuevo sin pegarlo',
   'número con tabulación');
-select throws_ok(format('select actualizar_factura_a(%s, current_date, null, %L)', :fac_sin, E'Nota\tcon tab'),
+select throws_ok(format('select actualizar_factura_a(%s, public.fecha_local(now()), null, %L)', :fac_sin, E'Nota\tcon tab'),
   '22023', 'La nota tiene caracteres que no se pueden guardar (solo se admiten saltos de línea)', 'nota con tabulación');
-select throws_ok(format('select actualizar_factura_a(%s, current_date, null, %L)', :fac_sin, E'Nota‮cambiada'),
+select throws_ok(format('select actualizar_factura_a(%s, public.fecha_local(now()), null, %L)', :fac_sin, E'Nota‮cambiada'),
   '22023', 'La nota tiene caracteres que no se pueden guardar (solo se admiten saltos de línea)', 'nota con bidi');
-select is((select nota from actualizar_factura_a(:fac_sin, current_date, ' 0001-9 ', E'Línea 1\r\nLínea 2\rLínea 3')),
+select is((select nota from actualizar_factura_a(:fac_sin, public.fecha_local(now()), ' 0001-9 ', E'Línea 1\r\nLínea 2\rLínea 3')),
   E'Línea 1\nLínea 2\nLínea 3', 'la nota admite saltos de línea (guardados como \n)');
 select is((select numero from facturas_a where id = :fac_sin), '0001-9', 'el número se guarda sin espacios a los lados');
 select throws_ok(format('select marcar_factura_a_depositada(%s, null, %L)', :fac_sin, E'Dep﻿ósito'),
   '22023', 'La nota del depósito tiene caracteres que no se pueden guardar (solo se admiten saltos de línea)',
   'nota del depósito con BOM');
-select throws_ok(format('select actualizar_factura_a(%s, current_date, %L)', :fac_sin, repeat('9', 51)),
+select throws_ok(format('select actualizar_factura_a(%s, public.fecha_local(now()), %L)', :fac_sin, repeat('9', 51)),
   '22023', 'El número de la factura no puede superar los 50 caracteres', 'el largo se sigue controlando');
 reset role;
 select throws_ok(format('update facturas_a set numero = %L where id = %s', E'1​2', :fac_sin), '23514', null, 'CHECK del número (invisible)');
@@ -150,15 +150,15 @@ select throws_ok(format('update facturas_a set deposito_nota = %L where id = %s'
 
 -- 6. Un no admin recibe el error de permisos, no el de largo -------------------------------------------
 select pg_temp.como(:'cajero');
-select throws_ok(format('select crear_factura_a(%s, array[%s], current_date, %L)', :emp, :v_pend2, repeat('9', 51)),
+select throws_ok(format('select crear_factura_a(%s, array[%s], public.fecha_local(now()), %L)', :emp, :v_pend2, repeat('9', 51)),
   '42501', null, 'crear_factura_a: el cajero ve el error de permisos');
-select throws_ok(format('select actualizar_factura_a(%s, current_date, null, %L)', :fac_sin, repeat('x', 501)),
+select throws_ok(format('select actualizar_factura_a(%s, public.fecha_local(now()), null, %L)', :fac_sin, repeat('x', 501)),
   '42501', null, 'actualizar_factura_a: el cajero ve el error de permisos');
 select throws_ok(format('select marcar_factura_a_depositada(%s, null, %L)', :fac_sin, repeat('x', 501)),
   '42501', null, 'marcar_factura_a_depositada: el cajero ve el error de permisos');
 reset role;
 select pg_temp.como_anonimo();
-select throws_ok(format('select crear_factura_a(%s, array[%s], current_date, %L)', :emp, :v_pend2, repeat('9', 51)),
+select throws_ok(format('select crear_factura_a(%s, array[%s], public.fecha_local(now()), %L)', :emp, :v_pend2, repeat('9', 51)),
   '42501', null, 'crear_factura_a: anon tampoco');
 reset role;
 select ok(not has_function_privilege('authenticated', 'public._texto_libre(text, integer, text, boolean)', 'execute')

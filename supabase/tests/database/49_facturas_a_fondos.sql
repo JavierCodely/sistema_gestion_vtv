@@ -110,7 +110,7 @@ select is((select count(*)::int from v_ventas_empresas) + (select count(*)::int 
   'el cajero no ve las vistas de empresas ni facturas');
 select throws_ok($$select * from resumen_empresas()$$, '42501', null, 'el cajero no ve el resumen de empresas');
 select throws_ok($$select cantidad_ventas_empresa_vencidas()$$, '42501', null, 'el cajero no ve la alerta de cobro');
-select throws_ok(format($$select crear_factura_a(%s, array[%s]::bigint[], current_date)$$, :emp, :v_p1), '42501', null,
+select throws_ok(format($$select crear_factura_a(%s, array[%s]::bigint[], public.fecha_local(now()))$$, :emp, :v_p1), '42501', null,
   'el cajero no crea facturas A');
 reset role;
 
@@ -156,29 +156,29 @@ reset role;
 
 -- Facturas A ---------------------------------------------------------------------------------------------
 select pg_temp.como(:'admin');
-select throws_ok(format($$select crear_factura_a(%s, '{}', current_date)$$, :emp), '22023', 'Elegí al menos una venta para la factura',
+select throws_ok(format($$select crear_factura_a(%s, '{}', public.fecha_local(now()))$$, :emp), '22023', 'Elegí al menos una venta para la factura',
   'sin ventas');
-select throws_ok(format($$select crear_factura_a(%s, array[%s, %s], current_date)$$, :emp, :v_p1, :v_otra), '22023',
+select throws_ok(format($$select crear_factura_a(%s, array[%s, %s], public.fecha_local(now()))$$, :emp, :v_p1, :v_otra), '22023',
   format('La venta #%s no es una transferencia de Transportes Córdoba SA', :v_otra), 'venta de otra empresa');
-select throws_ok(format($$select crear_factura_a(%s, array[%s], current_date)$$, :emp, :v_qr), '22023',
+select throws_ok(format($$select crear_factura_a(%s, array[%s], public.fecha_local(now()))$$, :emp, :v_qr), '22023',
   format('La venta #%s no es una transferencia de Transportes Córdoba SA', :v_qr), 'una venta que no es transferencia');
-select throws_ok(format($$select crear_factura_a(%s, array[%s], current_date + 1)$$, :emp, :v_p1), '22023',
+select throws_ok(format($$select crear_factura_a(%s, array[%s], public.fecha_local(now()) + 1)$$, :emp, :v_p1), '22023',
   'La fecha de la factura tiene que estar entre el 01/01/2000 y hoy', 'fecha futura');
 select throws_ok(format($$select crear_factura_a(%s, array[%s], null)$$, :emp, :v_p1), '22023',
   'Ingresá la fecha de la factura', 'sin fecha');
-select throws_ok(format($$select crear_factura_a(%s, array[%s], current_date, p_archivo_path => 'empresa/%s/no-existe.pdf')$$, :emp, :v_p1, :emp), '22023',
+select throws_ok(format($$select crear_factura_a(%s, array[%s], public.fecha_local(now()), p_archivo_path => 'empresa/%s/no-existe.pdf')$$, :emp, :v_p1, :emp), '22023',
   'El archivo no está subido: volvé a subirlo', 'archivo que no está en el bucket');
-select throws_ok(format($$select crear_factura_a(%s, array[%s, 99999999], current_date)$$, :emp, :v_p1), '22023',
+select throws_ok(format($$select crear_factura_a(%s, array[%s, 99999999], public.fecha_local(now()))$$, :emp, :v_p1), '22023',
   'Hay una venta que no existe en la lista', 'venta inexistente');
 
-select id as fac from crear_factura_a(:emp, array[:v_p1, :v_p2, :v_pagada, :v_p1], current_date, ' A-0001-00000012 ',
+select id as fac from crear_factura_a(:emp, array[:v_p1, :v_p2, :v_pagada, :v_p1], public.fecha_local(now()), ' A-0001-00000012 ',
   ' Marzo ', 'empresa/' || :emp || '/factura-1.pdf') \gset
 select is((select row(empresa_razon_social, numero, nota, archivo_path, cantidad_ventas, total, cobrado, pendiente, estado, depositada)::text
            from v_facturas_a where id = :fac),
   row('Transportes Córdoba SA', 'A-0001-00000012', 'Marzo', 'empresa/' || :emp || '/factura-1.pdf', 3, 60000.00, 20000.00, 40000.00,
       'pendiente', false)::text,
   'la factura junta 3 ventas (repetidas una vez): total, cobrado, pendiente y estado');
-select throws_ok(format($$select crear_factura_a(%s, array[%s], current_date)$$, :emp, :v_p1), 'P0001',
+select throws_ok(format($$select crear_factura_a(%s, array[%s], public.fecha_local(now()))$$, :emp, :v_p1), 'P0001',
   format('La venta #%s ya está en otra factura', :v_p1), 'una venta no va en dos facturas');
 
 -- Agregar y quitar ventas
@@ -188,8 +188,8 @@ select is((select array_agg(id order by id) from ventas where factura_a_id = :fa
   'sale la cobrada y entra otra pendiente');
 select throws_ok(format($$select fijar_ventas_factura_a(%s, '{}')$$, :fac), '22023', 'Elegí al menos una venta para la factura',
   'una factura no queda sin ventas (para quitarla: eliminar_factura_a)');
-select is((select row(numero, fecha, nota)::text from actualizar_factura_a(:fac, current_date - 1, null, ' ')),
-  row(null, current_date - 1, null)::text, 'actualizar_factura_a: número y nota opcionales');
+select is((select row(numero, fecha, nota)::text from actualizar_factura_a(:fac, public.fecha_local(now()) - 1, null, ' ')),
+  row(null, public.fecha_local(now()) - 1, null)::text, 'actualizar_factura_a: número y nota opcionales');
 select is((select archivo_path from adjuntar_archivo_factura_a(:fac, 'empresa/' || :emp || '/factura-1b.pdf')), 'empresa/' || :emp || '/factura-1b.pdf',
   'se reemplaza el archivo de la factura');
 select throws_ok(format($$select adjuntar_comprobante_factura_a(%s, 'empresa/%s/deposito-1.jpg')$$, :fac, :emp), 'P0001',
@@ -248,11 +248,11 @@ select is((select array_agg(monto order by monto) from v_movimientos_fondos wher
   'consumidor final anulado: la venta y su reverso');
 
 -- Factura con todo ya cobrado: se marca igual, sin movimiento; y una que se elimina
-select id as fac2 from crear_factura_a(:emp, array[:v_pagada], current_date) \gset
+select id as fac2 from crear_factura_a(:emp, array[:v_pagada], public.fecha_local(now())) \gset
 select lives_ok(format($$select marcar_factura_a_depositada(%s)$$, :fac2), 'una factura con todo cobrado se marca igual');
 select is((select count(*)::int from v_movimientos_fondos where factura_a_id = :fac2 and origen = 'deposito'), 0,
   'sin movimiento de dinero (ya entró al vender)');
-select id as fac3 from crear_factura_a(:emp2, array[:v_otra], current_date) \gset
+select id as fac3 from crear_factura_a(:emp2, array[:v_otra], public.fecha_local(now())) \gset
 select is((select id from eliminar_factura_a(:fac3)), :fac3::bigint, 'eliminar_factura_a devuelve la factura quitada');
 select is((select factura_a_id from ventas where id = :v_otra), null::bigint, 'y libera sus ventas');
 select throws_ok(format($$select marcar_factura_a_depositada(%s)$$, :fac3), '22023', 'La factura no existe', 'ya no existe');
@@ -267,11 +267,11 @@ select (registrar_venta(:turno, :servicio, 'transferencia', 'AN222BB', p_cliente
 select anular_venta(:v_an2, 'Cargada por error');
 reset role;
 select pg_temp.como(:'admin');
-select id as fac4 from crear_factura_a(:emp2, array[:v_an], current_date) \gset
+select id as fac4 from crear_factura_a(:emp2, array[:v_an], public.fecha_local(now())) \gset
 select anular_venta(:v_an, 'x');
 select throws_ok(format($$select marcar_factura_a_depositada(%s)$$, :fac4), 'P0001',
   'La factura no tiene ventas sin anular: no hay nada que depositar', 'sin ventas sin anular no hay depósito');
-select throws_ok(format($$select crear_factura_a(%s, array[%s], current_date)$$, :emp2, :v_an2), 'P0001',
+select throws_ok(format($$select crear_factura_a(%s, array[%s], public.fecha_local(now()))$$, :emp2, :v_an2), 'P0001',
   format('La venta #%s está anulada: no se puede facturar', :v_an2), 'una venta anulada no se factura');
 reset role;
 

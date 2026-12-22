@@ -96,7 +96,7 @@ select is((select (d -> 'ventas' -> 0 ->> 'monto')::numeric
   20000.00, 'una transferencia: el total');
 
 -- Depósito posterior: lo en vivo sube, la foto no.
-select id as fac from crear_factura_a(:emp, array[:v_pend], current_date) \gset
+select id as fac from crear_factura_a(:emp, array[:v_pend], public.fecha_local(now())) \gset
 select marcar_factura_a_depositada(:fac);
 select is((select row(ventas_transferencia, ventas_transferencia_pendiente, total_transferencia, total_transferencia_pendiente)::text
            from v_turnos where id = :turno),
@@ -168,18 +168,18 @@ select (registrar_venta(:turno3, :servicio, 'transferencia', 'FA222BB', p_client
   p_empresa_id => :emp, p_transferencia_pagada => false)).id as v_fa2 \gset
 reset role;
 select pg_temp.como(:'admin');
-select throws_ok(format($$select crear_factura_a(%s, array[%s], current_date, p_archivo_path => 'empresa/%s/x.pdf')$$, :emp, :v_fa1, :emp2),
+select throws_ok(format($$select crear_factura_a(%s, array[%s], public.fecha_local(now()), p_archivo_path => 'empresa/%s/x.pdf')$$, :emp, :v_fa1, :emp2),
   '22023', 'El archivo no es de la carpeta de esta empresa: subilo de nuevo desde la factura', 'archivo de otra empresa');
-select throws_ok(format($$select crear_factura_a(%s, array[%s], current_date, p_archivo_path => 'suelto.pdf')$$, :emp, :v_fa1),
+select throws_ok(format($$select crear_factura_a(%s, array[%s], public.fecha_local(now()), p_archivo_path => 'suelto.pdf')$$, :emp, :v_fa1),
   '22023', 'El archivo no es de la carpeta de esta empresa: subilo de nuevo desde la factura', 'archivo fuera de la carpeta');
-select throws_ok(format($$select crear_factura_a(%s, array[%s], current_date, p_archivo_path => 'empresa/%s/')$$, :emp, :v_fa1, :emp),
+select throws_ok(format($$select crear_factura_a(%s, array[%s], public.fecha_local(now()), p_archivo_path => 'empresa/%s/')$$, :emp, :v_fa1, :emp),
   '22023', 'El archivo no es de la carpeta de esta empresa: subilo de nuevo desde la factura', 'solo la carpeta');
-select throws_ok(format($$select crear_factura_a(%s, array[%s], current_date, p_archivo_path => 'empresa/%s/../%s/x.pdf')$$, :emp, :v_fa1, :emp, :emp2),
+select throws_ok(format($$select crear_factura_a(%s, array[%s], public.fecha_local(now()), p_archivo_path => 'empresa/%s/../%s/x.pdf')$$, :emp, :v_fa1, :emp, :emp2),
   '22023', 'El archivo no es de la carpeta de esta empresa: subilo de nuevo desde la factura', 'sin ".." para salir de la carpeta');
-select id as fa1 from crear_factura_a(:emp, array[:v_fa1], current_date, p_archivo_path => 'empresa/' || :emp || '/a.pdf') \gset
-select throws_ok(format($$select crear_factura_a(%s, array[%s], current_date, p_archivo_path => 'empresa/%s/a.pdf')$$, :emp, :v_fa2, :emp),
+select id as fa1 from crear_factura_a(:emp, array[:v_fa1], public.fecha_local(now()), p_archivo_path => 'empresa/' || :emp || '/a.pdf') \gset
+select throws_ok(format($$select crear_factura_a(%s, array[%s], public.fecha_local(now()), p_archivo_path => 'empresa/%s/a.pdf')$$, :emp, :v_fa2, :emp),
   '22023', 'Ese archivo ya está en otra factura: subí uno nuevo', 'el archivo de otra factura');
-select id as fa2 from crear_factura_a(:emp, array[:v_fa2], current_date) \gset
+select id as fa2 from crear_factura_a(:emp, array[:v_fa2], public.fecha_local(now())) \gset
 select throws_ok(format($$select adjuntar_archivo_factura_a(%s, 'empresa/%s/a.pdf')$$, :fa2, :emp),
   '22023', 'Ese archivo ya está en otra factura: subí uno nuevo', 'adjuntar el archivo de otra factura');
 select lives_ok(format($$select adjuntar_archivo_factura_a(%s, 'empresa/%s/a.pdf')$$, :fa1, :emp),
