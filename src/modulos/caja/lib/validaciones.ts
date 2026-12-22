@@ -88,6 +88,18 @@ export function validarEfectivoContado(
   return parsearMonto(texto, { permitirCero: true, nombre: "efectivo contado" });
 }
 
+/**
+ * QR/Móvil anotado al cerrar (migración 71): obligatorio, acepta 0 (no hubo cobros por QR) y las
+ * mismas reglas que el efectivo contado (`cerrar_turno`).
+ */
+export function validarQrContado(
+  texto: string,
+): { valor: number; error?: undefined } | { valor?: undefined; error: string } {
+  if (!texto.trim())
+    return { error: "Anotá cuánto entró por QR/Móvil (0 si no hubo cobros por QR)." };
+  return parsearMonto(texto, { permitirCero: true, nombre: "QR/Móvil contado" });
+}
+
 export interface FormularioAperturaTurno {
   cajaId: string;
   efectivoInicial: string;

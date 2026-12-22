@@ -794,8 +794,9 @@ export function useAbrirTurno() {
 
 /**
  * Solo admin (lo controla la RPC): cierra el turno de una caja con el efectivo que se contó en el cajón
- * (obligatorio, migración 57). Lo contado vuelve a la caja de cambio; la fila devuelta trae
- * `diferencia_cierre` (negativa = faltante), calculada por la BD.
+ * (obligatorio, migración 57) y lo que entró por QR/Móvil (obligatorio, migración 71). Lo contado
+ * vuelve a la caja de cambio; la fila devuelta trae `diferencia_cierre` y `diferencia_qr` (negativas =
+ * faltante), calculadas por la BD.
  */
 export function useCerrarTurno() {
   const invalidar = useInvalidarCaja();
@@ -804,14 +805,18 @@ export function useCerrarTurno() {
       observaciones,
       turnoId,
       efectivoContado,
+      qrContado,
     }: {
       observaciones: string;
       turnoId: number;
       efectivoContado: number;
+      /** Lo que entró por QR/Móvil según el admin (obligatorio, migración 71). */
+      qrContado: number;
     }) => {
       const { data, error } = await supabase.rpc("cerrar_turno", {
         p_turno_id: turnoId,
         p_efectivo_contado: efectivoContado,
+        p_qr_contado: qrContado,
         ...(observaciones && { p_observaciones: observaciones }),
       });
       if (error) throw error;

@@ -2,6 +2,7 @@ import { useEffect, useId, useState, type KeyboardEvent } from "react";
 import { formatearCuit } from "@/compartido/lib/cuit";
 import { mensajeDeError } from "@/compartido/lib/errores";
 import { cn } from "@/compartido/lib/utils";
+import { Button } from "@/compartido/ui/button";
 import { Input } from "@/compartido/ui/input";
 import { Label } from "@/compartido/ui/label";
 import {
@@ -37,14 +38,19 @@ export const AVISO_MARCAR_EMPRESA = "Marcá la empresa con ↓ y apretá Enter."
  * que hay que marcarla (nunca sigue con otra empresa que la buscada). Solo se ofrecen resultados de
  * lo que está escrito ahora: mientras llega la búsqueda nueva, los de la anterior no se muestran ni
  * se pueden elegir. Toma el foco al aparecer. Esc lo maneja la ventana que lo contiene.
+ * "Nueva empresa" (o Alt+N) pide cargar una empresa que no está, con lo escrito como punto de
+ * partida (`crear_empresa`, migración 70: cajero o admin).
  */
 export function BuscadorEmpresa({
   onElegir,
   onSeguir,
+  onNueva,
 }: {
   onElegir: (empresa: EmpresaEncontrada) => void;
   /** Enter con el campo vacío (ej. para seguir con la empresa propuesta). */
   onSeguir: () => void;
+  /** "Nueva empresa" / Alt+N: recibe lo escrito en el buscador. */
+  onNueva: (texto: string) => void;
 }) {
   const id = useId();
   const idLista = `${id}-lista`;
@@ -62,7 +68,10 @@ export function BuscadorEmpresa({
   const marcadaValida = marcada >= 0 && marcada < resultados.length ? marcada : -1;
 
   function manejar(evento: KeyboardEvent<HTMLInputElement>) {
-    if (evento.key === "ArrowDown") {
+    if (evento.altKey && evento.key.toLowerCase() === "n") {
+      evento.preventDefault();
+      onNueva(escrito);
+    } else if (evento.key === "ArrowDown") {
       evento.preventDefault();
       setAvisoMarcar(false);
       // Sin resultados todavía (la búsqueda está en camino), queda marcada la primera que llegue.
@@ -87,7 +96,7 @@ export function BuscadorEmpresa({
   } else if (!corto && alDia && busqueda.isError) {
     estado = mensajeDeError(busqueda.error);
   } else if (!corto && alDia && !busqueda.isFetching && busqueda.isSuccess && !abierta) {
-    estado = `No hay empresas activas con “${escrito}”. Pedile al administrador que la cargue.`;
+    estado = `No hay empresas activas con “${escrito}”. Si es nueva, cargala con “Nueva empresa” (Alt+N).`;
   } else if (avisoMarcar) {
     estado = AVISO_MARCAR_EMPRESA;
   } else if (!corto && !abierta) {
@@ -167,6 +176,23 @@ export function BuscadorEmpresa({
           </li>
         ))}
       </ul>
+      <Button
+        type="button"
+        variant="outline"
+        size="lg"
+        className="self-start text-base"
+        // Fuera del Tab: del buscador, Tab sigue yendo a "¿Ya depositó?". Con teclado, Alt+N.
+        tabIndex={-1}
+        onMouseDown={(e) => {
+          // Que el input no pierda el foco antes del clic.
+          e.preventDefault();
+        }}
+        onClick={() => {
+          onNueva(escrito);
+        }}
+      >
+        Nueva empresa (Alt+N)
+      </Button>
     </div>
   );
 }

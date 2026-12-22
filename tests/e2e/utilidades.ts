@@ -40,6 +40,20 @@ export function efectivoEsperadoLocal(caja: string): string {
   return Number(fila.esperado).toFixed(2).replace(".", ",");
 }
 
+/**
+ * QR/Móvil que espera el sistema en el turno abierto de `caja` (`v_turnos.ventas_qr`, migración 71),
+ * en formato argentino: lo que anota `cerrarTurnoDesdeBarra` si no se le pasa `qr`.
+ */
+export function qrEsperadoLocal(caja: string): string {
+  const literal = `'${caja.replace(/'/g, "''")}'`;
+  const fila = consultaLocal<{ esperado: string | number }>(
+    `select v.ventas_qr as esperado from public.v_turnos v
+     where v.caja_nombre = ${literal} and v.abierto`,
+  ).at(0);
+  if (!fila) throw new Error(`La caja "${caja}" no tiene un turno abierto`);
+  return Number(fila.esperado).toFixed(2).replace(".", ",");
+}
+
 export const ADMIN = { email: "admin@vtv.local", password: "admin1234" };
 export const CAJERO = { email: "cajero@vtv.local", password: "cajero1234" };
 
@@ -121,27 +135,32 @@ export async function cerrarTurnoDesdeBarra(
     caja,
     observaciones = "",
     contado,
+    qr,
   }: {
     caja: string;
     observaciones?: string;
     /** Efectivo contado en el cajón (obligatorio en la app). Sin él, cuenta lo que espera el sistema. */
     contado?: string;
+    /** QR/Móvil anotado (obligatorio, migración 71). Sin él, anota lo que espera el sistema. */
+    qr?: string;
   },
 ) {
   const conteo = contado ?? efectivoEsperadoLocal(caja);
+  const conteoQr = qr ?? qrEsperadoLocal(caja);
   await page.getByRole("banner").getByRole("button", { name: "Cerrar turno" }).click();
   const dialogo = page.getByRole("dialog", { name: "Cerrar turno" });
   await opcionTurno(dialogo, caja).check();
   await dialogo.getByLabel("Efectivo contado en la caja ($)").fill(conteo);
+  await dialogo.getByLabel("Entró por QR/Móvil ($)").fill(conteoQr);
   if (observaciones) await dialogo.getByLabel("Observaciones (opcional)").fill(observaciones);
   await dialogo.getByRole("button", { name: "Cerrar turno" }).click();
   await expect(
     page.getByText(
-      contado === undefined
-        ? `Turno de ${caja} cerrado: el efectivo cuadra`
-        : `Turno de ${caja} cerrado:`,
+      contado === undefined && qr === undefined
+        ? `Turno de ${caja} cerrado: el efectivo y el QR/Móvil cuadran`
+        : `Turno de ${caja} cerrado`,
       {
-        exact: contado === undefined,
+        exact: contado === undefined && qr === undefined,
       },
     ),
   ).toBeVisible();

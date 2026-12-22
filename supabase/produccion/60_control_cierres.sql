@@ -8,6 +8,7 @@
     --     los gastos que no estaban anulados al cerrar; y lo que salió y volvió de la caja de cambio
     --     (queda lo contado al cerrar: el cierre por lo esperado más el faltante o sobrante de caja;
     --     un faltante o sobrante del conteo no es un error del sistema).
+    --     El QR/Móvil anotado al cerrar (migración 71) tampoco: su diferencia va aparte en Fondos.
     --   · Cada venta: sus pagos suman el precio.
     --   · Caja de cambio: el saldo es la suma de su libro, ningún saldo negativo y cada movimiento parte
     --     del saldo del anterior.

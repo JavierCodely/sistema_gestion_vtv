@@ -41,7 +41,7 @@ select is((select row(precio, servicio_nombre, empresa_id, cobrada_en is not nul
 select id as fac from crear_factura_a(:emp, array[:v_pend], public.fecha_local(now()), '0001-00000033') \gset
 select is((select row(factura_a_id, factura_numero, factura_depositada)::text from ventas_transferencia_de_turno(:turno) where id = :v_pend),
   row(:fac, '0001-00000033', false)::text, 'con la factura A (sin depositar)');
-select cerrar_turno(:turno, efectivo_en_caja_de_turno(:turno));
+select cerrar_turno(:turno, efectivo_en_caja_de_turno(:turno), (select ventas_qr from v_turnos where id = :turno));
 select is((select count(*)::int from ventas_transferencia_de_turno(:turno)), 3, 'también de un turno cerrado');
 select throws_ok('select * from ventas_transferencia_de_turno(null)', '22023', 'Elegí el turno', 'sin turno');
 select throws_ok('select * from ventas_transferencia_de_turno(99999999)', '22023', 'El turno elegido no existe', 'turno inexistente');

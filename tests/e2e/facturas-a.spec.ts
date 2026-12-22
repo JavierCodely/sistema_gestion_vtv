@@ -224,3 +224,123 @@ test("facturas A: el cajero vende por transferencia a una empresa con el teclado
   await expect(detalle).toContainText("Sin comprobante");
   await expect(detalle.getByRole("row").filter({ hasText: patente })).toHaveCount(2);
 });
+
+test("empresa nueva desde la caja (migración 70): el cajero no la encuentra, la carga con Alt+N (razón social y CUIT) y le vende; el admin la ve en Facturas A", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(150_000);
+  const sufijo = unico();
+  const caja = `Caja empresa nueva ${sufijo}`;
+  const categoria = `Cat empresa nueva ${sufijo}`;
+  const servicio = `Servicio empresa nueva ${sufijo}`;
+  const razonSocial = `Fletes Nuevos ${sufijo.slice(-6)}`;
+  const cuit = cuitAlAzar();
+  const patente = `EN${sufijo.slice(-5)}`;
+
+  // --- Admin: caja, servicio de $ 15.000 (sin hoja) y la caja abierta; la empresa NO se carga
+  await ingresar(page, ADMIN);
+  await expect(page).toHaveURL("/admin");
+  await page.goto("/admin/cajas");
+  await page.getByRole("button", { name: "Nueva caja" }).click();
+  const nuevaCaja = page.getByRole("dialog", { name: "Nueva caja" });
+  await nuevaCaja.getByLabel("Nombre").fill(caja);
+  await nuevaCaja.getByRole("button", { name: "Crear caja" }).click();
+  await expect(page.getByText(`Caja “${caja}” creada`)).toBeVisible();
+
+  await page.goto("/admin/servicios");
+  await page.getByRole("button", { name: "Nueva categoría" }).click();
+  const nuevaCategoria = page.getByRole("dialog", { name: "Nueva categoría" });
+  await nuevaCategoria.getByLabel("Nombre").fill(categoria);
+  await nuevaCategoria.getByRole("button", { name: "Crear categoría" }).click();
+  await expect(page.getByText(`Categoría “${categoria}” creada`)).toBeVisible();
+  await page.getByRole("button", { name: "Nuevo servicio" }).click();
+  const nuevoServicio = page.getByRole("dialog", { name: "Nuevo servicio" });
+  await nuevoServicio.getByLabel("Nombre").fill(servicio);
+  await elegir(page, nuevoServicio, "Categoría", categoria);
+  await nuevoServicio.getByLabel("Precio ($)").fill("15.000");
+  await nuevoServicio.getByLabel("Usa hoja de certificado").click();
+  await nuevoServicio.getByRole("button", { name: "Crear servicio" }).click();
+  await expect(page.getByText(`Servicio “${servicio}” creado`)).toBeVisible();
+
+  await ingresarEfectivo(page, "5.000", `Cambio ${sufijo}`);
+  await abrirTurnoComoAdmin(page, { caja, efectivo: "5.000" });
+
+  // --- Cajero: Transferencia → Factura A → no la encuentra → Alt+N → CUIT → Enter → Enter → Enter
+  const contextoCajero = await browser.newContext();
+  const pc = await contextoCajero.newPage();
+  await ingresar(pc, CAJERO);
+  await expect(pc).toHaveURL("/caja");
+  await trabajarEnCaja(pc, caja);
+  await escribirPatente(pc, patente);
+  await pc
+    .getByRole("listbox", { name: "2. Categoría" })
+    .getByRole("option", { name: categoria, exact: true })
+    .click();
+  await pc
+    .getByRole("listbox", { name: /^3\. Servicio/ })
+    .getByRole("option", { name: new RegExp(`^${servicio}`) })
+    .click();
+  await expect(pc.getByRole("listbox", { name: "4. Medio de pago" })).toBeFocused();
+  await pc.keyboard.press("3");
+  await pc.keyboard.press("Enter");
+  const dialogo = pc.getByTestId("dialogo-transferencia");
+  await expect(dialogo.getByRole("listbox", { name: "¿Quién paga?" })).toBeFocused();
+  await pc.keyboard.press("2");
+  await pc.keyboard.press("Enter");
+  await expect(
+    dialogo.getByRole("combobox", { name: "Buscar empresa (razón social o CUIT)" }),
+  ).toBeFocused();
+  await pc.keyboard.type(razonSocial);
+  await expect(dialogo.getByText(/^No hay empresas activas con/)).toBeVisible();
+  await pc.keyboard.press("Alt+n");
+  const formulario = dialogo.getByTestId("nueva-empresa");
+  await expect(formulario.getByLabel("Razón social")).toHaveValue(razonSocial);
+  await expect(formulario.getByLabel("CUIT")).toBeFocused();
+  await pc.keyboard.type(cuit);
+  await pc.keyboard.press("Enter");
+  const elegida = dialogo.getByTestId("empresa-elegida");
+  await expect(elegida).toContainText("Empresa nueva (recién cargada)");
+  await expect(elegida).toContainText(razonSocial);
+  await pc.keyboard.press("Enter");
+  await expect(pc.getByTestId("pago-transferencia")).toHaveText("Pendiente de cobro");
+  await confirmarVenta(pc, patente);
+  const ultima = pc.getByTestId("ultima-venta");
+  await expect(ultima).toContainText(razonSocial);
+  await expect(ultima).toContainText("Pendiente de cobro");
+
+  // --- La misma empresa ya no se puede cargar de nuevo: la base avisa cuál es
+  await escribirPatente(pc, `${patente}B`);
+  await pc
+    .getByRole("listbox", { name: "2. Categoría" })
+    .getByRole("option", { name: categoria, exact: true })
+    .click();
+  await pc
+    .getByRole("listbox", { name: /^3\. Servicio/ })
+    .getByRole("option", { name: new RegExp(`^${servicio}`) })
+    .click();
+  await pc.keyboard.press("3");
+  await pc.keyboard.press("Enter");
+  await pc.keyboard.press("2");
+  await pc.keyboard.press("Enter");
+  await expect(
+    dialogo.getByRole("combobox", { name: "Buscar empresa (razón social o CUIT)" }),
+  ).toBeFocused();
+  await pc.keyboard.press("Alt+n");
+  await formulario.getByLabel("Razón social").fill("Otra Razón Social SA");
+  await formulario.getByLabel("CUIT").fill(cuit);
+  await formulario.getByRole("button", { name: "Guardar empresa (Enter)" }).click();
+  await expect(formulario.getByRole("alert")).toHaveText(
+    `Ya existe la empresa ${razonSocial} con ese CUIT: buscala por el CUIT`,
+  );
+  await contextoCajero.close();
+
+  // --- Admin: la empresa aparece en Facturas A debiendo la venta pendiente
+  await page.goto("/admin/facturas-a");
+  const deudora = page.getByTestId(/^empresa-deudora-\d+$/).filter({ hasText: razonSocial });
+  await expect(deudora).toBeVisible();
+  await expect(deudora).toContainText(/\$\s?15\.000,00/);
+
+  await page.goto("/admin/ventas");
+  await cerrarTurnoDesdeBarra(page, { caja });
+});

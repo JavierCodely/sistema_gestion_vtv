@@ -17,7 +17,7 @@ select is(
   (select array_agg(p.oid::regprocedure::text order by p.proname) from pg_proc p
    where p.pronamespace = 'public'::regnamespace
      and p.proname in ('abrir_turno', 'cerrar_turno', 'registrar_venta', 'registrar_gasto', 'cajas_para_turno')),
-  array['abrir_turno(bigint,numeric)', 'cajas_para_turno()', 'cerrar_turno(bigint,numeric,text)',
+  array['abrir_turno(bigint,numeric)', 'cajas_para_turno()', 'cerrar_turno(bigint,numeric,numeric,text)',
         'registrar_gasto(bigint,numeric,fuente_fondos,text,bigint)',
         'registrar_venta(bigint,bigint,medio_pago,text,jsonb,bigint,numeric,boolean,boolean,bigint,cliente_transferencia,bigint,boolean)'],
   'abrir_turno, cerrar_turno, registrar_venta, registrar_gasto y cajas_para_turno tienen una sola firma (la nueva)');
@@ -152,12 +152,12 @@ reset role;
 
 -- Cerrar: solo el admin, con el turno explícito -------------------------------------------------------
 select pg_temp.como(:'cajero');
-select throws_ok(format('select cerrar_turno(%s, 0)', :turno2), '42501', null, 'un cajero no cierra un turno');
+select throws_ok(format('select cerrar_turno(%s, 0, 0)', :turno2), '42501', null, 'un cajero no cierra un turno');
 reset role;
 select is((select cerrado_en from turnos where id = :turno2), null, 'la caja sigue abierta');
 select pg_temp.como(:'admin');
 select saldo as saldo_antes from caja_efectivo \gset
-select lives_ok(format('select cerrar_turno(%s, efectivo_en_caja_de_turno(%s), %L)', :turno2, :turno2, 'Fin de la caja 2'),
+select lives_ok(format('select cerrar_turno(%s, efectivo_en_caja_de_turno(%s), 0, %L)', :turno2, :turno2, 'Fin de la caja 2'),
   'el admin cierra el turno');
 reset role;
 select is((select row(observaciones, efectivo_cierre, total_gastos, cantidad_ventas)::text from turnos where id = :turno2),
@@ -204,7 +204,7 @@ select pg_temp.como(:'admin');
 select is((select atendido_por from v_turnos where id = :turno_viejo),
   array['Carla Gómez', 'Usuario cajero3@test.local'],
   'v_turnos lista al cajero asignado (historia) y a quien vendió');
-select lives_ok(format('select cerrar_turno(%s, efectivo_en_caja_de_turno(%s))', :turno_viejo, :turno_viejo),
+select lives_ok(format('select cerrar_turno(%s, efectivo_en_caja_de_turno(%s), 0)', :turno_viejo, :turno_viejo),
   'y lo cierra el admin');
 reset role;
 

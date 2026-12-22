@@ -60,7 +60,7 @@ select is((select row(transferencia_cantidad, transferencia_total, transferencia
   row(1, 20000.00, 1, 20000.00)::text, 'certificados y servicios (admin): transferencia cobrada y pendiente aparte');
 
 -- Cierre (el admin) y después las anulaciones, en el orden real.
-select cerrar_turno(:turno, efectivo_en_caja_de_turno(:turno));
+select cerrar_turno(:turno, efectivo_en_caja_de_turno(:turno), (select ventas_qr from v_turnos where id = :turno));
 select is((select row(total_qr, total_transferencia, total_transferencia_pendiente, total_gastos)::text from turnos where id = :turno),
   row(35000.00, 20000.00, 20000.00, 300.00)::text, 'la foto del cierre: transferencia cobrada y pendiente aparte');
 select is((select row(total_transferencia, total_transferencia_pendiente)::text from v_turnos where id = :turno),
@@ -122,7 +122,7 @@ reset role;
 select pg_temp.como(:'admin');
 select registrar_gasto(:categoria_gasto, 100, 'efectivo', 'Se lleva el inicial', :turno2);
 select is(efectivo_en_caja_de_turno(:turno2), 0.00::numeric, 'cajón en $ 0');
-select cerrar_turno(:turno2, 0);
+select cerrar_turno(:turno2, 0, (select ventas_qr from v_turnos where id = :turno2));
 select is((select cerrado_por from turnos where id = :turno2), :'admin'::uuid,
   'cerrar_turno guarda cerrado_por aunque no haya ningún movimiento de cierre');
 select is((select count(*)::int from movimientos_efectivo where turno_id = :turno2 and tipo::text in ('cierre_turno','faltante_cierre','sobrante_cierre')),

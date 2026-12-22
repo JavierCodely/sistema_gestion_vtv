@@ -109,6 +109,14 @@ describe("Fondos › Transferencia: de qué es cada movimiento", () => {
     );
     expect(nombreOrigen("venta", "venta:0000000000000000001:qr")).toBe("Venta por QR/Móvil");
     expect(nombreOrigen("cierre_turno", "efectivo:1")).toBe("Cierre de turno");
+    // El QR/Móvil anotado al cerrar que no cuadró (migración 71) y el del efectivo (58).
+    expect(nombreOrigen("faltante_cierre", "diferencia_qr:0000000000000000004")).toBe(
+      "Faltante de QR/Móvil",
+    );
+    expect(nombreOrigen("sobrante_cierre", "diferencia_qr:0000000000000000004")).toBe(
+      "Sobrante de QR/Móvil",
+    );
+    expect(nombreOrigen("faltante_cierre", "efectivo:9")).toBe("Faltante de caja");
   });
 
   it("un depósito abre la empresa, la factura con su archivo y comprobante y las ventas", async () => {

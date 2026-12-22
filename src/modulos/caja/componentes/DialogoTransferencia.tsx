@@ -9,12 +9,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/compartido/ui/dialog";
-import type { EmpresaEncontrada } from "@/modulos/empresas/api/empresas";
+import { useCrearEmpresa, type EmpresaEncontrada } from "@/modulos/empresas/api/empresas";
+import { FormularioNuevaEmpresa } from "@/modulos/empresas/componentes/FormularioNuevaEmpresa";
+import {
+  empresaNuevaDesdeBusqueda,
+  type DatosEmpresaNueva,
+} from "@/modulos/empresas/lib/validaciones";
 import { textoPago, type EleccionTransferencia } from "../lib/transferencia";
 import { BuscadorEmpresa } from "./BuscadorEmpresa";
 import { ListaOpciones } from "./ListaOpciones";
 
-type Etapa = "cliente" | "empresa";
+type Etapa = "cliente" | "empresa" | "nueva";
 
 /** Una opción del "¿Ya depositó?": botón de radio grande. */
 function OpcionPago({
@@ -63,6 +68,10 @@ function OpcionPago({
  * Enter sigue con ella; escribir busca otra, y con algo escrito Enter solo elige la marcada.
  * La propuesta puede llegar después de abrir la ventana (se lee en segundo plano): si todavía no
  * se eligió ninguna empresa, se toma apenas llega. Esc vuelve al paso anterior (de la empresa a quién paga; de ahí, al medio).
+ * Si la empresa no está cargada, "Nueva empresa" (Alt+N) pide razón social y CUIT (con lo escrito
+ * en el buscador) y la crea (`crear_empresa`, migración 70; cajero o admin): queda elegida como
+ * "Empresa nueva" y Enter sigue con ella. Esc desde ahí vuelve al buscador; mientras se guarda, la
+ * ventana no se cierra.
  */
 export function DialogoTransferencia({
   precio,
@@ -102,6 +111,9 @@ export function DialogoTransferencia({
     inicial?.cliente.cliente === "empresa" ? inicial.cliente.pagada : false,
   );
   const [aviso, setAviso] = useState<string | null>(null);
+  const [inicialNueva, setInicialNueva] = useState({ razonSocial: "", cuit: "" });
+  const [nuevaId, setNuevaId] = useState<number | null>(null);
+  const crearEmpresa = useCrearEmpresa();
   const opcionPendiente = useRef<HTMLButtonElement>(null);
   const opcionPagada = useRef<HTMLButtonElement>(null);
 
@@ -117,8 +129,20 @@ export function DialogoTransferencia({
     });
   }
 
+  async function guardarNueva(datos: DatosEmpresaNueva): Promise<EmpresaEncontrada> {
+    const creada = await crearEmpresa.mutateAsync(datos);
+    setEmpresa(creada);
+    setNuevaId(creada.id);
+    setAviso(null);
+    setEtapa("empresa");
+    return creada;
+  }
+
   function volver() {
-    if (etapa === "empresa") {
+    if (crearEmpresa.isPending) return;
+    if (etapa === "nueva") {
+      setEtapa("empresa");
+    } else if (etapa === "empresa") {
       setAviso(null);
       setEtapa("cliente");
     } else {
@@ -131,7 +155,8 @@ export function DialogoTransferencia({
       open
       onOpenChange={(abierta) => {
         // La X o un clic afuera: vuelve al medio de pago.
-        if (!abierta) onVolver();
+        // No mientras se guarda una empresa nueva.
+        if (!abierta && !crearEmpresa.isPending) onVolver();
       }}
     >
       <DialogContent
@@ -160,7 +185,9 @@ export function DialogoTransferencia({
           <DialogDescription className="text-base">
             {etapa === "cliente"
               ? "¿Quién paga la transferencia bancaria?"
-              : "Factura A: elegí la empresa y si ya depositó."}
+              : etapa === "nueva"
+                ? "Nueva empresa: razón social y CUIT. El administrador completa el resto."
+                : "Factura A: elegí la empresa y si ya depositó."}
           </DialogDescription>
         </DialogHeader>
 
@@ -185,6 +212,13 @@ export function DialogoTransferencia({
               }
             }}
           />
+        ) : etapa === "nueva" ? (
+          <FormularioNuevaEmpresa
+            inicial={inicialNueva}
+            guardando={crearEmpresa.isPending}
+            onGuardar={guardarNueva}
+            onCancelar={volver}
+          />
         ) : (
           <div className="flex flex-col gap-4">
             {empresa && (
@@ -194,9 +228,11 @@ export function DialogoTransferencia({
                 aria-live="polite"
               >
                 <p className="text-base text-muted-foreground">
-                  {propuesta?.id === empresa.id
-                    ? "Última empresa de esta patente"
-                    : "Empresa elegida"}
+                  {nuevaId === empresa.id
+                    ? "Empresa nueva (recién cargada)"
+                    : propuesta?.id === empresa.id
+                      ? "Última empresa de esta patente"
+                      : "Empresa elegida"}
                 </p>
                 <p className="text-2xl font-bold">{empresa.razon_social}</p>
                 <p className="text-lg tabular-nums">CUIT {formatearCuit(empresa.cuit)}</p>
@@ -213,6 +249,11 @@ export function DialogoTransferencia({
               }}
               onSeguir={() => {
                 confirmarEmpresa(empresa);
+              }}
+              onNueva={(texto) => {
+                setAviso(null);
+                setInicialNueva(empresaNuevaDesdeBusqueda(texto));
+                setEtapa("nueva");
               }}
             />
             {aviso && (

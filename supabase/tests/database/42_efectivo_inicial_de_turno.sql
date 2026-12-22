@@ -24,7 +24,7 @@ reset role;
 
 select pg_temp.como(:'admin');
 select is(efectivo_inicial_de_turno(:turno), 100.00::numeric, 'el admin también, atendiendo la caja');
-select cerrar_turno(:turno, efectivo_en_caja_de_turno(:turno));
+select cerrar_turno(:turno, efectivo_en_caja_de_turno(:turno), (select ventas_qr from v_turnos where id = :turno));
 reset role;
 
 select pg_temp.como(:'cajero');

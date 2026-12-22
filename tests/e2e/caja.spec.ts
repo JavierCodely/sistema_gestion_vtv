@@ -268,10 +268,20 @@ test("turno completo: el admin abre la caja con efectivo inicial, el cajero vend
   await expect(
     cierre.getByText("Contá el efectivo de la caja e ingresá cuánto hay."),
   ).toBeVisible();
+  await expect(
+    cierre.getByText("Anotá cuánto entró por QR/Móvil (0 si no hubo cobros por QR)."),
+  ).toBeVisible();
   await cierre.getByLabel("Efectivo contado en la caja ($)").fill("34.500");
   await expect(cierre.getByTestId("cierre-diferencia")).toHaveText(/^Faltan \$\s?500,00$/);
+  // Sin ventas por QR: se esperan $ 0 y se anotan $ 1.000 (sobrante de QR, migración 71).
+  await cierre.getByLabel("Entró por QR/Móvil ($)").fill("1.000");
+  await expect(cierre.getByTestId("cierre-diferencia-qr")).toHaveText(/^Sobran \$\s?1\.000,00$/);
   await cierre.getByRole("button", { name: "Cerrar turno" }).click();
-  await expect(page.getByText(/^Turno cerrado: faltan \$\s?500,00$/)).toBeVisible();
+  await expect(
+    page.getByText(
+      /^Turno cerrado · efectivo: faltan \$\s?500,00 · QR\/Móvil: sobran \$\s?1\.000,00$/,
+    ),
+  ).toBeVisible();
 
   // --- Admin: el turno figura cerrado, con las observaciones, lo esperado, lo contado y el faltante
   await page.reload();
@@ -281,6 +291,7 @@ test("turno completo: el admin abre la caja con efectivo inicial, el cajero vend
   await expect(page.getByText("Efectivo contado y devuelto")).toBeVisible();
   await expect(page.getByTestId("efectivo-en-caja")).toHaveText(/34\.500,00/);
   await expect(page.getByTestId("diferencia-cierre")).toHaveText(/^Faltan \$\s?500,00$/);
+  await expect(page.getByTestId("diferencia-qr")).toHaveText(/^Sobran \$\s?1\.000,00$/);
 
   // --- Fondos › Efectivo: el cierre entra por lo esperado y el faltante sale aparte
   await page.goto("/admin/fondos?pestana=efectivo");
@@ -291,6 +302,14 @@ test("turno completo: el admin abre la caja con efectivo inicial, el cajero vend
   await expect(faltante).toContainText(
     /se esperaban \$\s?35\.000,00 y se contaron \$\s?34\.500,00/,
   );
+
+  // --- Fondos › Transferencia: el sobrante de QR/Móvil entra aparte (migración 71)
+  await page.goto("/admin/fondos?pestana=transferencia");
+  const sobranteQr = page
+    .getByRole("row")
+    .filter({ hasText: "Sobrante de QR/Móvil" })
+    .filter({ hasText: caja });
+  await expect(sobranteQr).toContainText("1.000,00");
 
   // --- La caja se vuelve a abrir; el admin la cierra mientras el cajero trabaja en ella
   await abrirTurnoComoAdmin(page, { caja, efectivo: "5.000" });
@@ -305,8 +324,9 @@ test("turno completo: el admin abre la caja con efectivo inicial, el cajero vend
   await page.getByRole("button", { name: "Cerrar este turno" }).click();
   const cierreAdmin = page.getByRole("dialog", { name: "Cerrar turno" });
   await cierreAdmin.getByLabel("Efectivo contado en la caja ($)").fill("5.000");
+  await cierreAdmin.getByLabel("Entró por QR/Móvil ($)").fill("0");
   await cierreAdmin.getByRole("button", { name: "Cerrar turno" }).click();
-  await expect(page.getByText("Turno cerrado: el efectivo cuadra")).toBeVisible();
+  await expect(page.getByText("Turno cerrado: el efectivo y el QR/Móvil cuadran")).toBeVisible();
   // El cajero, sin recargar, intenta vender: la BD lo rechaza y la pantalla vuelve a la elección
   // de caja con el aviso (sin la venta).
   await iniciarVentaEnCaja(pc, { categoria, servicio, medio: "Efectivo" });

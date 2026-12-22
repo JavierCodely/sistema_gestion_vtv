@@ -124,7 +124,7 @@ select pg_temp.abrir_turno_para(:'admin', :'cajero', :caja) as turno1 \gset
 select registrar_venta(:turno1, :servicio, 'qr', p_patente => $p$AB123CD$p$);
 reset role;
 select pg_temp.como(:'admin');
-select cerrar_turno(:turno1, efectivo_en_caja_de_turno(:turno1));
+select cerrar_turno(:turno1, efectivo_en_caja_de_turno(:turno1), (select ventas_qr from v_turnos where id = :turno1));
 reset role;
 select pg_temp.abrir_turno_para(:'admin', :'cajero2', :caja2) as turno2 \gset
 select is((select count(*)::int from ventas where turno_id = :turno1), 0, 'un cajero no ve ventas de turnos cerrados');

@@ -112,6 +112,19 @@ function EfectivoDeCaja({ turno }: { turno: Turno }) {
                 testId="diferencia-cierre"
               />
             </p>
+            <p className="text-sm">
+              <span className="text-muted-foreground">
+                QR/Móvil al cerrar: esperado {formatearMoneda(turno.total_qr)}
+                {turno.qr_contado !== null && <> · anotado {formatearMoneda(turno.qr_contado)}</>}
+                {" · "}
+              </span>
+              <DiferenciaCierre
+                abierto={false}
+                contado={turno.qr_contado}
+                diferencia={turno.diferencia_qr}
+                testId="diferencia-qr"
+              />
+            </p>
             <DatosEfectivo
               titulo="Hoy, sin anuladas"
               filas={[

@@ -7,28 +7,28 @@ select plan(30);
 
 select * from pg_temp.escenario() \gset
 
-select ok(has_function_privilege('authenticated', 'public.cerrar_turno(bigint, numeric, text)', 'execute')
-  and not has_function_privilege('anon', 'public.cerrar_turno(bigint, numeric, text)', 'execute'),
+select ok(has_function_privilege('authenticated', 'public.cerrar_turno(bigint, numeric, numeric, text)', 'execute')
+  and not has_function_privilege('anon', 'public.cerrar_turno(bigint, numeric, numeric, text)', 'execute'),
   'cerrar_turno con conteo: authenticated sí, anon no');
 select is((select array_agg(p.oid::regprocedure::text) from pg_proc p
            where p.pronamespace = 'public'::regnamespace and p.proname = 'cerrar_turno'),
-  array['cerrar_turno(bigint,numeric,text)'], 'la firma sin conteo ya no existe');
+  array['cerrar_turno(bigint,numeric,numeric,text)'], 'la firma sin conteo ya no existe');
 
 -- Turno con efectivo inicial 100 y una venta de 20.000 en efectivo: se esperan 20.100.
 select pg_temp.abrir_turno_para(:'admin', :'cajero', :caja, 100) as turno \gset
 select registrar_venta(:turno, :servicio, 'efectivo', 'CC111AA');
-select throws_ok(format('select cerrar_turno(%s, 20100)', :turno), '42501', null,
+select throws_ok(format('select cerrar_turno(%s, 20100, 0)', :turno), '42501', null,
   'el cajero no cierra (aunque cuente)');
 reset role;
 
 select pg_temp.como(:'admin');
-select throws_ok(format('select cerrar_turno(%s, null)', :turno), '22023',
+select throws_ok(format('select cerrar_turno(%s, null, 0)', :turno), '22023',
   'Contá el efectivo de la caja e ingresá cuánto hay', 'sin conteo no se cierra');
-select throws_ok(format('select cerrar_turno(%s, -1)', :turno), '22023', 'El efectivo contado no puede ser negativo',
+select throws_ok(format('select cerrar_turno(%s, -1, 0)', :turno), '22023', 'El efectivo contado no puede ser negativo',
   'un conteo negativo se rechaza');
-select throws_ok(format('select cerrar_turno(%s, 10.005)', :turno), '22023', null,
+select throws_ok(format('select cerrar_turno(%s, 10.005, 0)', :turno), '22023', null,
   'más de dos decimales se rechaza');
-select throws_ok(format('select cerrar_turno(%s, %L::numeric)', :turno, 'NaN'), '22023', null,
+select throws_ok(format('select cerrar_turno(%s, %L::numeric, 0)', :turno, 'NaN'), '22023', null,
   'NaN se rechaza');
 reset role;
 select is((select cerrado_en from turnos where id = :turno), null, 'tras los rechazos el turno sigue abierto');
@@ -36,7 +36,7 @@ select is((select cerrado_en from turnos where id = :turno), null, 'tras los rec
 -- Faltante: contó 19.600 de 20.100.
 select saldo as saldo_antes from caja_efectivo \gset
 select pg_temp.como(:'admin');
-select lives_ok(format('select cerrar_turno(%s, 19600, %L)', :turno, 'Faltan 500'),
+select lives_ok(format('select cerrar_turno(%s, 19600, 0, %L)', :turno, 'Faltan 500'),
   'el admin cierra con el conteo');
 select is(efectivo_esperado, 20100.00::numeric, 'v_turnos: lo esperado') from v_turnos where id = :turno;
 select is(efectivo_contado, 19600.00::numeric, 'v_turnos: lo contado') from v_turnos where id = :turno;
@@ -75,7 +75,7 @@ select pg_temp.abrir_turno_para(:'admin', :'cajero', :caja, 100) as turno2 \gset
 reset role;
 select saldo as saldo_antes2 from caja_efectivo \gset
 select pg_temp.como(:'admin');
-select cerrar_turno(:turno2, 150.5);
+select cerrar_turno(:turno2, 150.5, (select ventas_qr from v_turnos where id = :turno2));
 reset role;
 select is((select diferencia_cierre from turnos where id = :turno2), 50.50::numeric, 'sobrante positivo');
 select is((select array_agg(row(tipo, monto)::text order by id) from movimientos_efectivo
@@ -93,7 +93,7 @@ reset role;
 select pg_temp.abrir_turno_para(:'admin', :'cajero', :caja, 100) as turno3 \gset
 reset role;
 select pg_temp.como(:'admin');
-select cerrar_turno(:turno3, 100);
+select cerrar_turno(:turno3, 100, (select ventas_qr from v_turnos where id = :turno3));
 reset role;
 select is((select diferencia_cierre from turnos where id = :turno3), 0.00::numeric, 'cuadra: diferencia 0');
 select is((select array_agg(row(tipo, nota)::text) from movimientos_efectivo
@@ -106,7 +106,7 @@ select pg_temp.abrir_turno_para(:'admin', :'cajero', :caja, 100) as turno4 \gset
 reset role;
 select saldo as saldo_antes4 from caja_efectivo \gset
 select pg_temp.como(:'admin');
-select lives_ok(format('select cerrar_turno(%s, 0)', :turno4), 'se puede cerrar con el cajón vacío');
+select lives_ok(format('select cerrar_turno(%s, 0, 0)', :turno4), 'se puede cerrar con el cajón vacío');
 reset role;
 select is((select diferencia_cierre from turnos where id = :turno4), -100.00::numeric, 'faltante de todo');
 select is((select array_agg(row(tipo, monto)::text order by id) from movimientos_efectivo

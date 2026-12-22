@@ -167,6 +167,7 @@ describe("barra fija del admin", () => {
       within(dialogo).getByLabelText("Efectivo contado en la caja ($)"),
       "12.000",
     );
+    await userEvent.type(within(dialogo).getByLabelText("Entró por QR/Móvil ($)"), "0");
     await userEvent.type(within(dialogo).getByLabelText("Observaciones (opcional)"), "Cierre");
     await userEvent.click(within(dialogo).getByRole("button", { name: "Cerrar turno" }));
     await waitFor(() => {
@@ -174,10 +175,13 @@ describe("barra fija del admin", () => {
         p_observaciones: "Cierre",
         p_turno_id: 4,
         p_efectivo_contado: 12000,
+        p_qr_contado: 0,
       });
     });
     await waitFor(() => {
-      expect(toast.success).toHaveBeenCalledWith("Turno de Caja 1 cerrado: el efectivo cuadra");
+      expect(toast.success).toHaveBeenCalledWith(
+        "Turno de Caja 1 cerrado: el efectivo y el QR/Móvil cuadran",
+      );
     });
   });
 

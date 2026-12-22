@@ -138,11 +138,17 @@ describe("abrir y cerrar turno: lo que vuelven a leer", () => {
     responderRpc("cerrar_turno", { data: { id: 9, diferencia_cierre: 0 } });
     const { result, invalidadas } = conCliente(() => useCerrarTurno());
     await act(() =>
-      result.current.mutateAsync({ turnoId: 9, observaciones: "Todo bien", efectivoContado: 1200 }),
+      result.current.mutateAsync({
+        turnoId: 9,
+        observaciones: "Todo bien",
+        efectivoContado: 1200,
+        qrContado: 0,
+      }),
     );
     expect(argumentosRpc("cerrar_turno")).toEqual({
       p_turno_id: 9,
       p_efectivo_contado: 1200,
+      p_qr_contado: 0,
       p_observaciones: "Todo bien",
     });
     expect(invalidadas()).toEqual(expect.arrayContaining(TURNOS_Y_EFECTIVO));

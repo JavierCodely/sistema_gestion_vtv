@@ -12,6 +12,7 @@ import {
   responder,
   responderRpc,
   responderRpcEnCurso,
+  supabaseFalso,
 } from "@tests/soporte/supabase-falso";
 
 vi.mock("@/compartido/lib/supabase", async () => ({
@@ -343,5 +344,126 @@ describe("Venta por transferencia bancaria", () => {
     await waitFor(() => {
       expect(argumentosRpc("registrar_venta")).toMatchObject({ p_empresa_id: 3 });
     });
+  });
+});
+
+describe("Empresa nueva desde la caja (migración 70)", () => {
+  const NUEVA = { id: 9, razon_social: "Logística Andina SA", cuit: "30710000030" };
+
+  /** Hasta el buscador de Factura A con `texto` escrito y sin resultados. */
+  async function hastaElBuscadorSinResultados(texto: string) {
+    responderRpc("buscar_empresas", { data: [] });
+    renderFormulario();
+    await hastaLaTransferencia();
+    await userEvent.keyboard("2{Enter}");
+    await screen.findByRole("combobox", { name: "Buscar empresa (razón social o CUIT)" });
+    await userEvent.keyboard(texto);
+  }
+
+  it("sin resultados ofrece cargarla; Alt+N la crea con la razón social escrita y sigue con ella", async () => {
+    responderRpc("crear_empresa", { data: [NUEVA] });
+    await hastaElBuscadorSinResultados("Logística Andina");
+    expect(
+      await screen.findByText(
+        "No hay empresas activas con “Logística Andina”. Si es nueva, cargala con “Nueva empresa” (Alt+N).",
+      ),
+    ).toBeInTheDocument();
+
+    await userEvent.keyboard("{Alt>}n{/Alt}");
+    const formulario = await screen.findByTestId("nueva-empresa");
+    expect(within(formulario).getByLabelText("Razón social")).toHaveValue("Logística Andina");
+    // Se buscó por razón social: el foco va al CUIT, lo que falta.
+    expect(within(formulario).getByLabelText("CUIT")).toHaveFocus();
+    await userEvent.keyboard("30-71000003-0{Enter}");
+
+    await waitFor(() => {
+      expect(argumentosRpc("crear_empresa")).toEqual({
+        p_razon_social: "Logística Andina",
+        p_cuit: "30710000030",
+      });
+    });
+    const elegida = await screen.findByTestId("empresa-elegida");
+    expect(normal(elegida.textContent)).toContain("Empresa nueva (recién cargada)");
+    expect(normal(elegida.textContent)).toContain("Logística Andina SA");
+    expect(normal(elegida.textContent)).toContain("CUIT 30-71000003-0");
+    expect(
+      screen.getByRole("combobox", { name: "Buscar empresa (razón social o CUIT)" }),
+    ).toHaveFocus();
+
+    await userEvent.keyboard("{Enter}");
+    const paso = await screen.findByTestId("paso-confirmar");
+    expect(normal(paso.textContent)).toContain(
+      "Transferencia · Logística Andina SA (CUIT 30-71000003-0) · Pendiente de cobro",
+    );
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => {
+      expect(argumentosRpc("registrar_venta")).toMatchObject({
+        p_cliente_transferencia: "empresa",
+        p_empresa_id: 9,
+        p_transferencia_pagada: false,
+      });
+    });
+  });
+
+  it("si se buscó por CUIT, lo pone en el CUIT; valida antes de llamar a la base", async () => {
+    await hastaElBuscadorSinResultados("30-71000003-1");
+    await userEvent.click(await screen.findByRole("button", { name: "Nueva empresa (Alt+N)" }));
+    const formulario = await screen.findByTestId("nueva-empresa");
+    expect(within(formulario).getByLabelText("CUIT")).toHaveValue("30-71000003-1");
+    expect(within(formulario).getByLabelText("Razón social")).toHaveFocus();
+    await userEvent.keyboard("Logística Andina SA{Enter}");
+
+    expect(
+      await within(formulario).findByText("El CUIT no es válido: revisá los 11 números."),
+    ).toBeInTheDocument();
+    expect(argumentosRpc("crear_empresa")).toBeUndefined();
+
+    await userEvent.clear(within(formulario).getByLabelText("Razón social"));
+    await userEvent.click(
+      within(formulario).getByRole("button", { name: "Guardar empresa (Enter)" }),
+    );
+    expect(await within(formulario).findByText("Ingresá la razón social.")).toBeInTheDocument();
+    expect(argumentosRpc("crear_empresa")).toBeUndefined();
+  });
+
+  it("muestra el rechazo de la base (empresa ya cargada) y Esc vuelve al buscador sin cerrar la ventana", async () => {
+    responderRpc("crear_empresa", {
+      error: {
+        code: "P0001",
+        message: "Ya existe la empresa Logística Andina SA con ese CUIT: buscala por el CUIT",
+      },
+    });
+    await hastaElBuscadorSinResultados("Andina");
+    await userEvent.keyboard("{Alt>}n{/Alt}");
+    const formulario = await screen.findByTestId("nueva-empresa");
+    await userEvent.keyboard("30710000030{Enter}");
+    expect(await within(formulario).findByRole("alert")).toHaveTextContent(
+      "Ya existe la empresa Logística Andina SA con ese CUIT: buscala por el CUIT",
+    );
+
+    await userEvent.keyboard("{Escape}");
+    expect(
+      await screen.findByRole("combobox", { name: "Buscar empresa (razón social o CUIT)" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("nueva-empresa")).toBeNull();
+    expect(screen.getByTestId("dialogo-transferencia")).toBeInTheDocument();
+    expect(screen.queryByTestId("empresa-elegida")).toBeNull();
+  });
+
+  it("mientras se guarda no se cierra ni vuelve, y un doble Enter crea una sola vez", async () => {
+    const terminar = responderRpcEnCurso("crear_empresa");
+    await hastaElBuscadorSinResultados("Andina");
+    await userEvent.keyboard("{Alt>}n{/Alt}");
+    const formulario = await screen.findByTestId("nueva-empresa");
+    await userEvent.keyboard("30710000030{Enter}{Enter}");
+    expect(await within(formulario).findByRole("button", { name: "Guardando…" })).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByTestId("nueva-empresa")).toBeInTheDocument();
+
+    terminar({ data: [NUEVA] });
+    expect(await screen.findByTestId("empresa-elegida")).toHaveTextContent("Logística Andina SA");
+    expect(
+      vi.mocked(supabaseFalso.rpc).mock.calls.filter(([nombre]) => nombre === "crear_empresa"),
+    ).toHaveLength(1);
   });
 });

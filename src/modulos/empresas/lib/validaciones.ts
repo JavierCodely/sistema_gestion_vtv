@@ -36,20 +36,63 @@ const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 const opcional = (texto: string) => (texto.trim() === "" ? null : texto.trim());
 
+/** Razón social y CUIT de una empresa nueva desde la caja (`crear_empresa`, migración 70). */
+export interface DatosEmpresaNueva {
+  razon_social: string;
+  cuit: string;
+}
+
+/** Razón social (espacios simples, ≤ 200) y CUIT válido: las mismas reglas que la BD. */
+function revisarRazonSocialYCuit(
+  razonSocialEscrita: string,
+  cuitEscrito: string,
+  errores: Errores<"razonSocial" | "cuit">,
+): DatosEmpresaNueva {
+  const razonSocial = razonSocialEscrita.trim().replace(/\s+/g, " ");
+  if (razonSocial === "") errores.razonSocial = "Ingresá la razón social.";
+  else if (razonSocial.length > LARGO_MAXIMO_RAZON_SOCIAL) {
+    errores.razonSocial = `La razón social no puede superar los ${String(LARGO_MAXIMO_RAZON_SOCIAL)} caracteres.`;
+  }
+  if (cuitEscrito.trim() === "") errores.cuit = "Ingresá el CUIT.";
+  else if (!cuitValido(cuitEscrito)) {
+    errores.cuit = "El CUIT no es válido: revisá los 11 números.";
+  }
+  return { razon_social: razonSocial, cuit: digitosCuit(cuitEscrito) };
+}
+
+/** Empresa nueva desde la caja: solo razón social y CUIT (el resto lo completa el admin). */
+export function validarEmpresaNueva(formulario: {
+  razonSocial: string;
+  cuit: string;
+}):
+  | { errores: Errores<"razonSocial" | "cuit">; datos?: undefined }
+  | { errores?: undefined; datos: DatosEmpresaNueva } {
+  const errores: Errores<"razonSocial" | "cuit"> = {};
+  const datos = revisarRazonSocialYCuit(formulario.razonSocial, formulario.cuit, errores);
+  return Object.keys(errores).length > 0 ? { errores } : { datos };
+}
+
+/**
+ * Lo escrito en el buscador de la caja como punto de partida de una empresa nueva: si son solo
+ * números (con guiones o espacios) es el CUIT; si no, la razón social.
+ */
+export function empresaNuevaDesdeBusqueda(texto: string): { razonSocial: string; cuit: string } {
+  const limpio = texto.trim();
+  return /^[\d\s-]+$/.test(limpio)
+    ? { razonSocial: "", cuit: limpio }
+    : { razonSocial: limpio, cuit: "" };
+}
+
 /** Las reglas de los CHECK de `empresas`: razón social, CUIT válido (como `cuit_valido`) y topes. */
 export function validarEmpresa(
   formulario: FormularioEmpresa,
 ): { errores: ErroresEmpresa; datos?: undefined } | { errores?: undefined; datos: DatosEmpresa } {
   const errores: ErroresEmpresa = {};
-  const razonSocial = formulario.razonSocial.trim().replace(/\s+/g, " ");
-  if (razonSocial === "") errores.razonSocial = "Ingresá la razón social.";
-  else if (razonSocial.length > LARGO_MAXIMO_RAZON_SOCIAL) {
-    errores.razonSocial = `La razón social no puede superar los ${String(LARGO_MAXIMO_RAZON_SOCIAL)} caracteres.`;
-  }
-  if (formulario.cuit.trim() === "") errores.cuit = "Ingresá el CUIT.";
-  else if (!cuitValido(formulario.cuit)) {
-    errores.cuit = "El CUIT no es válido: revisá los 11 números.";
-  }
+  const { razon_social: razonSocial, cuit } = revisarRazonSocialYCuit(
+    formulario.razonSocial,
+    formulario.cuit,
+    errores,
+  );
   const telefono = opcional(formulario.telefono);
   if (telefono !== null && telefono.length > LARGO_MAXIMO_TELEFONO) {
     errores.telefono = `El teléfono no puede superar los ${String(LARGO_MAXIMO_TELEFONO)} caracteres.`;
@@ -66,7 +109,7 @@ export function validarEmpresa(
   return {
     datos: {
       razon_social: razonSocial,
-      cuit: digitosCuit(formulario.cuit),
+      cuit,
       telefono,
       email,
       nota,
