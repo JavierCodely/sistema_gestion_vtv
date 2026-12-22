@@ -76,24 +76,25 @@ select is(
 update cajas set activa = false where id = :caja2;
 update servicios set activo = false where id = :servicio;
 select pg_temp.como(:'admin');
-select (registrar_venta_pasada('2026-10-15', '18:00', :caja2, :servicio, 'transferencia', 0)).id as pasada_tarjeta \gset
+select (registrar_venta_pasada('2026-10-15', '18:00', :caja2, :servicio, 'qr', 0)).id as pasada_tarjeta \gset
 reset role;
 select is((select row(precio, caja_id)::text from ventas where id = :pasada_tarjeta),
   row(0.00, :caja2)::text, 'acepta precio $ 0 y caja o servicio hoy desactivados');
 select is((select saldo from caja_efectivo), 16000.00::numeric, 'con tarjeta no toca la caja de cambio');
 
 -- ------------------------------------------------------------------ facturación
-insert into arca_condiciones_iva (id, descripcion, clases) values (5, 'Consumidor Final', '{B,C,49}');
-update arca_configuracion set cuit = '30712345671', razon_social = 'VTV Test SA', domicilio = 'Ruta 3 km 10',
-  inicio_actividades = '2020-01-01', punto_venta = 3 where id;
-set local role service_role;
-select _arca_guardar_credenciales('CERTIFICADO-PEM', 'CLAVE-PEM', '30712345671',
-  'SERIALNUMBER=CUIT 30712345671', now() + interval '1 year', :'admin');
+-- Las ventas con fecha pasada no se facturan (migración 60; antes, trigger de la 29).
+update facturacion_configuracion set cuit = '30712345671', razon_social = 'VTV Test SA',
+  domicilio = 'Ruta 3 km 10', inicio_actividades = '2020-01-01', punto_venta = 3 where id;
+-- Como la app Facturacion/ (rol facturacion_app, migración 62), solo dentro de la transacción del test.
+grant facturacion_app to postgres with inherit false, set true;
+grant usage on schema extensions to facturacion_app;
+set local role facturacion_app;
+select throws_ok(format('select _facturacion_preparar(array[%s]::bigint[], null, null, %L)', :pasada, :'admin'),
+  'P0001', format('La venta N° %s se cargó con fecha pasada: esas ventas no se facturan', :pasada),
+  'las ventas pasadas no se facturan');
 reset role;
 select pg_temp.como(:'admin');
-select throws_ok(format('select preparar_factura(%s, 5, 99::smallint, 0)', :pasada),
-  'P0001', 'Las ventas cargadas con fecha pasada no se facturan desde el sistema',
-  'las ventas pasadas no se facturan');
 
 -- ------------------------------------------------------------------ anulación
 select anular_venta(:pasada, 'Se cargó dos veces');

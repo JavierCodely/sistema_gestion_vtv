@@ -9,7 +9,7 @@ export type MedioFiltro = MedioPago | "mixto";
  * - `patente`: ya normalizada (`patenteABuscar`), las que empiezan así.
  * - `categoriaId`: la categoría del servicio vendido.
  * - `medio`: las que se cobraron, en todo o en parte, con ese medio (una venta mixta de efectivo +
- *   transferencia aparece en Efectivo y en Transferencia); "mixto", solo las de pago mixto.
+ *   QR/Móvil aparece en Efectivo y en QR/Móvil); "mixto", solo las de pago mixto.
  */
 export interface FiltroVentas {
   patente: string | null;
@@ -64,4 +64,28 @@ export function categoriasDeVentas(
   return [...porId]
     .map(([id, nombre]) => ({ id, nombre }))
     .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+}
+
+/**
+ * Qué muestra la lista de un turno del admin: ventas y gastos, solo ventas o solo gastos (filtro
+ * "Mostrar" de `FiltrosVentas`; el historial de la caja tiene los gastos en su propia pestaña).
+ */
+export type Mostrar = "todo" | "ventas" | "gastos";
+
+export const OPCIONES_MOSTRAR: { valor: Mostrar; texto: string }[] = [
+  { valor: "todo", texto: "Ventas y gastos" },
+  { valor: "ventas", texto: "Solo ventas" },
+  { valor: "gastos", texto: "Solo gastos" },
+];
+
+/**
+ * Gastos que cumplen el filtro de medio (se pagan con un solo medio: `medio` = la fuente). "Mixto" no
+ * deja ninguno: un gasto nunca es mixto. La patente y la categoría son de las ventas: no filtran gastos.
+ */
+export function filtrarGastos<T extends { medio: string | null }>(
+  gastos: readonly T[],
+  filtro: FiltroVentas,
+): T[] {
+  if (filtro.medio === null) return [...gastos];
+  return gastos.filter((g) => g.medio === filtro.medio);
 }

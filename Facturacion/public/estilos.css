@@ -1,0 +1,1001 @@
+/* Facturación VTV — estilos de la app (claro, grande y legible). */
+:root {
+  --fondo: #f5f7fa;
+  --superficie: #ffffff;
+  --texto: #111827;
+  --suave: #4b5563;
+  --borde: #d1d5db;
+  --primario: #15803d;
+  --primario-oscuro: #166534;
+  --peligro: #b91c1c;
+  --amarillo: #facc15;
+  --amarillo-suave: #fef9c3;
+  --verde-suave: #dcfce7;
+  --rojo-suave: #fee2e2;
+  --foco: #2563eb;
+  --radio: 10px;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+html {
+  font-size: 17px;
+}
+body {
+  margin: 0;
+  background: var(--fondo);
+  color: var(--texto);
+  font-family:
+    "Segoe UI",
+    system-ui,
+    -apple-system,
+    Roboto,
+    Arial,
+    sans-serif;
+  line-height: 1.45;
+}
+h1 {
+  font-size: 1.7rem;
+  margin: 0;
+}
+h2 {
+  font-size: 1.3rem;
+  margin: 0 0 0.75rem;
+}
+h3 {
+  font-size: 1.1rem;
+  margin: 0 0 0.5rem;
+}
+a {
+  color: var(--primario-oscuro);
+}
+:focus-visible {
+  outline: 3px solid var(--foco);
+  outline-offset: 2px;
+}
+
+.saltar {
+  position: absolute;
+  left: -9999px;
+}
+.saltar:focus {
+  left: 1rem;
+  top: 1rem;
+  background: #fff;
+  padding: 0.5rem 1rem;
+  z-index: 100;
+}
+.solo-lectores {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.cargando {
+  padding: 2rem;
+  text-align: center;
+  color: var(--suave);
+}
+
+/* --- Barra ------------------------------------------------------------------------------- */
+.barra {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--superficie);
+  border-bottom: 1px solid var(--borde);
+}
+.barra-arriba {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 1rem;
+}
+.marca {
+  font-size: 1.15rem;
+}
+.barra-usuario {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.modo {
+  display: inline-block;
+  padding: 0.3rem 0.8rem;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+.modo.homologacion {
+  background: var(--amarillo);
+  color: #422006;
+}
+.modo.produccion {
+  background: var(--primario);
+  color: #fff;
+}
+.menu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0 1rem 0.5rem;
+  align-items: center;
+}
+.menu a {
+  padding: 0.45rem 0.8rem;
+  border-radius: 8px;
+  text-decoration: none;
+  color: var(--texto);
+  font-weight: 600;
+}
+.menu a:hover {
+  background: var(--fondo);
+}
+.menu a[aria-current="page"] {
+  background: var(--verde-suave);
+  color: var(--primario-oscuro);
+}
+.menu .boton-tutorial {
+  margin-left: auto;
+}
+
+main {
+  padding: 1rem;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+.encabezado-pantalla {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+.boton.ayuda {
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 50%;
+  padding: 0;
+  font-size: 1.2rem;
+  font-weight: 800;
+}
+.intro {
+  color: var(--suave);
+  margin-top: 0;
+}
+
+/* --- Botones y campos --------------------------------------------------------------------- */
+.boton {
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0.55rem 1rem;
+  border-radius: 8px;
+  border: 1px solid var(--borde);
+  background: var(--superficie);
+  color: var(--texto);
+  min-height: 2.6rem;
+}
+.boton:hover:not(:disabled) {
+  background: #f3f4f6;
+}
+.boton:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.boton.primario {
+  background: var(--primario);
+  border-color: var(--primario);
+  color: #fff;
+}
+.boton.primario:hover:not(:disabled) {
+  background: var(--primario-oscuro);
+}
+.boton.peligro {
+  background: var(--peligro);
+  border-color: var(--peligro);
+  color: #fff;
+}
+.boton.grande {
+  font-size: 1.1rem;
+  padding: 0.75rem 1.4rem;
+}
+.boton.chico {
+  min-height: 2.2rem;
+  padding: 0.3rem 0.7rem;
+  font-size: 0.92rem;
+}
+.boton.pestana[aria-pressed="true"] {
+  background: var(--verde-suave);
+  border-color: var(--primario);
+}
+
+.campo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-bottom: 0.75rem;
+  min-width: 0;
+}
+.campo label {
+  font-weight: 600;
+}
+input,
+select,
+textarea {
+  font: inherit;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--texto);
+  min-width: 0;
+  max-width: 100%;
+}
+input[type="checkbox"],
+input[type="radio"] {
+  width: 1.25rem;
+  height: 1.25rem;
+  accent-color: var(--primario);
+}
+fieldset {
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  padding: 0.6rem 0.9rem;
+  margin: 0 0 0.9rem;
+}
+legend {
+  font-weight: 700;
+  padding: 0 0.3rem;
+}
+.opcion {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0;
+  cursor: pointer;
+}
+.ayuda {
+  color: var(--suave);
+  font-size: 0.92rem;
+  margin: 0;
+}
+.error {
+  color: var(--peligro);
+  font-weight: 600;
+}
+.error:empty,
+.aviso:empty {
+  display: none;
+}
+.aviso {
+  color: #92400e;
+  background: var(--amarillo-suave);
+  border-radius: 8px;
+  padding: 0.4rem 0.6rem;
+}
+.info {
+  background: #e0f2fe;
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem;
+}
+.acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+.codigo {
+  width: 100%;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 0.85rem;
+}
+
+.tarjeta {
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  padding: 1rem;
+  margin-bottom: 1rem;
+}
+.filtros {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-end;
+}
+.filtros .campo {
+  margin-bottom: 0;
+  flex: 1 1 12rem;
+}
+.grilla-campos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0 1rem;
+}
+.dos-columnas {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+.advertencia {
+  background: var(--rojo-suave);
+  border: 2px solid var(--peligro);
+  border-radius: var(--radio);
+  padding: 0.75rem 1rem;
+  margin-bottom: 1rem;
+}
+
+/* --- Tablas (en el celular cada fila es una tarjeta) -------------------------------------- */
+.contenedor-tabla {
+  overflow-x: auto;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+}
+.tabla {
+  width: 100%;
+  border-collapse: collapse;
+}
+.tabla th,
+.tabla td {
+  padding: 0.55rem 0.7rem;
+  text-align: left;
+  border-bottom: 1px solid #eef0f3;
+  vertical-align: middle;
+}
+.tabla th {
+  background: #f9fafb;
+  font-size: 0.92rem;
+}
+.tabla .numero {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.tabla tr.elegida {
+  background: var(--verde-suave);
+}
+.tabla tr.en-curso {
+  background: var(--amarillo-suave);
+}
+.aviso-en-curso {
+  display: block;
+  font-size: 0.82rem;
+  color: #92400e;
+  white-space: normal;
+  max-width: 12rem;
+}
+.no-facturables {
+  margin-top: 0.4rem;
+}
+.resumen-facturacion {
+  font-weight: 600;
+}
+.que-paso {
+  font-weight: 600;
+}
+.tabla [data-acciones] {
+  white-space: nowrap;
+}
+.tabla [data-acciones] .boton {
+  margin: 0.1rem;
+}
+.chico {
+  font-size: 0.85rem;
+  color: var(--suave);
+}
+.etiqueta {
+  margin-left: 0.4rem;
+  font-size: 0.75rem;
+  background: var(--amarillo-suave);
+  border-radius: 4px;
+  padding: 0.05rem 0.35rem;
+}
+.insignia {
+  display: inline-block;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+.insignia.verde {
+  background: var(--verde-suave);
+}
+.insignia.rojo {
+  background: var(--rojo-suave);
+}
+.insignia.amarillo {
+  background: var(--amarillo-suave);
+}
+.insignia.gris {
+  background: #e5e7eb;
+}
+.estado-lista {
+  color: var(--suave);
+}
+
+/* --- Facturar ------------------------------------------------------------------------------ */
+.panel-facturar {
+  position: sticky;
+  top: 7rem;
+}
+.total-seleccion {
+  background: var(--fondo);
+  border-radius: 8px;
+  padding: 0.75rem;
+  margin-bottom: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+.total-grande {
+  font-size: 1.3rem;
+  font-weight: 800;
+}
+.total-detalle {
+  color: var(--suave);
+}
+.lista-clientes {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 0.5rem;
+  display: grid;
+  gap: 0.3rem;
+}
+.opcion-cliente {
+  width: 100%;
+  text-align: left;
+}
+.cliente-elegido:not(:empty) {
+  background: var(--verde-suave);
+  border-radius: 8px;
+  padding: 0.4rem 0.6rem;
+}
+.aviso-clase.error:not(:empty) {
+  background: var(--rojo-suave);
+  border-radius: 8px;
+  padding: 0.4rem 0.6rem;
+}
+.resultados {
+  margin-top: 1rem;
+}
+.resultado {
+  border-radius: var(--radio);
+  padding: 1rem;
+  margin-bottom: 0.75rem;
+  border: 2px solid var(--borde);
+  background: var(--superficie);
+}
+.resultado.verde {
+  border-color: var(--primario);
+  background: var(--verde-suave);
+}
+.resultado.rojo {
+  border-color: var(--peligro);
+  background: var(--rojo-suave);
+}
+.resultado.amarillo {
+  border-color: var(--amarillo);
+  background: var(--amarillo-suave);
+}
+.resultado .cae {
+  font-family: Consolas, monospace;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+.arca-tal-cual ul {
+  font-family: Consolas, monospace;
+  font-size: 0.92rem;
+  margin: 0.3rem 0;
+}
+.explicacion {
+  background: #fff;
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem;
+}
+
+/* --- Configuración ------------------------------------------------------------------------- */
+.vista-logo {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+.vista-logo img {
+  max-height: 70px;
+  max-width: 200px;
+  border: 1px solid var(--borde);
+  border-radius: 6px;
+  background: #fff;
+}
+.tarjeta-cert {
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  padding: 1rem;
+}
+.tarjeta-cert.produccion {
+  border-color: var(--primario);
+}
+.lista-estado {
+  list-style: none;
+  padding: 0;
+}
+.zona-csr textarea {
+  width: 100%;
+}
+.fila-arca {
+  align-self: end;
+  margin-bottom: 0.75rem;
+}
+.zona-formulario:empty {
+  display: none;
+}
+
+/* --- Verificar ----------------------------------------------------------------------------- */
+.chequeos {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.chequeo {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.7rem;
+  border-radius: 8px;
+}
+.chequeo.ok {
+  background: var(--verde-suave);
+}
+.chequeo.mal {
+  background: var(--rojo-suave);
+}
+.chequeo .icono {
+  font-size: 1.4rem;
+}
+.chequeo p {
+  margin: 0.2rem 0 0;
+}
+.solucion {
+  font-weight: 500;
+}
+
+/* --- Login --------------------------------------------------------------------------------- */
+.pantalla-login {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+}
+.login {
+  width: min(28rem, 100%);
+}
+.login .boton.primario {
+  width: 100%;
+  margin-top: 0.75rem;
+}
+
+/* --- Diálogos y notificaciones ------------------------------------------------------------- */
+.fondo-modal {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 0.45);
+  display: grid;
+  place-items: center;
+  z-index: 200;
+  padding: 1rem;
+}
+.modal {
+  background: var(--superficie);
+  border-radius: var(--radio);
+  padding: 1.25rem;
+  width: min(36rem, 100%);
+  max-height: 90vh;
+  overflow: auto;
+}
+.modal .acciones {
+  justify-content: flex-end;
+}
+#notificaciones {
+  position: fixed;
+  top: 1rem;
+  right: 1rem;
+  z-index: 300;
+  display: grid;
+  gap: 0.5rem;
+  max-width: min(26rem, calc(100vw - 2rem));
+}
+.notificacion {
+  padding: 0.75rem 1rem;
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.15);
+  background: var(--verde-suave);
+  border: 1px solid var(--primario);
+}
+.notificacion.error {
+  background: var(--rojo-suave);
+  border-color: var(--peligro);
+}
+.notificacion.aviso {
+  background: var(--amarillo-suave);
+  border-color: var(--amarillo);
+}
+
+/* --- Celular ------------------------------------------------------------------------------- */
+@media (max-width: 800px) {
+  html {
+    font-size: 16px;
+  }
+  .dos-columnas {
+    grid-template-columns: 1fr;
+  }
+  .panel-facturar {
+    position: static;
+  }
+  .menu .boton-tutorial {
+    margin-left: 0;
+  }
+  .contenedor-tabla {
+    border: 0;
+    background: transparent;
+    overflow: visible;
+  }
+  .tabla.apilada thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .tabla.apilada,
+  .tabla.apilada tbody,
+  .tabla.apilada tr,
+  .tabla.apilada td {
+    display: block;
+    width: 100%;
+  }
+  .tabla.apilada tr {
+    background: var(--superficie);
+    border: 1px solid var(--borde);
+    border-radius: var(--radio);
+    margin-bottom: 0.6rem;
+    padding: 0.4rem 0.2rem;
+  }
+  .tabla.apilada td {
+    border: 0;
+    padding: 0.25rem 0.7rem;
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    text-align: right;
+  }
+  .tabla.apilada td[data-label]::before {
+    content: attr(data-label);
+    font-weight: 600;
+    color: var(--suave);
+    text-align: left;
+  }
+  .tabla.apilada td[data-acciones] {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+}
+
+/* Asistente "Conectar con ARCA" */
+.conectar {
+  display: grid;
+  gap: 1rem;
+  max-width: 52rem;
+}
+.conectar-pasos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.conectar-pasos li {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.75rem;
+  border: 1px solid var(--borde);
+  border-radius: 999px;
+  background: var(--superficie);
+  color: var(--suave);
+  font-size: 0.92rem;
+}
+.conectar-pasos li.actual {
+  border-color: var(--primario);
+  color: var(--texto);
+  font-weight: 700;
+}
+.conectar-pasos li.hecho {
+  background: var(--verde-suave);
+  color: var(--texto);
+}
+.conectar-numero {
+  display: inline-grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 999px;
+  background: var(--borde);
+  font-weight: 700;
+}
+.conectar-pasos li.actual .conectar-numero {
+  background: var(--primario);
+  color: #fff;
+}
+.lista-arca {
+  display: grid;
+  gap: 0.6rem;
+  padding-left: 1.4rem;
+}
+.lista-arca .ayuda {
+  margin: 0.2rem 0 0;
+}
+.en-arca,
+.conectar-emisor {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+.conectar textarea.codigo {
+  width: 100%;
+}
+.conectar .chequeo {
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+/* Log en vivo */
+.log-barra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+}
+.log-estado {
+  margin: 0;
+  font-weight: 600;
+}
+.log-filtros {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.75rem;
+  align-items: end;
+}
+.log-lista {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.log-evento {
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+  background: var(--superficie);
+}
+.log-evento.mal {
+  border-color: var(--peligro);
+  background: var(--rojo-suave);
+}
+.log-resumen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.log-hora {
+  font-variant-numeric: tabular-nums;
+  color: var(--suave);
+}
+.log-titulo {
+  flex: 1 1 16rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.log-detalle {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0 0.75rem 0.75rem;
+}
+.log-detalle p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.log-bloque pre {
+  max-height: 24rem;
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Impresoras que lista el agente */
+.lista-impresoras {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+/* --- Todo entra en la pantalla (decisión 2026-12-10) ------------------------------------------
+   La app ocupa justo la ventana: la página nunca tiene scroll. Cada pantalla se desplaza por dentro
+   (.cuerpo-pantalla) y las que tienen listas largas las desplazan en su propio recuadro (.llena),
+   con el encabezado de la tabla fijo. En el celular sigue el scroll normal. */
+.tabla tbody tr:focus {
+  outline: 3px solid var(--foco);
+  outline-offset: -3px;
+}
+.tabla tbody tr:focus-visible {
+  outline-offset: -3px;
+}
+.pestanas-barra {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  border-bottom: 2px solid var(--borde);
+  margin-bottom: 0.75rem;
+}
+.pestanas-barra [role="tab"] {
+  font: inherit;
+  font-weight: 600;
+  padding: 0.5rem 0.9rem;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -2px;
+  background: none;
+  color: var(--suave);
+  cursor: pointer;
+}
+.pestanas-barra [role="tab"][aria-selected="true"] {
+  color: var(--primario-oscuro);
+  border-bottom-color: var(--primario);
+}
+.pestana-panel:focus-visible {
+  outline-offset: -3px;
+}
+
+@media (min-width: 801px) {
+  html,
+  body.app-completa {
+    height: 100%;
+  }
+  body.app-completa {
+    overflow: hidden;
+  }
+  body.app-completa #app {
+    height: 100svh;
+    display: flex;
+    flex-direction: column;
+  }
+  body.app-completa .barra {
+    flex: none;
+    position: static;
+  }
+  body.app-completa main {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    max-width: 1500px;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 0.75rem;
+  }
+  body.app-completa .encabezado-pantalla {
+    flex: none;
+  }
+  /* Respaldo: lo que no entra se desplaza dentro de la pantalla, nunca la página. */
+  body.app-completa .cuerpo-pantalla {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+  }
+  body.app-completa .cuerpo-pantalla > * {
+    flex: none;
+  }
+  /* Pantallas armadas para ocupar el alto: la parte .llena toma lo que queda y se desplaza ella. */
+  /* La parte .llena nunca baja de 10rem: si arriba se abre algo alto (ej. el formulario de un
+     cliente), la pantalla se desplaza por dentro en vez de cortar nada. */
+  body.app-completa .ocupa-alto .llena {
+    flex: 1 1 0;
+    min-height: 10rem;
+  }
+  body.app-completa .ocupa-alto .tarjeta {
+    margin-bottom: 0.75rem;
+  }
+  body.app-completa .ocupa-alto .contenedor-tabla.llena {
+    overflow: auto;
+  }
+  body.app-completa .ocupa-alto .contenedor-tabla thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+  body.app-completa .columna-lista {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  body.app-completa .columna-lista > * {
+    flex: none;
+  }
+  /* Ventas: lista a la izquierda (se desplaza) y "Facturar" a la derecha (siempre a la vista). */
+  body.app-completa .ocupa-alto .dos-columnas {
+    grid-template-columns: minmax(0, 1fr) minmax(18rem, 22rem);
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+  }
+  body.app-completa .ocupa-alto .panel-facturar {
+    position: static;
+    overflow: auto;
+    margin-bottom: 0;
+    min-height: 0;
+    padding-bottom: 0;
+  }
+  /* "Facturar" siempre a la vista, fijo al pie del panel aunque el panel se desplace. */
+  body.app-completa .ocupa-alto .panel-facturar > .boton.grande {
+    position: sticky;
+    bottom: 0;
+    margin-bottom: 1rem;
+    box-shadow: 0 -0.75rem 0.75rem var(--superficie);
+  }
+  body.app-completa .ocupa-alto .tabla th,
+  body.app-completa .ocupa-alto .tabla td {
+    padding: 0.45rem 0.55rem;
+  }
+  body.app-completa .ocupa-alto .tabla {
+    font-size: 0.95rem;
+  }
+  /* Las tablas entran a lo ancho: una palabra larga se corta si no queda otra (los importes no). */
+  body.app-completa .ocupa-alto .tabla td {
+    overflow-wrap: anywhere;
+  }
+  body.app-completa .ocupa-alto .tabla .numero,
+  body.app-completa .ocupa-alto .tabla td[data-label="Fecha"] {
+    overflow-wrap: normal;
+  }
+  /* Pestañas: la barra fija y el panel elegido se desplaza por dentro si hace falta. */
+  body.app-completa .pestanas-contenedor {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  body.app-completa .pestanas-barra {
+    flex: none;
+  }
+  body.app-completa .pestana-panel {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: auto;
+  }
+  body.app-completa .pestana-panel > .tarjeta:last-child {
+    margin-bottom: 0;
+  }
+  /* El log: su lista se desplaza. */
+  body.app-completa .ocupa-alto .log-lista.llena {
+    overflow: auto;
+    align-content: start;
+  }
+}

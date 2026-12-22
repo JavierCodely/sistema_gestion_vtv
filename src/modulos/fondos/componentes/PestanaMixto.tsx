@@ -18,17 +18,17 @@ function tarjetas(resumen: ResumenVentasMixtas | null) {
     { id: "total", titulo: "Total", valor: formatearMoneda(resumen?.total) },
     { id: "efectivo", titulo: "En efectivo", valor: formatearMoneda(resumen?.total_efectivo) },
     {
-      id: "transferencia",
-      titulo: "Por transferencia",
-      valor: formatearMoneda(resumen?.total_transferencia),
+      id: "qr",
+      titulo: "Por QR/Móvil",
+      valor: formatearMoneda(resumen?.total_qr),
     },
   ];
 }
 
 /**
- * Ventas con pago mixto: informativa, sin saldo ni movimientos manuales. Cada parte ya está en su
- * cuenta (transferencia como venta; el efectivo, en el cajón hasta el cierre del
- * turno): estos totales nunca se suman a las cuentas.
+ * Ventas con pago mixto (efectivo + QR/Móvil, migración 64): informativa, sin saldo ni movimientos
+ * manuales. Cada parte ya está en su cuenta (el QR, en Transferencia con el cierre de su turno; el
+ * efectivo, en el cajón hasta el cierre del turno): estos totales nunca se suman a las cuentas.
  */
 export function PestanaMixto({ rango }: { rango: RangoFechas | null }) {
   const resumen = useResumenVentasMixtas(rango);
@@ -39,7 +39,8 @@ export function PestanaMixto({ rango }: { rango: RangoFechas | null }) {
         <Info aria-hidden />
         <AlertTitle>Ya están incluidas en las otras pestañas</AlertTitle>
         <AlertDescription>
-          Cada parte de una venta mixta ya figura en Efectivo o en Transferencia. Estos totales son
+          Una venta mixta es efectivo + QR/Móvil: cada parte ya figura en Efectivo o en
+          Transferencia (que junta QR/Móvil y transferencia bancaria). Estos totales son
           informativos: no se suman a los de las cuentas.
         </AlertDescription>
       </Alert>

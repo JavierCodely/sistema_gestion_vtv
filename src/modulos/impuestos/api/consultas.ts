@@ -38,10 +38,12 @@ export const TIPOS_IMPUESTO: Record<TipoImpuesto, string> = {
   monto_fijo: "Monto fijo por venta",
 };
 
-export const MEDIOS: readonly MedioPago[] = ["efectivo", "transferencia"];
+/** Medios de pago (migración 64): QR/Móvil es el "Transferencia" de antes; transferencia, la bancaria. */
+export const MEDIOS: readonly MedioPago[] = ["efectivo", "qr", "transferencia"];
 
 export const NOMBRES_MEDIOS: Record<MedioPago, string> = {
   efectivo: "Efectivo",
+  qr: "QR/Móvil",
   transferencia: "Transferencia",
 };
 

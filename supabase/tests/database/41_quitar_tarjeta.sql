@@ -1,4 +1,5 @@
--- Migración 54: sin tarjeta. Los medios de pago son efectivo y transferencia; Fondos tiene dos cuentas.
+-- Migración 54: sin tarjeta. Fondos tiene dos cuentas (efectivo y transferencia); desde la 64 los medios
+-- de pago son efectivo, QR y transferencia (ver 48_qr_transferencia.sql).
 -- (El paso de los datos viejos —tarjeta → transferencia— se verificó al aplicar la migración: después
 -- de la 54 ya no se puede escribir una tarjeta para probarlo acá.)
 begin;
@@ -9,7 +10,7 @@ select * from pg_temp.escenario() \gset
 
 -- Tipos -----------------------------------------------------------------------------------------------
 select is((select array_agg(enumlabel::text order by enumsortorder) from pg_enum where enumtypid = 'public.medio_pago'::regtype),
-  array['efectivo', 'transferencia'], 'medio_pago: efectivo y transferencia');
+  array['efectivo', 'qr', 'transferencia'], 'medio_pago: efectivo, QR y transferencia (migración 64)');
 select is((select array_agg(enumlabel::text order by enumsortorder) from pg_enum where enumtypid = 'public.cuenta_fondos'::regtype),
   array['efectivo', 'transferencia'], 'cuenta_fondos: efectivo y transferencia');
 select is((select count(*)::int from pg_type where typnamespace = 'public'::regnamespace and typname ilike '%tarjeta%'), 0,
@@ -28,9 +29,9 @@ select is((select array_agg(cuenta::text order by cuenta) from cuentas_fondos), 
 
 -- Lo que se recreó sigue protegido ---------------------------------------------------------------------
 select ok(has_function_privilege('authenticated',
-    'public.registrar_venta(bigint, bigint, public.medio_pago, text, jsonb, bigint, numeric, boolean, boolean, bigint)', 'execute')
+    'public.registrar_venta(bigint, bigint, public.medio_pago, text, jsonb, bigint, numeric, boolean, boolean, bigint, public.cliente_transferencia, bigint, boolean)', 'execute')
   and not has_function_privilege('anon',
-    'public.registrar_venta(bigint, bigint, public.medio_pago, text, jsonb, bigint, numeric, boolean, boolean, bigint)', 'execute')
+    'public.registrar_venta(bigint, bigint, public.medio_pago, text, jsonb, bigint, numeric, boolean, boolean, bigint, public.cliente_transferencia, bigint, boolean)', 'execute')
   and has_function_privilege('authenticated',
     'public.registrar_venta_pasada(date, time, bigint, bigint, public.medio_pago, numeric, text)', 'execute')
   and not has_function_privilege('anon',
@@ -61,10 +62,10 @@ select throws_ok(format($$select registrar_venta(%s, %s, 'tarjeta', 'QT111AA')$$
 select throws_ok(format($$select registrar_venta(%s, %s, p_pagos => '[{"medio":"efectivo","monto":5000},{"medio":"tarjeta","monto":15000}]', p_patente => 'QT111AA')$$, :turno, :servicio),
   '22023', 'El medio de pago "tarjeta" no es válido', 'un pago mixto con tarjeta se rechaza');
 select (registrar_venta(:turno, :servicio, null, 'QT222BB',
-  '[{"medio":"efectivo","monto":5000},{"medio":"transferencia","monto":15000}]'::jsonb)).id as mixta \gset
+  '[{"medio":"efectivo","monto":5000},{"medio":"qr","monto":15000}]'::jsonb)).id as mixta \gset
 select is((select row(medio, pagos)::text from v_movimientos_caja where tipo = 'venta' and id = :mixta),
-  row('mixto', '[{"medio": "efectivo", "monto": 5000.00}, {"medio": "transferencia", "monto": 15000.00}]'::jsonb)::text,
-  'el pago mixto es efectivo + transferencia');
+  row('mixto', '[{"medio": "efectivo", "monto": 5000.00}, {"medio": "qr", "monto": 15000.00}]'::jsonb)::text,
+  'el pago mixto es efectivo + QR');
 reset role;
 
 -- Fondos e impuestos (admin) -----------------------------------------------------------------------------
@@ -74,7 +75,7 @@ select is((select array_agg(cuenta::text order by cuenta) from resumen_fondos())
 select throws_ok($$select movimiento_fondos(null, 'ingreso', 10, 'x')$$, '22023',
   'Elegí la cuenta (efectivo o transferencia)', 'el mensaje de cuenta ya no nombra tarjeta');
 insert into impuestos (nombre, tipo, valor) values ('Prueba 54', 'porcentaje', 1) returning medios::text as medios \gset
-select is(:'medios'::text, '{efectivo,transferencia}', 'un impuesto nuevo alcanza a efectivo y transferencia');
+select is(:'medios'::text, '{efectivo,qr,transferencia}', 'un impuesto nuevo alcanza a todos los medios (migración 64)');
 select throws_ok($$insert into impuestos (nombre, tipo, valor, medios) values ('Con tarjeta', 'porcentaje', 1, '{tarjeta}')$$,
   '22P02', null, 'un impuesto no puede alcanzar a tarjeta');
 reset role;

@@ -1,13 +1,15 @@
 // Edge Function: administración de usuarios (solo admin).
 //
-// POST { accion: "crear", nombre, apellido, email, password, rol }
-// POST { accion: "actualizar", id, nombre?, apellido?, rol? }
+// POST { accion: "crear", nombre, apellido, email, password, rol, puede_facturar? }
+// POST { accion: "actualizar", id, nombre?, apellido?, rol?, puede_facturar? }
 // POST { accion: "activar", id, activo }
 // POST { accion: "cambiar_password", id, password }
 //
 // Respuesta: 200 { usuario } | 4xx { error } con mensaje en español.
 // El perfil se crea por trigger (tg_crear_perfil) a partir de user_metadata.nombre/apellido
 // y app_metadata.rol. Las reglas de "último admin activo" las aplica la BD.
+// `puede_facturar` (migración 62): si el usuario puede facturar en la app Facturacion/ (los admin
+// facturan siempre). Solo se guarda en perfiles (no en los metadatos de Auth).
 
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.49.4";
 
@@ -61,6 +63,13 @@ function rol(valor: unknown): Rol {
   return valor;
 }
 
+function puedeFacturar(valor: unknown): boolean {
+  if (typeof valor !== "boolean") {
+    throw new ErrorHttp(400, "Indicá si el usuario puede facturar");
+  }
+  return valor;
+}
+
 function password(valor: unknown): string {
   if (typeof valor !== "string" || valor.length < 8) {
     throw new ErrorHttp(400, "La contraseña debe tener al menos 8 caracteres");
@@ -86,7 +95,7 @@ function traducirError(mensaje: string): string {
 async function perfil(admin: SupabaseClient, id: string) {
   const { data, error } = await admin
     .from("perfiles")
-    .select("id, nombre, apellido, nombre_completo, email, rol, activo")
+    .select("id, nombre, apellido, nombre_completo, email, rol, activo, puede_facturar")
     .eq("id", id)
     .maybeSingle();
   if (error) {
@@ -142,14 +151,27 @@ async function manejar(req: Request): Promise<Response> {
       const apellido = texto(body.apellido, "El apellido", 100);
       const email = texto(body.email, "El email", 254).toLowerCase();
       const r = rol(body.rol);
+      const factura =
+        body.puede_facturar === undefined ? false : puedeFacturar(body.puede_facturar);
+      const clave = password(body.password);
       const { data, error } = await admin.auth.admin.createUser({
         email,
-        password: password(body.password),
+        password: clave,
         email_confirm: true,
         user_metadata: { nombre, apellido },
         app_metadata: { rol: r },
       });
       if (error) throw new ErrorHttp(400, traducirError(error.message));
+      if (factura) {
+        try {
+          await actualizarPerfil(admin, data.user.id, { puede_facturar: true });
+        } catch (e) {
+          // El alta es todo o nada: sin el permiso pedido, el usuario no queda creado.
+          const { error: errBorrar } = await admin.auth.admin.deleteUser(data.user.id);
+          if (errBorrar) console.error("admin-usuarios (deshacer alta):", errBorrar.message);
+          throw e;
+        }
+      }
       return json(200, { usuario: await perfil(admin, data.user.id) });
     }
 
@@ -160,6 +182,8 @@ async function manejar(req: Request): Promise<Response> {
       if (body.nombre !== undefined) cambios.nombre = texto(body.nombre, "El nombre", 100);
       if (body.apellido !== undefined) cambios.apellido = texto(body.apellido, "El apellido", 100);
       if (body.rol !== undefined) cambios.rol = rol(body.rol);
+      if (body.puede_facturar !== undefined)
+        cambios.puede_facturar = puedeFacturar(body.puede_facturar);
       if (Object.keys(cambios).length === 0)
         throw new ErrorHttp(400, "No hay cambios para guardar");
       // Nombre y apellido son obligatorios: quien viene sin apellido lo completa al editarse.

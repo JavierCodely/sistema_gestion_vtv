@@ -34,6 +34,9 @@ function venta(cambios: Partial<VentaDePatente> = {}): VentaDePatente {
     condicional_servicio: "Auto",
     vuelta_de: null,
     vuelta_venta_id: 11,
+    cliente_transferencia: null,
+    empresa_razon_social: null,
+    cobrada_en: null,
     ...cambios,
   };
 }
@@ -158,6 +161,51 @@ describe("BuscarPatente", () => {
     expect(
       await screen.findByText("No hay ventas de patentes que empiecen con “ZZZ”."),
     ).toBeInTheDocument();
+  });
+
+  it("transferencias: cliente, Pendiente o Cobrada; una anulada sin cobrar no queda Pendiente", async () => {
+    const base = {
+      medio: "transferencia" as const,
+      condicional_vence: null,
+      condicional_servicio: null,
+      vuelta_venta_id: null,
+      certificado_nombre: null,
+    };
+    responderRpc("ventas_por_patente", {
+      data: [
+        venta({
+          ...base,
+          id: 1,
+          cliente_transferencia: "empresa",
+          empresa_razon_social: "Transportes Sur SA",
+        }),
+        venta({
+          ...base,
+          id: 2,
+          cliente_transferencia: "consumidor_final",
+          cobrada_en: "2026-11-02T13:00:00Z",
+        }),
+        venta({ ...base, id: 3, cliente_transferencia: "empresa", anulada: true }),
+      ],
+    });
+    renderPagina("/patentes?patente=AB1");
+    const medio = async (id: number) => {
+      const celda = (await screen.findByTestId(`venta-patente-${String(id)}`)).querySelector(
+        'td[data-label="Medio"]',
+      );
+      if (!(celda instanceof HTMLElement)) throw new Error("Falta la celda Medio");
+      return celda;
+    };
+    const pendiente = await medio(1);
+    expect(pendiente).toHaveTextContent("Transportes Sur SA");
+    expect(within(pendiente).getByText("Pendiente")).toBeInTheDocument();
+    const cobrada = await medio(2);
+    expect(cobrada).toHaveTextContent("Consumidor final");
+    expect(within(cobrada).getByText("Cobrada")).toBeInTheDocument();
+    const anulada = await medio(3);
+    // Sin razón social legible, "Empresa" (CLIENTES_TRANSFERENCIA); anulada: sin marca Pendiente.
+    expect(anulada).toHaveTextContent("Empresa");
+    expect(within(anulada).queryByText("Pendiente")).toBeNull();
   });
 
   it("muestra el error de la BD", async () => {

@@ -8,10 +8,11 @@ import { renderConQuery } from "@tests/soporte/render";
 import {
   argumentosRpc,
   conFiltro,
+  llamadas,
   reiniciarSupabaseFalso,
   responder,
   responderRpc,
-  supabaseFalso,
+  responderRpcEnCurso,
 } from "@tests/soporte/supabase-falso";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
@@ -38,6 +39,19 @@ beforeEach(() => {
   vi.mocked(toast.success).mockClear();
   vi.mocked(toast.warning).mockClear();
   responderRpc("cerrar_turno", { data: { id: 7, diferencia_cierre: 0 } });
+  responderRpc("transferencias_de_turno", {
+    data: [
+      {
+        cliente: "empresa",
+        empresa_id: 3,
+        empresa_razon_social: "Transportes Sur SA",
+        cobradas_cantidad: 0,
+        cobradas_total: 0,
+        pendientes_cantidad: 1,
+        pendientes_total: 18000,
+      },
+    ],
+  });
   responder("v_turnos", "select", { data: totalesDe(CAJA_1) });
   responder(
     "v_turnos",
@@ -55,7 +69,9 @@ function totalesDe(turno: TurnoAbiertoResumen): TotalesParaCierre {
     efectivo_inicial: 10000,
     ventas_cantidad: 2,
     ventas_efectivo: 30000,
-    ventas_transferencia: 20000,
+    ventas_qr: 20000,
+    ventas_transferencia: 0,
+    ventas_transferencia_pendiente: 0,
     ventas_total: 50000,
     gastos_efectivo: 5000,
     efectivo_en_caja: 35000,
@@ -106,9 +122,19 @@ describe("DialogoCerrarTurno con elección de turno", () => {
     expect(normal(within(dialogo).getByTestId("cierre-ventas-efectivo").textContent)).toBe(
       "$ 30.000,00",
     );
+    expect(normal(within(dialogo).getByTestId("cierre-ventas-qr").textContent)).toBe("$ 20.000,00");
     expect(normal(within(dialogo).getByTestId("cierre-ventas-transferencia").textContent)).toBe(
-      "$ 20.000,00",
+      "$ 0,00",
     );
+    expect(normal(within(dialogo).getByTestId("cierre-transferencia-pendiente").textContent)).toBe(
+      "$ 0,00",
+    );
+    // Transferencias del turno, por cliente (el admin ve los montos).
+    const transferencias = within(dialogo).getByTestId("transferencias-del-turno");
+    expect(
+      normal((await within(transferencias).findByTestId("transferencias-3")).textContent),
+    ).toContain("Transportes Sur SA");
+    expect(argumentosRpc("transferencias_de_turno")).toEqual({ p_turno_id: 7 });
     expect(normal(within(dialogo).getByTestId("cierre-gastos-efectivo").textContent)).toBe(
       "$ 5.000,00",
     );
@@ -233,12 +259,8 @@ describe("DialogoCerrarTurno con elección de turno", () => {
   });
 
   it("no se cierra (Esc ni la X) mientras está cerrando el turno", async () => {
-    // El cierre queda en curso hasta que el test lo termina.
-    let terminar: (respuesta: { data: unknown; error: null }) => void = () => undefined;
-    const enCurso = new Promise<{ data: unknown; error: null }>((resolver) => {
-      terminar = resolver;
-    });
-    vi.mocked(supabaseFalso.rpc).mockReturnValueOnce(enCurso);
+    // El cierre queda en curso hasta que el test lo termina (las demás RPC responden).
+    const terminar = responderRpcEnCurso("cerrar_turno");
     const { dialogo, onCerrar } = abrir([CAJA_1]);
     await contar(dialogo, "100");
     await userEvent.click(within(dialogo).getByRole("button", { name: "Cerrar turno" }));
@@ -249,7 +271,7 @@ describe("DialogoCerrarTurno con elección de turno", () => {
     expect(onCerrar).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog", { name: "Cerrar turno" })).toBeInTheDocument();
 
-    terminar({ data: { id: 4, diferencia_cierre: 0 }, error: null });
+    terminar({ data: { id: 4, diferencia_cierre: 0 } });
     await waitFor(() => {
       expect(onCerrar).toHaveBeenCalledTimes(1);
     });
@@ -272,5 +294,53 @@ describe("DialogoCerrarTurno con un turno dado", () => {
     await waitFor(() => {
       expect(onCerrar).toHaveBeenCalled();
     });
+  });
+
+  it("control de las transferencias: se consulta recién al abrir el detalle y muestra cada venta", async () => {
+    responderRpc("ventas_transferencia_de_turno", {
+      data: [
+        {
+          id: 55,
+          creado_en: "2026-11-21T13:00:00Z",
+          patente: "AB123CD",
+          servicio_nombre: "VTV auto",
+          precio: 18000,
+          cliente: "empresa",
+          empresa_id: 3,
+          empresa_razon_social: "Transportes Sur SA",
+          cobrada_en: null,
+          cobrada_por: null,
+          cobrada_por_nombre: null,
+          pendiente: true,
+          usuario_id: "c1",
+          usuario_nombre: "Carlos Demo",
+          anulada: false,
+          anulada_en: null,
+          factura_a_id: null,
+          factura_numero: null,
+          factura_depositada: null,
+        },
+      ],
+    });
+    renderConQuery(<DialogoCerrarTurno turnoId={9} descripcion="Caja 3." onCerrar={vi.fn()} />);
+    const dialogo = screen.getByRole("dialog", { name: "Cerrar turno" });
+    const pedidos = () => llamadas.filter((l) => l.tabla === "rpc:ventas_transferencia_de_turno");
+    expect(pedidos()).toHaveLength(0);
+    await userEvent.click(
+      within(dialogo).getByRole("button", { name: "Ver el detalle de las transferencias" }),
+    );
+    const control = await screen.findByRole("dialog", { name: "Control de las transferencias" });
+    const fila = await within(control).findByTestId("control-transferencia-55");
+    expect(argumentosRpc("ventas_transferencia_de_turno")).toEqual({ p_turno_id: 9 });
+    expect(fila).toHaveTextContent("AB123CD");
+    expect(fila).toHaveTextContent("Transportes Sur SA");
+    expect(fila).toHaveTextContent("Pendiente");
+    expect(fila).toHaveTextContent("Carlos Demo");
+    // Esc cierra solo el detalle: el cierre de caja sigue abierto.
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Control de las transferencias" })).toBeNull();
+    });
+    expect(screen.getByRole("dialog", { name: "Cerrar turno" })).toBeInTheDocument();
   });
 });

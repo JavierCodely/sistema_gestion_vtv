@@ -22,7 +22,9 @@ import { useCerrarTurno, useTotalesParaCierre, type TurnoAbiertoResumen } from "
 import { revisarConteo } from "../lib/conteo-cierre";
 import { LARGO_MAXIMO_OBSERVACIONES, validarObservaciones } from "../lib/validaciones";
 import { ElegirTurnoAbierto } from "./ElegirTurnoAbierto";
+import { ControlTransferencias } from "./ControlTransferencias";
 import { TotalesCierre } from "./TotalesCierre";
+import { TransferenciasDelTurno } from "./TransferenciasDelTurno";
 
 type Destino =
   /** Cierra ese turno (ej. "Cerrar este turno" en el detalle). */
@@ -150,6 +152,8 @@ export function DialogoCerrarTurno({
                   error={totales.error}
                 />
               )}
+              {turnoId !== undefined && <TransferenciasDelTurno turnoId={turnoId} compacto />}
+              {turnoId !== undefined && <ControlTransferencias turnoId={turnoId} boton />}
             </div>
             <div className="flex flex-col gap-4">
               {turnoId === undefined ? (

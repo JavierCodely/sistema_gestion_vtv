@@ -86,14 +86,5 @@ export default defineConfig({
         VITE_SUPABASE_ANON_KEY: clave,
       },
     },
-    {
-      // Simulador de ARCA (nunca ARCA real): la Edge Function local lo usa por
-      // ARCA_URL_SIMULADOR (supabase/config.toml). Puede reutilizarse uno ya abierto
-      // con `npm run arca:simulador`.
-      command: "node tests/arca/simulador.mjs",
-      url: "http://127.0.0.1:54399/_control/estado",
-      reuseExistingServer: true,
-      timeout: 30_000,
-    },
   ],
 });

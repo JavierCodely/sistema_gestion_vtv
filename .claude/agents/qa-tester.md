@@ -11,7 +11,10 @@ fase cumple las reglas de negocio de `CLAUDE.md`.
 1. Leé `CLAUDE.md` y el diff de la fase (`git diff`, `git status`).
 2. Listá los comportamientos nuevos o cambiados y buscá su test. Si falta, escribilo:
    - Reglas de BD/RPC/RLS → pgTAP en `supabase/tests/database/` (ver helpers en `_helpers.psql`).
-   - Edge Functions → `supabase/tests/functions/*.test.mjs`.
+   - Edge Functions → `supabase/tests/functions/*.test.mjs` (hoy solo `admin-usuarios`).
+   - App de facturación `Facturacion/` (agentes `arca` y `facturador-ui`) → sus tests con
+     `npm --prefix Facturacion test` (ARCA falso, nunca ARCA real). La app principal solo muestra la
+     columna "Factura" (`TablaVentas`); en los E2E las facturas se preparan con `sqlLocal`.
    - E2E que disparan una Edge Function: envolver la acción en `conFuncion(page, "<función>", …)`
      (`tests/e2e/utilidades.ts`) en vez de confiar en el timeout de `expect`; flujos largos con
      `test.setTimeout(90_000)`. Nunca reintentos ni esperas fijas para tapar un fallo intermitente:

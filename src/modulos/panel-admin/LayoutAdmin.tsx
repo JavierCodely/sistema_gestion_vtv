@@ -1,11 +1,10 @@
 import {
   Bell,
+  Building2,
   Car,
   ChartColumn,
   ClipboardList,
   FileText,
-  FileCheck,
-  KeyRound,
   Landmark,
   LayoutDashboard,
   Menu,
@@ -19,12 +18,10 @@ import {
 } from "lucide-react";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
-import { useAuth } from "@/modulos/auth/contexto";
-import { BotonSalir } from "@/modulos/auth/componentes/BotonSalir";
 import { BotonTema } from "@/compartido/componentes/BotonTema";
 import { Cargando } from "@/compartido/componentes/Cargando";
-import { AccionesTurnoAdmin } from "@/modulos/caja/componentes/AccionesTurnoAdmin";
 import { cn } from "@/compartido/lib/utils";
+import { Badge } from "@/compartido/ui/badge";
 import { Button } from "@/compartido/ui/button";
 import {
   Sheet,
@@ -33,6 +30,10 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/compartido/ui/sheet";
+import { useAuth } from "@/modulos/auth/contexto";
+import { BotonSalir } from "@/modulos/auth/componentes/BotonSalir";
+import { AccionesTurnoAdmin } from "@/modulos/caja/componentes/AccionesTurnoAdmin";
+import { useCantidadVencidas } from "@/modulos/empresas/api/facturas";
 
 interface ItemMenu {
   a: string;
@@ -45,7 +46,6 @@ const MENU_ADMIN: ItemMenu[] = [
   { a: "/admin/estadisticas", texto: "Estadísticas", icono: ChartColumn },
   { a: "/admin/ventas", texto: "Ventas", icono: Receipt },
   { a: "/admin/patentes", texto: "Patentes", icono: Car },
-  { a: "/admin/facturacion", texto: "Facturación", icono: FileCheck },
   { a: "/admin/alertas", texto: "Alertas", icono: Bell },
   { a: "/admin/usuarios", texto: "Usuarios", icono: Users },
   { a: "/admin/cajas", texto: "Cajas", icono: Store },
@@ -55,8 +55,27 @@ const MENU_ADMIN: ItemMenu[] = [
   { a: "/admin/certificados", texto: "Certificados", icono: FileText },
   { a: "/admin/gastos", texto: "Gastos", icono: Wallet },
   { a: "/admin/fondos", texto: "Fondos", icono: Landmark },
-  { a: "/admin/arca", texto: "Configuración ARCA", icono: KeyRound },
+  { a: "/admin/facturas-a", texto: "Facturas A", icono: Building2 },
 ];
+
+/**
+ * Cuántas ventas de empresas llevan 7 días o más sin cobrar (`cantidad_ventas_empresa_vencidas`).
+ * Si no se puede leer no muestra nada: es un aviso, la pantalla de Facturas A muestra el error.
+ */
+function BadgeVencidas() {
+  const cantidad = useCantidadVencidas();
+  if (!cantidad.isSuccess || cantidad.data === 0) return null;
+  return (
+    <Badge
+      variant="destructive"
+      className="ml-auto tabular-nums"
+      data-testid="badge-vencidas"
+      aria-label={`${String(cantidad.data)} ventas de empresas con 7 días o más sin cobrar`}
+    >
+      {cantidad.data}
+    </Badge>
+  );
+}
 
 /** Links del menú. `onNavegar` cierra el panel del celular al elegir una pantalla. */
 function MenuAdmin({ className, onNavegar }: { className?: string; onNavegar?: () => void }) {
@@ -78,6 +97,7 @@ function MenuAdmin({ className, onNavegar }: { className?: string; onNavegar?: (
             >
               <Icono className="size-4" aria-hidden />
               {texto}
+              {a === "/admin/facturas-a" && <BadgeVencidas />}
             </NavLink>
           </li>
         ))}

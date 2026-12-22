@@ -127,17 +127,17 @@ select is((select row(precio_lista, monto_descuento, precio, descuento_id, descu
 select is((select monto from venta_pagos where venta_id = :v_jub), 18000.00::numeric,
   'el pago es por el precio final');
 -- Sin precio esperado (llamadas anteriores): no se compara.
-select (registrar_venta(:turno, :servicio_r, 'transferencia', p_descuento_id => :jubilados, p_patente => $p$AB123CD$p$)).id as v_red \gset
+select (registrar_venta(:turno, :servicio_r, 'qr', p_descuento_id => :jubilados, p_patente => $p$AB123CD$p$)).id as v_red \gset
 select is((select row(monto_descuento, precio)::text from ventas where id = :v_red),
   row(33.33, 300.00)::text, '10 % de $ 333,33 descuenta $ 33,33');
 
 -- Con pago mixto: las partes suman el precio final
 select throws_ok(format($$select registrar_venta(%s, %s, p_descuento_id => %s,
-    p_pagos => '[{"medio":"efectivo","monto":5000},{"medio":"transferencia","monto":15000}]', p_patente => $p$AB123CD$p$)$$, :turno, :servicio, :promo),
+    p_pagos => '[{"medio":"efectivo","monto":5000},{"medio":"qr","monto":15000}]', p_patente => $p$AB123CD$p$)$$, :turno, :servicio, :promo),
   '22023', 'Las partes del pago suman $ 20.000,00 y el precio es $ 15.000,00: tienen que coincidir',
   'el pago mixto se compara con el precio con descuento');
 select (registrar_venta(:turno, :servicio, p_descuento_id => :promo,
-          p_pagos => '[{"medio":"efectivo","monto":5000},{"medio":"transferencia","monto":10000}]', p_patente => $p$AB123CD$p$)).id as v_promo \gset
+          p_pagos => '[{"medio":"efectivo","monto":5000},{"medio":"qr","monto":10000}]', p_patente => $p$AB123CD$p$)).id as v_promo \gset
 select is((select row(precio, monto_descuento, medio_pago)::text from ventas where id = :v_promo),
   row(15000.00, 5000.00, null::text)::text, 'descuento fijo con pago mixto');
 
@@ -214,7 +214,7 @@ select is((select row(descuento_nombre, monto_descuento, precio_lista, monto)::t
 reset role;
 
 -- Totales con el precio final
-select is((select row(ventas_total, ventas_efectivo, ventas_transferencia, efectivo_en_caja)::text
+select is((select row(ventas_total, ventas_efectivo, ventas_qr, efectivo_en_caja)::text
            from v_turnos where id = :turno),
   row(33300.00, 23000.00, 10300.00, 23100.00)::text, 'los totales del turno usan el precio final');
 select pg_temp.como(:'admin');
@@ -249,7 +249,7 @@ select lives_ok(format('delete from descuentos where id = %s', :gigante),
   'uno sin ventas sí (con su disponibilidad)');
 
 -- Venta pasada: sin descuento -------------------------------------------------------------------------
-select (registrar_venta_pasada(fecha_local(now()) - 3, '10:00', :caja, :servicio, 'transferencia', 7000)).id as pasada \gset
+select (registrar_venta_pasada(fecha_local(now()) - 3, '10:00', :caja, :servicio, 'qr', 7000)).id as pasada \gset
 reset role;
 select is((select row(precio_lista, monto_descuento, precio, descuento_id)::text from ventas where id = :pasada),
   row(7000.00, 0.00, 7000.00, null::bigint)::text, 'la venta pasada queda sin descuento');
@@ -258,17 +258,15 @@ select throws_ok(format('update ventas set descuento_id = %s, descuento_nombre =
   '23514', null, 'la base no admite descuento en una venta sin turno');
 
 -- Facturación: se factura el precio final -----------------------------------------------------------
-insert into arca_condiciones_iva (id, descripcion, clases) values (5, 'Consumidor Final', '{B,C,49}')
-  on conflict (id) do nothing;
-update arca_configuracion set cuit = '30-71234567-1', razon_social = 'VTV Test SA',
+update facturacion_configuracion set cuit = '30712345671', razon_social = 'VTV Test SA',
   domicilio = 'Ruta 3 km 10', inicio_actividades = '2020-01-01', punto_venta = 3 where id;
-set local role service_role;
-select _arca_guardar_credenciales('CERTIFICADO-PEM', 'CLAVE-PEM', '30712345671',
-  'SERIALNUMBER=CUIT 30712345671', now() + interval '1 year', :'admin');
-reset role;
-select pg_temp.como(:'cajero');
-select is((select total from preparar_factura(:v_jub, 5, 99::smallint, 0)), 18000.00::numeric,
-  'la factura es por el precio con descuento');
+-- Como la app Facturacion/ (rol facturacion_app, migración 62), solo dentro de la transacción del test.
+grant facturacion_app to postgres with inherit false, set true;
+grant usage on schema extensions to facturacion_app;
+update perfiles set puede_facturar = true where id = :'cajero';
+set local role facturacion_app;
+select is((_facturacion_preparar(array[:v_jub]::bigint[], null, null, :'cajero') ->> 'total')::numeric,
+  18000.00::numeric, 'la factura es por el precio con descuento');
 reset role;
 
 -- Anónimo y desactivado ----------------------------------------------------------------------------

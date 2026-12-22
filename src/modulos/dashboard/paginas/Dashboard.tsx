@@ -192,6 +192,7 @@ function SeccionImpuestos({ filtro }: { filtro: FiltroDashboard }) {
           etiqueta="En efectivo"
           valor={formatearMoneda(total?.total_efectivo)}
         />
+        <Dato id="impuestos-qr" etiqueta="En QR/Móvil" valor={formatearMoneda(total?.total_qr)} />
         <Dato
           id="impuestos-transferencia"
           etiqueta="En transferencia"

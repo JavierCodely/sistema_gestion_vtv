@@ -155,7 +155,7 @@ beforeEach(() => {
         cantidad_ventas: 1,
         total: 18000,
         total_efectivo: 5000,
-        total_transferencia: 13000,
+        total_qr: 13000,
         incluido_en_cuentas: true,
       },
     ],
@@ -171,7 +171,7 @@ beforeEach(() => {
         usuario_nombre: "Carlos Demo",
         precio: 18000,
         pago_efectivo: 5000,
-        pago_transferencia: 13000,
+        pago_qr: 13000,
         anulada: false,
         anulada_motivo: null,
       },
@@ -184,7 +184,7 @@ beforeEach(() => {
         usuario_nombre: "Carlos Demo",
         precio: 9000,
         pago_efectivo: 4000,
-        pago_transferencia: 5000,
+        pago_qr: 5000,
         anulada: true,
         anulada_motivo: "Error de carga",
       },
@@ -303,6 +303,38 @@ describe("Fondos (admin)", () => {
     expect(normal((await screen.findByTestId("saldo-transferencia")).textContent)).toBe(
       "-$ 2.500,00",
     );
+  });
+
+  it("una nota larga del libro ocupa una línea y se abre entera con los datos del movimiento", async () => {
+    const nota =
+      "Retiro para pagar el arreglo del portón de entrada, la factura la trae el lunes el proveedor.";
+    responder("v_movimientos_fondos", "select", {
+      data: [
+        movimiento({
+          cuenta: "efectivo",
+          clave: "efectivo:0000000000000000009",
+          origen: "manual",
+          tipo: "retiro",
+          sentido: "egreso",
+          descripcion: "Retiro",
+          nota,
+          monto: -20000,
+          movimiento_id: 9,
+          venta_id: null,
+          caja_nombre: null,
+          usuario_nombre: "Ana Administradora",
+        }),
+      ],
+    });
+    renderRuta("/admin/fondos", admin);
+    const fila = await screen.findByTestId("movimiento-efectivo:0000000000000000009");
+    // La descripción corta queda como está; la nota larga es un botón de una línea.
+    expect(within(fila).getByText("Retiro")).toBeInTheDocument();
+    await userEvent.click(within(fila).getByRole("button", { name: /^Nota del movimiento:/ }));
+    const ventana = screen.getByRole("dialog", { name: "Nota del movimiento" });
+    expect(within(ventana).getByTestId("texto-completo")).toHaveTextContent(nota);
+    expect(within(ventana).getByText("Ana Administradora")).toBeInTheDocument();
+    expect(normal(ventana.textContent)).toContain("−$ 20.000,00");
   });
 
   it("recuerda la pestaña elegida en la URL y para la próxima vez", async () => {
@@ -442,7 +474,9 @@ describe("Fondos (admin)", () => {
     expect(await screen.findByTestId("mixtas-cantidad")).toHaveTextContent("1");
     expect(normal(screen.getByTestId("mixtas-total").textContent)).toBe("$ 18.000,00");
     expect(normal(screen.getByTestId("mixtas-efectivo").textContent)).toBe("$ 5.000,00");
-    expect(normal(screen.getByTestId("mixtas-transferencia").textContent)).toBe("$ 13.000,00");
+    // Mixto = efectivo + QR/Móvil (migración 64).
+    expect(normal(screen.getByTestId("mixtas-qr").textContent)).toBe("$ 13.000,00");
+    expect(screen.queryByTestId("mixtas-transferencia")).not.toBeInTheDocument();
     expect(screen.queryByTestId("mixtas-tarjeta")).not.toBeInTheDocument();
 
     const venta = await screen.findByTestId("venta-mixta-9");

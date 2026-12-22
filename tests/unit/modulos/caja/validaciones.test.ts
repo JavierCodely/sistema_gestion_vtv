@@ -14,6 +14,7 @@ const venta = (cambios: Partial<FormularioVenta> = {}): FormularioVenta => ({
   condicional: false,
   condicionalMitad: false,
   vueltaVencida: null,
+  transferencia: null,
   ...cambios,
 });
 
@@ -27,18 +28,17 @@ describe("validarVenta", () => {
   });
 
   it("normaliza la patente como la BD; en blanco no se acepta", () => {
-    expect(
-      validarVenta(venta({ cobro: { medio: "transferencia" }, patente: " ab 123 cd " })),
-    ).toEqual({
+    expect(validarVenta(venta({ cobro: { medio: "qr" }, patente: " ab 123 cd " }))).toEqual({
       datos: {
         servicioId: 3,
-        cobro: { medio: "transferencia" },
+        cobro: { medio: "qr" },
         patente: "AB123CD",
         descuentoId: null,
         precioEsperado: 18000,
         condicional: false,
         condicionalMitad: false,
         vueltaVencida: null,
+        transferencia: null,
       },
     });
     expect(validarVenta(venta({ patente: "  " })).errores).toEqual({
@@ -50,7 +50,7 @@ describe("validarVenta", () => {
     const cobro = {
       pagos: [
         { medio: "efectivo" as const, monto: 5000 },
-        { medio: "transferencia" as const, monto: 13000 },
+        { medio: "qr" as const, monto: 13000 },
       ],
     };
     expect(validarVenta(venta({ cobro, descuentoId: 4, precioEsperado: 16200 })).datos).toEqual({
@@ -62,7 +62,23 @@ describe("validarVenta", () => {
       condicional: false,
       condicionalMitad: false,
       vueltaVencida: null,
+      transferencia: null,
     });
+  });
+
+  it("por transferencia exige el cliente y lo pasa; con otro medio no lo manda", () => {
+    expect(validarVenta(venta({ cobro: { medio: "transferencia" } })).errores).toEqual({
+      transferencia: "Indicá si la transferencia es de un consumidor final o de una empresa.",
+    });
+    const empresa = { cliente: "empresa" as const, empresaId: 7, pagada: false };
+    expect(
+      validarVenta(venta({ cobro: { medio: "transferencia" }, transferencia: empresa })).datos
+        ?.transferencia,
+    ).toEqual(empresa);
+    expect(
+      validarVenta(venta({ cobro: { medio: "efectivo" }, transferencia: empresa })).datos
+        ?.transferencia,
+    ).toBeNull();
   });
 
   it("la patente respeta el largo máximo de la BD (sin contar espacios)", () => {

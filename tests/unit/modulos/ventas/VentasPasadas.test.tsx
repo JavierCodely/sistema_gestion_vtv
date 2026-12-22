@@ -10,7 +10,7 @@ import {
   responder,
   responderRpc,
 } from "@tests/soporte/supabase-falso";
-import { ventaDePrueba } from "./datos";
+import { responderFacturaActual, ventaDePrueba } from "./datos";
 
 vi.mock("@/compartido/lib/supabase", async () => ({
   supabase: (await import("@tests/soporte/supabase-falso")).supabaseFalso,
@@ -30,8 +30,6 @@ function ventaPasada(cambios: Partial<VentaPasada> = {}): VentaPasada {
 
 beforeEach(() => {
   reiniciarSupabaseFalso();
-  // Al anular, se busca la nota de crédito a emitir: sin factura no hay.
-  responder("comprobantes", "select", { data: null });
   responder("cajas", "select", {
     data: [
       { id: 1, nombre: "Caja 1", activa: true },
@@ -178,7 +176,12 @@ describe("VentasPasadas (admin)", () => {
     await userEvent.click(within(dialogo).getByLabelText("Servicio"));
     await userEvent.click(await screen.findByRole("option", { name: "VTV auto" }));
     await userEvent.click(within(dialogo).getByLabelText("Medio de pago"));
-    await userEvent.click(await screen.findByRole("option", { name: "Transferencia" }));
+    // Con fecha pasada: efectivo o QR/Móvil (la transferencia bancaria necesita turno y cliente).
+    expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual([
+      "Efectivo",
+      "QR/Móvil",
+    ]);
+    await userEvent.click(screen.getByRole("option", { name: "QR/Móvil" }));
     await userEvent.click(within(dialogo).getByRole("button", { name: "Cargar venta" }));
 
     await waitFor(() => {
@@ -186,6 +189,7 @@ describe("VentasPasadas (admin)", () => {
         p_fecha: "2026-10-15",
         p_hora: "00:00",
         p_caja_id: 2,
+        p_medio_pago: "qr",
       });
     });
   });
@@ -211,7 +215,7 @@ describe("VentasPasadas (admin)", () => {
     await userEvent.click(within(dialogo).getByLabelText("Servicio"));
     await userEvent.click(await screen.findByRole("option", { name: "VTV auto" }));
     await userEvent.click(within(dialogo).getByLabelText("Medio de pago"));
-    await userEvent.click(await screen.findByRole("option", { name: "Transferencia" }));
+    await userEvent.click(await screen.findByRole("option", { name: "QR/Móvil" }));
     await userEvent.click(within(dialogo).getByRole("button", { name: "Cargar venta" }));
 
     expect(
@@ -225,6 +229,7 @@ describe("VentasPasadas (admin)", () => {
   it("anula una venta pasada (el efectivo sale de la caja de cambio)", async () => {
     responder("ventas", "select", { data: [ventaPasada({ id: 90 })] });
     responderRpc("anular_venta", { data: { id: 90, anulada: true } });
+    responderFacturaActual(ventaPasada({ id: 90 }));
     renderRuta("/admin/ventas/pasadas", admin());
 
     await userEvent.click(await screen.findByRole("button", { name: "Anular venta N° 90" }));

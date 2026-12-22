@@ -31,7 +31,7 @@ build, pgTAP, scripts de producción, Edge Functions y E2E).
 |---|---|
 | [`docs/COMANDOS.md`](docs/COMANDOS.md) | Todos los comandos en orden: local, tests, instalación en la nube, cambios futuros |
 | [`supabase/produccion/LEEME.md`](supabase/produccion/LEEME.md) | Instalación de la base en producción (SQL Editor) |
-| [`docs/arca/LEEME.md`](docs/arca/LEEME.md) | Facturación electrónica: certificado de ARCA, homologación y producción, errores frecuentes |
+| [`Facturacion/README.md`](Facturacion/README.md) | Facturación electrónica ARCA: app aparte (certificado, homologación y producción, tutorial) |
 | [`docs/CONTROL_CIERRES.md`](docs/CONTROL_CIERRES.md) | Control de solo lectura de los cierres de turno y la caja de cambio |
 | [`CLAUDE.md`](CLAUDE.md) | Arquitectura, reglas de negocio, modelo de datos, contrato de RPC y fases |
 
@@ -45,7 +45,7 @@ build, pgTAP, scripts de producción, Edge Functions y E2E).
 | 2 | Admin: cajas, categorías de servicio y servicios | Hecha |
 | 3 | Admin: certificados, compras (con edición), ajustes, movimientos y stock | Hecha |
 | 4 | Caja: turnos, ventas, historial, cierre; admin: totales por turno y anulaciones | Hecha |
-| 4b | Facturación electrónica ARCA: configuración, facturas A/B, comprobante con QR, notas de crédito, log | Hecha |
+| 4b | Facturación electrónica ARCA: reemplazada por la app aparte `Facturacion/` (la app principal solo muestra la columna "Factura") | Reemplazada |
 | 5 | Gastos, caja de efectivo, turnos con efectivo inicial, modo oscuro | Hecha |
 | 5b | Caja compartida, pago mixto (efectivo + transferencia), descuentos, Fondos, ventas con fecha pasada, ventas en vivo, impuestos, condicionales, patentes, corrección de gastos | Hecha |
 | 6 | Dashboard y estadísticas (hechos); falta la pantalla de alertas en tiempo real | En curso |

@@ -1,0 +1,5 @@
+node_modules/
+.env
+# Certificados, claves privadas y tickets de acceso de ARCA: NUNCA a git.
+certs/*
+!certs/LEEME.md

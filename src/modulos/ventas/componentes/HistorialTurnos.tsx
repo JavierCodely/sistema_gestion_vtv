@@ -1,12 +1,11 @@
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { Cargando } from "@/compartido/componentes/Cargando";
 import { SelectorRango } from "@/compartido/componentes/SelectorRango";
 import { mensajeDeError } from "@/compartido/lib/errores";
 import {
   formatearDia,
   formatearFechaHora,
-  formatearLista,
   formatearMoneda,
   formatearNumero,
 } from "@/compartido/lib/formato";
@@ -52,8 +51,13 @@ function ResumenDelRango({ rango }: { rango: RangoFechas }) {
   );
 }
 
+/**
+ * Toda la fila lleva al detalle del turno (clic en cualquier parte). El nombre de la caja y "Ver" son
+ * enlaces de verdad, para el teclado y los lectores de pantalla; un clic sobre ellos navega una vez.
+ */
 function TablaTurnos({ rango }: { rango: RangoFechas }) {
   const turnos = useTurnos(rango);
+  const navegar = useNavigate();
   return (
     <>
       {turnos.isPending ? (
@@ -73,73 +77,72 @@ function TablaTurnos({ rango }: { rango: RangoFechas }) {
               <TableHeader>
                 <TableRow>
                   <TableHead>Caja</TableHead>
-                  <TableHead>Atendieron</TableHead>
                   <TableHead>Apertura</TableHead>
-                  <TableHead>Abrió</TableHead>
-                  <TableHead>Estado</TableHead>
-                  <TableHead className="text-right">Ventas</TableHead>
-                  <TableHead className="text-right">Efectivo</TableHead>
-                  <TableHead className="text-right">Transferencia</TableHead>
-                  <TableHead className="text-right">Total</TableHead>
-                  <TableHead className="text-right">Gastos</TableHead>
-                  <TableHead className="text-right">Neto</TableHead>
-                  <TableHead className="text-right">Efectivo inicial</TableHead>
+                  <TableHead>Cierre</TableHead>
                   <TableHead className="text-right">Efectivo en caja</TableHead>
+                  <TableHead className="text-right">QR/Móvil</TableHead>
+                  <TableHead className="text-right">Transferencia</TableHead>
+                  <TableHead className="text-right">Gastos</TableHead>
                   <TableHead className="text-right">Conteo</TableHead>
                   <TableHead className="text-right">Detalle</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {turnos.data.pages.flat().map((t) => (
-                  <TableRow key={t.id} data-testid={`turno-${String(t.id)}`}>
+                  <TableRow
+                    key={t.id}
+                    data-testid={`turno-${String(t.id)}`}
+                    className="cursor-pointer hover:bg-muted/60"
+                    onClick={(e) => {
+                      // Los enlaces de la fila ya navegan solos.
+                      if ((e.target as HTMLElement).closest("a, button")) return;
+                      void navegar(`turnos/${String(t.id)}`);
+                    }}
+                  >
                     <TableCell
                       data-label="Caja"
                       className="font-medium max-md:col-span-2 max-md:text-base"
                     >
-                      {t.caja_nombre}
-                    </TableCell>
-                    <TableCell data-label="Atendieron" className="max-md:col-span-2">
-                      {t.atendido_por && t.atendido_por.length > 0
-                        ? formatearLista(t.atendido_por)
-                        : "—"}
+                      <Link
+                        to={`turnos/${String(t.id)}`}
+                        className="underline-offset-4 hover:underline focus-visible:underline"
+                      >
+                        {t.caja_nombre}
+                      </Link>
                     </TableCell>
                     <TableCell data-label="Apertura" className="whitespace-nowrap">
                       {formatearFechaHora(t.abierto_en)}
                     </TableCell>
-                    <TableCell data-label="Abrió">{t.abierto_por_nombre ?? "—"}</TableCell>
-                    <TableCell data-label="Estado">
-                      {t.abierto ? (
+                    <TableCell
+                      data-label="Cierre"
+                      className="whitespace-nowrap"
+                      data-testid={`cierre-${String(t.id)}`}
+                    >
+                      {t.abierto || !t.cerrado_en ? (
                         <Badge>Abierto</Badge>
                       ) : (
-                        <Badge variant="secondary">Cerrado</Badge>
+                        formatearFechaHora(t.cerrado_en)
                       )}
                     </TableCell>
-                    <TableCell data-label="Ventas" className="text-right tabular-nums">
-                      {formatearNumero(t.ventas_cantidad ?? 0)}
-                    </TableCell>
-                    <TableCell data-label="Efectivo" className="text-right tabular-nums">
-                      {formatearMoneda(t.ventas_efectivo)}
-                    </TableCell>
-                    <TableCell data-label="Transferencia" className="text-right tabular-nums">
-                      {formatearMoneda(t.ventas_transferencia)}
-                    </TableCell>
                     <TableCell
-                      data-label="Total"
+                      data-label="Efectivo en caja"
                       className="text-right font-medium tabular-nums max-md:text-base"
                     >
-                      {formatearMoneda(t.ventas_total)}
+                      {t.efectivo_en_caja === null ? "—" : formatearMoneda(t.efectivo_en_caja)}
+                    </TableCell>
+                    <TableCell data-label="QR/Móvil" className="text-right tabular-nums">
+                      {formatearMoneda(t.ventas_qr)}
+                    </TableCell>
+                    <TableCell data-label="Transferencia" className="text-right tabular-nums">
+                      <div>{formatearMoneda(t.ventas_transferencia)}</div>
+                      {(t.ventas_transferencia_pendiente ?? 0) > 0 && (
+                        <div className="text-xs text-amber-700 dark:text-amber-400">
+                          Pendiente de cobro {formatearMoneda(t.ventas_transferencia_pendiente)}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell data-label="Gastos" className="text-right tabular-nums">
                       {formatearMoneda(t.gastos_total)}
-                    </TableCell>
-                    <TableCell data-label="Neto" className="text-right font-medium tabular-nums">
-                      {formatearMoneda(t.neto)}
-                    </TableCell>
-                    <TableCell data-label="Efectivo inicial" className="text-right tabular-nums">
-                      {t.efectivo_inicial === null ? "—" : formatearMoneda(t.efectivo_inicial)}
-                    </TableCell>
-                    <TableCell data-label="Efectivo en caja" className="text-right tabular-nums">
-                      {t.efectivo_en_caja === null ? "—" : formatearMoneda(t.efectivo_en_caja)}
                     </TableCell>
                     <TableCell data-label="Conteo" className="text-right tabular-nums">
                       <DiferenciaCierre
@@ -195,7 +198,9 @@ export function HistorialTurnos() {
           <h2 id="titulo-historial" className="text-lg font-semibold">
             Historial de turnos
           </h2>
-          <p className="text-sm text-muted-foreground">Filtrá por fecha de apertura del turno.</p>
+          <p className="text-sm text-muted-foreground">
+            Filtrá por fecha de apertura del turno. Tocá una caja para ver su detalle.
+          </p>
         </div>
         <SelectorRango id="turnos-apertura" valor={valorRango} onCambiar={setValorRango} />
       </div>

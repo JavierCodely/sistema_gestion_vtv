@@ -84,11 +84,15 @@ function TablaServicios({ servicios }: { servicios: ServicioDelTurno[] }) {
             <TableHead>Servicio</TableHead>
             <TableHead className="text-right">Precio</TableHead>
             <TableHead className="text-right">Efectivo</TableHead>
+            <TableHead className="text-right">QR/Móvil</TableHead>
             <TableHead className="text-right">Transferencia</TableHead>
+            <TableHead className="text-right">Pendiente por transferencia</TableHead>
             {conTotales && (
               <>
                 <TableHead className="text-right">Cobrado en efectivo</TableHead>
+                <TableHead className="text-right">Cobrado por QR/Móvil</TableHead>
                 <TableHead className="text-right">Cobrado por transferencia</TableHead>
+                <TableHead className="text-right">Pendiente de cobro</TableHead>
               </>
             )}
           </TableRow>
@@ -108,19 +112,37 @@ function TablaServicios({ servicios }: { servicios: ServicioDelTurno[] }) {
               <TableCell data-label="Efectivo" className="text-right tabular-nums">
                 {s.efectivoCantidad}
               </TableCell>
+              <TableCell data-label="QR/Móvil" className="text-right tabular-nums">
+                {s.qrCantidad}
+              </TableCell>
               <TableCell data-label="Transferencia" className="text-right tabular-nums">
                 {s.transferenciaCantidad}
+              </TableCell>
+              <TableCell
+                data-label="Pendiente por transferencia"
+                className={cn(
+                  "text-right tabular-nums",
+                  s.pendienteCantidad > 0 && "font-semibold text-amber-700 dark:text-amber-400",
+                )}
+              >
+                {s.pendienteCantidad}
               </TableCell>
               {conTotales && (
                 <>
                   <TableCell data-label="Cobrado en efectivo" className="text-right tabular-nums">
                     {formatearMoneda(s.efectivoTotal ?? 0)}
                   </TableCell>
+                  <TableCell data-label="Cobrado por QR/Móvil" className="text-right tabular-nums">
+                    {formatearMoneda(s.qrTotal ?? 0)}
+                  </TableCell>
                   <TableCell
                     data-label="Cobrado por transferencia"
                     className="text-right tabular-nums"
                   >
                     {formatearMoneda(s.transferenciaTotal ?? 0)}
+                  </TableCell>
+                  <TableCell data-label="Pendiente de cobro" className="text-right tabular-nums">
+                    {formatearMoneda(s.pendienteTotal ?? 0)}
                   </TableCell>
                 </>
               )}
@@ -153,8 +175,9 @@ function Contenido({ turnoId, abierta }: { turnoId: number; abierta: boolean }) 
           Servicios
         </h3>
         <p className="text-sm text-muted-foreground">
-          Cuántas ventas de cada servicio se cobraron en efectivo y por transferencia, sin las
-          anuladas. Las de pago mixto no se cuentan.
+          Cuántas ventas de cada servicio se cobraron en efectivo, por QR/Móvil y por transferencia,
+          sin las anuladas. Las transferencias de empresas que todavía no depositaron van aparte, en
+          "Pendiente por transferencia". Las de pago mixto no se cuentan.
         </p>
         <TablaServicios servicios={datos.data.servicios} />
       </section>
@@ -164,8 +187,8 @@ function Contenido({ turnoId, abierta }: { turnoId: number; abierta: boolean }) 
 
 /**
  * Botón "Certificados y servicios" y su ventana (migración 53, decisión 2026-11-27): qué certificados
- * se entregaron en el turno y cuántas ventas de cada servicio se cobraron en efectivo y por
- * transferencia, con el precio. Todo lo calcula la BD. La ven el cajero en la caja (turno abierto) y
+ * se entregaron en el turno y cuántas ventas de cada servicio se cobraron en efectivo, por QR/Móvil y
+ * por transferencia, con el precio. Todo lo calcula la BD. La ven el cajero en la caja (turno abierto) y
  * el admin en cada turno; solo el admin ve los totales en $.
  */
 export function DialogoCertificadosServicios({

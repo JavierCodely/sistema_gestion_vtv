@@ -67,6 +67,25 @@ test("cajas compartidas: el admin abre una caja, el cajero y el admin venden en 
   // --- Cajero: con varias cajas abiertas elige en cuál trabaja y vende
   const contextoCajero = await browser.newContext();
   const pc = await contextoCajero.newPage();
+  // La caja reconsulta las cajas abiertas cada 15 s y, si la elegida se cerró, vuelve sola a elegir.
+  // Para probar el otro camino (la BD rechaza la venta en una caja que la lista todavía muestra) sin
+  // depender de en qué segundo cae esa reconsulta, la lista del cajero se puede "congelar": mientras
+  // `congelada`, responde con la última lista leída de verdad.
+  let congelada = false;
+  let ultimaLista: { status: number; headers: Record<string, string>; body: string } | null = null;
+  await pc.route("**/rest/v1/v_turnos_abiertos*", async (route) => {
+    if (congelada && ultimaLista) {
+      await route.fulfill(ultimaLista);
+      return;
+    }
+    const respuesta = await route.fetch();
+    ultimaLista = {
+      status: respuesta.status(),
+      headers: respuesta.headers(),
+      body: await respuesta.text(),
+    };
+    await route.fulfill(ultimaLista);
+  });
   await ingresar(pc, CAJERO);
   await expect(pc).toHaveURL("/caja");
   await expect(pc.getByRole("heading", { name: "¿En qué caja estás trabajando?" })).toBeVisible();
@@ -94,16 +113,18 @@ test("cajas compartidas: el admin abre una caja, el cajero y el admin venden en 
   // Sin totales para el cajero
   await expect(pc.getByText(/total/i)).toHaveCount(0);
 
-  // --- Admin: el turno de la caja lista a quienes atendieron
+  // --- Admin: el turno de la caja en el historial (quiénes atendieron, en el detalle)
   await page.goto("/admin/ventas");
   const fila = page
     .getByRole("region", { name: "Historial de turnos" })
     .getByRole("row")
     .filter({ hasText: cajaA });
-  await expect(fila).toContainText("Ana Administradora y Carlos Demo");
-  await expect(fila).toContainText("24.000,00");
+  await expect(fila).toContainText("Abierto");
+  await expect(fila).toContainText("12.000,00");
 
-  // --- Admin: la cierra desde la barra (la lista muestra quiénes atendieron)
+  // --- Admin: la cierra desde la barra (la lista muestra quiénes atendieron). El cajero no se entera
+  // por la reconsulta (lista congelada): se entera al vender.
+  congelada = true;
   await page.getByRole("banner").getByRole("button", { name: "Cerrar turno" }).click();
   const cierre = page.getByRole("dialog", { name: "Cerrar turno" });
   await expect(opcionTurno(cierre, cajaA)).toBeVisible();
@@ -117,6 +138,7 @@ test("cajas compartidas: el admin abre una caja, el cajero y el admin venden en 
   await iniciarVentaEnCaja(pc, { categoria, servicio, medio: "Transferencia" });
   await expect(pc.getByRole("heading", { name: "¿En qué caja estás trabajando?" })).toBeVisible();
   await expect(pc.getByRole("alert").filter({ hasText: cajaA })).toContainText("se cerró");
+  congelada = false;
   // Elige la otra caja abierta y sigue vendiendo ahí
   await pc.getByRole("button", { name: new RegExp(`^${escapar(cajaB)}\\s*Abierta desde`) }).click();
   await expect(

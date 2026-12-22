@@ -67,6 +67,7 @@ export function Usuarios() {
                 <TableHead>Nombre y apellido</TableHead>
                 <TableHead>Email</TableHead>
                 <TableHead>Rol</TableHead>
+                <TableHead>Facturación</TableHead>
                 <TableHead>Activo</TableHead>
                 <TableHead className="text-right">Acciones</TableHead>
               </TableRow>
@@ -93,6 +94,15 @@ export function Usuarios() {
                       <Badge variant={u.rol === "admin" ? "default" : "secondary"}>
                         {u.rol === "admin" ? "Administrador" : "Cajero"}
                       </Badge>
+                    </TableCell>
+                    <TableCell data-label="Facturación">
+                      {u.rol === "admin" ? (
+                        <span className="text-muted-foreground">Siempre (administrador)</span>
+                      ) : u.puede_facturar ? (
+                        <Badge variant="secondary">Puede facturar</Badge>
+                      ) : (
+                        <span className="text-muted-foreground">No factura</span>
+                      )}
                     </TableCell>
                     <TableCell data-label="Activo">
                       <Switch

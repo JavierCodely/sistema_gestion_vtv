@@ -85,5 +85,10 @@ export default tseslint.config(
     files: ["public/sw.js"],
     languageOptions: { globals: globals.serviceworker },
   },
+  {
+    // App de facturación (Facturacion/): el frontend es JS plano que corre en el navegador.
+    files: ["Facturacion/public/**/*.js"],
+    languageOptions: { globals: globals.browser },
+  },
   prettier,
 );

@@ -1,0 +1,7 @@
+{
+  "puerto": 9100,
+  "host": "127.0.0.1",
+  "origenes": ["http://localhost:3000", "http://127.0.0.1:3000"],
+  "impresora": "POS-80",
+  "papel_mm": 80
+}

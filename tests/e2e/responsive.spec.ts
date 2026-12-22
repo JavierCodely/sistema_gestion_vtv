@@ -34,7 +34,6 @@ const PANTALLAS = [
   ["Estadísticas", "Estadísticas"],
   ["Ventas", "Ventas"],
   ["Patentes", "Patentes"],
-  ["Facturación", "Facturación"],
   ["Alertas", "Alertas"],
   ["Usuarios", "Usuarios"],
   ["Cajas", "Cajas"],
@@ -44,7 +43,8 @@ const PANTALLAS = [
   ["Certificados", "Certificados"],
   ["Gastos", "Gastos"],
   ["Fondos", "Fondos"],
-  ["Configuración ARCA", "Configuración ARCA"],
+  // El link puede llevar el badge de ventas vencidas en su nombre.
+  [/^Facturas A/, "Facturas A"],
 ] as const;
 
 test("en el celular el admin abre el menú desde la barra y ninguna pantalla se pasa del ancho", async ({
@@ -59,7 +59,9 @@ test("en el celular el admin abre el menú desde la barra y ninguna pantalla se 
   for (const [link, titulo] of PANTALLAS) {
     await page.getByRole("banner").getByRole("button", { name: "Abrir el menú" }).click();
     const menu = page.getByRole("dialog", { name: "Sistema VTV" });
-    await menu.getByRole("link", { name: link, exact: true }).click();
+    await menu
+      .getByRole("link", typeof link === "string" ? { name: link, exact: true } : { name: link })
+      .click();
     // Elegir una pantalla cierra el menú.
     await expect(menu).toBeHidden();
     await expect(page.getByRole("heading", { level: 1, name: titulo, exact: true })).toBeVisible();
@@ -127,7 +129,7 @@ test("en el celular las ventas del turno se ven como tarjetas con todos sus dato
   // El historial de turnos también es de tarjetas.
   await page.goto("/admin/ventas");
   const historial = page.locator("[data-testid^='turno-']").filter({ hasText: cajaNombre }).first();
-  await expect(historial).toContainText("Cerrado");
+  await expect(historial).toContainText("Cuadra");
   await expect.poll(() => desborde(page), { message: "el historial se pasa del ancho" }).toBe(0);
   await salir(page);
 });

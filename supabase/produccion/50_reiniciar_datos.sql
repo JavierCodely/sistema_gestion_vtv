@@ -1,12 +1,14 @@
 
   -- Reinicia los datos (ventas, turnos, gastos, Fondos…) sin tocar el esquema ni los usuarios.
-  -- Requiere las migraciones hasta la 44 (costo de la unidad del certificado). Ver LEEME.md.
+  -- Requiere las migraciones hasta la 65 (facturas A de empresas). Ver LEEME.md.
+  -- Los archivos de las facturas A y sus comprobantes (Storage, bucket facturas-a) no se borran desde SQL:
+  -- si hace falta, borralos en Storage → facturas-a.
   begin;
 
   do $$
   declare
     v_confirmacion            text    := 'NO';                       -- <<< escribí exactamente: EMPEZAR DE CERO
-    v_borrar_catalogo         boolean := true;                       -- <<< false = conservar cajas, servicios, certificados (también los condicionales), descuentos, impuestos
+    v_borrar_catalogo         boolean := true;                       -- <<< false = conservar cajas, servicios, certificados (también los condicionales), descuentos, impuestos, empresas
     v_borrar_categorias_gasto boolean := true;                       -- <<< false = conservar los rubros y subcategorías de gasto
     v_borrar_facturas_reales  text    := 'NO';                       -- <<< solo si hay facturas reales: BORRAR FACTURAS REALES
 
@@ -21,8 +23,8 @@
     end if;
 
     select count(*) into v_facturas
-    from public.comprobantes
-    where estado = 'autorizado' and ambiente = 'produccion';
+    from public.facturacion_emisiones
+    where estado = 'autorizada' and ambiente = 'produccion';
     if v_facturas > 0 and v_borrar_facturas_reales <> 'BORRAR FACTURAS REALES' then
       raise exception 'Hay % comprobante(s) autorizado(s) por ARCA en producción. No se borró nada. Si igual querés borrarlos de este sistema (en ARCA siguen existiendo), cambiá v_borrar_facturas_reales a ''BORRAR FACTURAS REALES''.', v_facturas;
     end if;
@@ -33,8 +35,13 @@
         -- Ventas: cobros, impuestos calculados, condicionales (enteras o al 50%) y sus vueltas
         -- (son columnas de ventas: condicional_*, vuelta_de; migraciones 40 a 42)
         'public.venta_impuestos, public.venta_pagos, public.ventas, '
-        -- Facturación ARCA
-      || 'public.comprobantes, public.arca_intentos, public.arca_tokens, '
+        -- Facturas A de las transferencias de empresas y sus depósitos (migraciones 64 y 65)
+      || 'public.facturas_a, '
+        -- Facturación (migración 60): emisiones y su log; las columnas factura_*/nc_* se van con las ventas.
+        -- La auditoría (migración 61: quién generó o descargó la clave, subió el certificado o cambió el
+        -- ambiente) también: es historia de esta instalación y, si quedara, 52_borrar_usuarios.sql no
+        -- podría borrar a esos usuarios.
+      || 'public.facturacion_emisiones, public.facturacion_auditoria, '
         -- Gastos (los cargados a mano, sus correcciones y los automáticos de las compras de certificados)
       || 'public.gastos, '
         -- Certificados: compras y kardex (stock)
@@ -46,6 +53,7 @@
     if v_borrar_catalogo then
       v_tablas := v_tablas || ', public.impuesto_servicios, public.impuestos, '
               || 'public.descuento_servicios, public.descuentos, public.certificado_destinos, public.certificados, '
+              || 'public.facturacion_clientes, public.empresas, '
               || 'public.servicios, public.categorias_servicio, public.cajas';
     end if;
     if v_borrar_categorias_gasto then
@@ -110,7 +118,9 @@
     (select count(*) from public.venta_impuestos)       as impuestos_de_ventas,
     (select count(*) from public.movimientos_fondos)    as movimientos_fondos,
     (select count(*) from public.compras_certificado)   as compras,
-    (select count(*) from public.comprobantes)          as comprobantes,
+    (select count(*) from public.facturacion_emisiones) as facturas_y_nc,
+    (select count(*) from public.facturacion_auditoria) as auditoria_facturacion,
+    (select count(*) from public.facturacion_clientes)  as clientes_facturacion,
     (select saldo    from public.caja_efectivo)         as saldo_caja_cambio,
     (select count(*) from public.cajas)                 as cajas,
     (select count(*) from public.servicios)             as servicios,

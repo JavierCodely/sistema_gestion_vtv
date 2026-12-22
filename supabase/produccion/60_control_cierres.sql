@@ -3,7 +3,7 @@
     --
     -- Pegalo entero en el SQL Editor y ejecutalo: no modifica nada.
     -- Devuelve una fila por control, con los que fallan primero (ok = false):
-    --   · Cada turno cerrado: lo que guardó el cierre (cantidad de ventas, efectivo, transferencia,
+    --   · Cada turno cerrado: lo que guardó el cierre (cantidad de ventas, efectivo, QR, transferencia,
     --     gastos y efectivo esperado en el cajón) contra lo recalculado desde las ventas, sus pagos y
     --     los gastos que no estaban anulados al cerrar; y lo que salió y volvió de la caja de cambio
     --     (queda lo contado al cerrar: el cierre por lo esperado más el faltante o sobrante de caja;
@@ -12,6 +12,8 @@
     --   · Caja de cambio: el saldo es la suma de su libro, ningún saldo negativo y cada movimiento parte
     --     del saldo del anterior.
     -- Si todo está bien, todas las filas dicen ok = true.
+    -- Requiere la migración 67 (medios efectivo, QR y transferencia; anuladas después del cierre por
+    -- marca: ventas.anulada_tras_cierre y gastos.anulado_tras_cierre; transferencia cobrada y pendiente).
     -- =====================================================================
     with turnos_cerrados as (
       select * from public.turnos where cerrado_en is not null
@@ -21,12 +23,13 @@
       select v.turno_id, v.id
       from public.ventas v
       join turnos_cerrados t on t.id = v.turno_id
-      where not v.anulada or v.anulada_en > t.cerrado_en
+      where not v.anulada or v.anulada_tras_cierre
     ),
     pagos as (
       select va.turno_id,
             count(distinct va.id) as cantidad,
             coalesce(sum(p.monto) filter (where p.medio = 'efectivo'), 0) as efectivo,
+            coalesce(sum(p.monto) filter (where p.medio = 'qr'), 0) as qr,
             coalesce(sum(p.monto) filter (where p.medio = 'transferencia'), 0) as transferencia
       from ventas_al_cierre va
       join public.venta_pagos p on p.venta_id = va.id
@@ -38,7 +41,7 @@
             coalesce(sum(g.monto) filter (where g.fuente = 'efectivo'), 0) as efectivo
       from public.gastos g
       join turnos_cerrados t on t.id = g.turno_id
-      where not g.anulado or g.anulado_en > t.cerrado_en
+      where not g.anulado or g.anulado_tras_cierre
       group by g.turno_id
     ),
     caja_de_cambio as (
@@ -70,7 +73,11 @@
       cross join lateral (values
         ('ventas', t.cantidad_ventas::numeric, coalesce(p.cantidad, 0)::numeric),
         ('efectivo', t.total_efectivo, coalesce(p.efectivo, 0)),
-        ('transferencia', t.total_transferencia, coalesce(p.transferencia, 0)),
+        ('QR', t.total_qr, coalesce(p.qr, 0)),
+        -- Cobrada + pendiente al cerrar = toda la transferencia de la foto (un depósito posterior no
+        -- cambia la foto: se compara la suma, no el reparto).
+        ('transferencia (cobrada + pendiente)',
+          t.total_transferencia + coalesce(t.total_transferencia_pendiente, 0), coalesce(p.transferencia, 0)),
         ('gastos', t.total_gastos, coalesce(g.total, 0)),
         ('efectivo esperado', t.efectivo_esperado,
           t.efectivo_inicial + coalesce(p.efectivo, 0) - coalesce(g.efectivo, 0)),

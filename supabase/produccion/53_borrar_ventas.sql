@@ -7,7 +7,9 @@
 -- Borra:
 --   - TODAS las ventas (con turno y con fecha pasada, vigentes y anuladas; condicionales y vueltas),
 --     con su cobro (`venta_pagos`), sus impuestos calculados, sus facturas y notas de crédito
---     (`comprobantes`) con su log de ARCA, y las alertas de esas ventas.
+--     (columnas factura_*/nc_* y `facturacion_emisiones`, con su log de ARCA; también las facturas de
+--     prueba), las facturas A de empresas (migración 65; sus archivos en Storage › facturas-a no se
+--     borran desde SQL) y las alertas de esas ventas.
 --   - TODOS los turnos (abiertos y cerrados). Los gastos que estaban en un turno se conservan, sin
 --     turno (siguen con su caja).
 --   - Fondos en $ 0: se vacía el libro de la caja de cambio (saldo $ 0) y los movimientos manuales de
@@ -18,7 +20,8 @@
 --   - El STOCK de certificados: las hojas que usaron las ventas quedan descontadas. Su salida del
 --     kardex pasa a ser un ajuste ("Hoja usada en la venta N° X, venta borrada"), así el stock sigue
 --     cuadrando con los movimientos.
---   - Gastos, compras de certificados, catálogo, usuarios ni la configuración de ARCA.
+--   - Gastos, compras de certificados, catálogo, usuarios, ni la configuración ni los clientes de
+--     facturación.
 --
 -- Facturas reales: si hay comprobantes autorizados por ARCA en producción no borra nada, salvo que
 -- escribas BORRAR FACTURAS REALES (en ARCA siguen existiendo).
@@ -49,24 +52,30 @@ begin
   end if;
 
   select count(*) into v_facturas
-  from public.comprobantes
-  where estado = 'autorizado' and ambiente = 'produccion';
+  from public.facturacion_emisiones
+  where estado = 'autorizada' and ambiente = 'produccion';
   if v_facturas > 0 and v_borrar_facturas_reales <> 'BORRAR FACTURAS REALES' then
     raise exception 'Hay % comprobante(s) autorizado(s) por ARCA en producción. No se borró nada. Si igual querés borrarlos de este sistema (en ARCA siguen existiendo), cambiá v_borrar_facturas_reales a ''BORRAR FACTURAS REALES''.', v_facturas;
   end if;
 
   -- Nadie vende, gasta, abre/cierra turnos ni mueve Fondos mientras tanto.
-  lock table public.ventas, public.venta_pagos, public.turnos, public.gastos, public.comprobantes,
+  lock table public.ventas, public.venta_pagos, public.turnos, public.gastos, public.facturacion_emisiones,
     public.movimientos_efectivo, public.movimientos_fondos, public.movimientos_certificado,
-    public.caja_efectivo, public.cuentas_fondos
+    public.caja_efectivo, public.cuentas_fondos, public.facturas_a
     in share row exclusive mode;
 
-  -- Facturación: el log de ARCA de esos comprobantes y los comprobantes (las NC primero: apuntan a
-  -- su factura). Todos son de una venta.
-  delete from public.arca_intentos where comprobante_id is not null;
-  delete from public.comprobantes where asociado_id is not null;
+  -- Facturación: las ventas dejan de apuntar a sus emisiones y se borran las emisiones (las NC
+  -- primero: apuntan a su factura).
+  update public.ventas set
+    factura_tipo = null, factura_pto_vta = null, factura_numero = null, factura_cae = null,
+    factura_cae_vto = null, factura_fecha = null, factura_cliente_id = null, factura_neto = null,
+    factura_iva = null, facturado_at = null, factura_emision_id = null,
+    nc_tipo = null, nc_pto_vta = null, nc_numero = null, nc_cae = null, nc_cae_vto = null,
+    nc_fecha = null, nc_neto = null, nc_iva = null, nc_at = null, nc_emision_id = null
+  where factura_emision_id is not null or nc_emision_id is not null;
+  delete from public.facturacion_emisiones where asociada_id is not null;
   get diagnostics v_comprobantes = row_count;
-  delete from public.comprobantes where id is not null;
+  delete from public.facturacion_emisiones where id is not null;
   get diagnostics v_ventas = row_count;
   v_comprobantes := v_comprobantes + v_ventas;
 
@@ -90,6 +99,8 @@ begin
   delete from public.venta_pagos where venta_id is not null;
   delete from public.ventas where id is not null;
   get diagnostics v_ventas = row_count;
+  -- Facturas A (sus depósitos en Fondos salían de las ventas: ya no están).
+  delete from public.facturas_a where id is not null;
 
   -- Turnos: los gastos que estaban en uno quedan sin turno (conservan la caja).
   update public.gastos set turno_id = null where turno_id is not null;
@@ -137,7 +148,8 @@ select
   (select count(*) from public.ventas)                                     as ventas,
   (select count(*) from public.venta_pagos)                                as pagos,
   (select count(*) from public.turnos)                                     as turnos,
-  (select count(*) from public.comprobantes)                               as comprobantes,
+  (select count(*) from public.facturacion_emisiones)                      as facturas_y_nc,
+  (select count(*) from public.facturas_a)                                 as facturas_a,
   (select saldo from public.caja_efectivo)                                 as saldo_efectivo,
   (select coalesce(sum(monto), 0) from public.movimientos_efectivo)        as suma_libro_efectivo,
   (select coalesce(sum(m.monto), 0) from public.movimientos_fondos m where m.cuenta = 'transferencia')

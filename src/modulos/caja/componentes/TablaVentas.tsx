@@ -10,7 +10,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/compartido/ui/table";
-import type { Venta } from "../api/consultas";
+import { useFacturacionEnHomologacion, type Venta } from "../api/consultas";
+import { estadoFactura } from "../lib/factura";
 import { DescuentoDeVenta } from "./DescuentoDeVenta";
 import { MedioDeVenta } from "./MedioDeVenta";
 import { NombreUsuario } from "./NombreUsuario";
@@ -20,8 +21,10 @@ import { NombreUsuario } from "./NombreUsuario";
  * los lee de `v_turnos`). Muestra quién vendió, el medio ("Mixto" con su detalle) y el descuento de
  * cada venta y el certificado entregado (marcado si es condicional); el precio es lo cobrado. En Estado,
  * lo que se hizo con una condicional: vuelta (en plazo o fuera de plazo) o vencida cobrada de nuevo.
- * `acciones` agrega una columna por venta (ej. facturar o anular). Una anulada muestra el motivo y
- * quién la anuló.
+ * En Factura, la factura que emitió la app `Facturacion/` y, si se anuló, si la nota de crédito está
+ * pendiente o emitida (solo se muestra: acá no se factura); si la facturación está en homologación, la
+ * marca "Prueba (homologación)" (si no se puede saber, se muestra sin la marca). `acciones` agrega una columna por venta
+ * (ej. anular). Una anulada muestra el motivo y quién la anuló.
  */
 export function TablaVentas({
   ventas,
@@ -33,6 +36,7 @@ export function TablaVentas({
   /** Texto sin ventas (ej. ninguna con la patente buscada). */
   vacio?: string;
 }) {
+  const homologacion = useFacturacionEnHomologacion().data === true;
   if (ventas.length === 0) {
     return <p className="rounded-md border p-6 text-center text-muted-foreground">{vacio}</p>;
   }
@@ -52,6 +56,7 @@ export function TablaVentas({
             <TableHead>Descuento</TableHead>
             <TableHead className="text-right">Precio</TableHead>
             <TableHead>Estado</TableHead>
+            <TableHead>Factura</TableHead>
             {acciones && <TableHead className="text-right">Acciones</TableHead>}
           </TableRow>
         </TableHeader>
@@ -67,6 +72,7 @@ export function TablaVentas({
               venta.condicional_vencida_de !== null ||
               venta.condicional_vence !== null ||
               (venta.condicional_saldo ?? 0) > 0;
+            const factura = estadoFactura(venta, homologacion);
             return (
               <TableRow key={venta.id} data-testid={`venta-${String(venta.id)}`}>
                 {/* En el celular cada venta es una tarjeta: arriba el número y la hora; la patente y
@@ -161,6 +167,30 @@ export function TablaVentas({
                       </div>
                     )}
                   </div>
+                </TableCell>
+                <TableCell data-label="Factura" className={cn(!factura && "max-md:hidden!")}>
+                  {factura ? (
+                    <div className="flex flex-col items-end gap-1 md:items-start">
+                      <span className="whitespace-nowrap tabular-nums">{factura.numero}</span>
+                      {factura.homologacion && (
+                        <Badge
+                          variant="outline"
+                          className="border-amber-500 text-amber-700 dark:text-amber-400"
+                          title="La facturación está en homologación: esta factura es de prueba, sin validez fiscal."
+                        >
+                          Prueba (homologación)
+                        </Badge>
+                      )}
+                      {factura.notaCredito === "pendiente" && (
+                        <Badge variant="destructive">NC pendiente</Badge>
+                      )}
+                      {factura.notaCredito === "emitida" && (
+                        <Badge variant="secondary">NC emitida</Badge>
+                      )}
+                    </div>
+                  ) : (
+                    "—"
+                  )}
                 </TableCell>
                 {acciones && (
                   <TableCell data-acciones="" className="text-right">

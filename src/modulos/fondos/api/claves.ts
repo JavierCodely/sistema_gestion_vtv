@@ -16,4 +16,6 @@ export const clavesFondos = {
     [...claveFondos, "mixtas", "resumen", desde, hasta] as const,
   mixtas: ({ desde, hasta }: RangoFechas) =>
     [...claveFondos, "mixtas", "lista", desde, hasta] as const,
+  /** De qué es una fila del libro (`detalle_movimiento_fondos`, migración 65). */
+  detalle: (clave: string) => [...claveFondos, "detalle", clave] as const,
 };

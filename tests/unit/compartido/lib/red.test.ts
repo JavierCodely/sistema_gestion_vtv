@@ -25,9 +25,20 @@ describe("fetchConLimite", () => {
   it("las Edge Functions tienen su propio límite, más largo", async () => {
     const f = fetchConLimite({ base: colgado, pedidoMs: 20, funcionMs: 80 });
     const inicio = Date.now();
-    await expect(f(new URL("http://127.0.0.1:54321/functions/v1/arca"))).rejects.toMatchObject({
+    await expect(
+      f(new URL("http://127.0.0.1:54321/functions/v1/admin-usuarios")),
+    ).rejects.toMatchObject({
       name: "TimeoutError",
     });
+    expect(Date.now() - inicio).toBeGreaterThanOrEqual(70);
+  });
+
+  it("los archivos de Storage tienen su propio límite, más largo (subir 10 MB lleva tiempo)", async () => {
+    const f = fetchConLimite({ base: colgado, pedidoMs: 20, funcionMs: 20, archivoMs: 80 });
+    const inicio = Date.now();
+    await expect(
+      f("http://127.0.0.1:54321/storage/v1/object/facturas-a/empresa/1/a.pdf"),
+    ).rejects.toMatchObject({ name: "TimeoutError" });
     expect(Date.now() - inicio).toBeGreaterThanOrEqual(70);
   });
 

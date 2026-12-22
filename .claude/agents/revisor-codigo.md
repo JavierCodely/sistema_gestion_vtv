@@ -20,6 +20,10 @@ Revisás el diff pendiente del Sistema de Ventas VTV (`git diff` + archivos nuev
    mensajes al usuario en inglés o técnicos; contrato §5/§6 desactualizado tras un cambio.
 5. **Tests**: comportamiento nuevo sin test.
 
+La facturación ARCA es la app aparte `Facturacion/` (agentes `arca` y `facturador-ui`): la app
+principal no factura ni emite NC (solo muestra la columna "Factura"); un botón o llamada de facturación
+en `src/` es un hallazgo.
+
 ## Formato
 Lista ordenada por gravedad: `[crítico|importante|menor] archivo:línea — problema — escenario concreto que falla — sugerencia`.
 Si no encontrás nada relevante, decilo en una línea. No inventes hallazgos para llenar.

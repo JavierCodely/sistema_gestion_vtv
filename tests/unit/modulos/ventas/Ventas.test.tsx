@@ -30,7 +30,9 @@ const RESUMEN = {
   turnos_abiertos: 1,
   ventas_cantidad: 7,
   ventas_efectivo: 60000,
-  ventas_transferencia: 40000,
+  ventas_qr: 30000,
+  ventas_transferencia: 10000,
+  ventas_transferencia_pendiente: 0,
   ventas_total: 100000,
   gastos_total: 8000,
   neto: 92000,
@@ -53,7 +55,6 @@ beforeEach(() => {
   reiniciarSupabaseFalso();
   responderAbiertos({ data: [] });
   responderRpc("resumen_turnos", { data: [RESUMEN] });
-  responder("v_comprobantes", "select", { data: [] });
   responder("ventas", "select", { data: [] });
   responderRpc("nombre_usuario", { data: "Carlos Demo" });
 });
@@ -93,39 +94,44 @@ describe("Ventas (admin)", () => {
     });
   });
 
-  it("el historial lista los turnos con totales por medio, gastos y neto", async () => {
+  it("el historial lista caja, apertura, cierre, efectivo en caja, transferencia, gastos y conteo", async () => {
     responder("v_turnos", "select", {
-      data: [turnoDePrueba(), turnoDePrueba({ id: 4, abierto: false, caja_nombre: "Caja 2" })],
+      data: [
+        turnoDePrueba(),
+        turnoDePrueba({
+          id: 4,
+          abierto: false,
+          caja_nombre: "Caja 2",
+          cerrado_en: "2026-11-20T23:30:00Z",
+        }),
+      ],
     });
     renderRuta("/admin/ventas", admin());
     const fila = await screen.findByTestId("turno-5");
     const celdas = within(fila)
       .getAllByRole("cell")
       .map((c) => normal(c.textContent));
-    // El turno es de la caja: quiénes atendieron y qué admin lo abrió (no hay "cajero del turno").
-    expect(screen.getByRole("columnheader", { name: "Atendieron" })).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: "Abrió" })).toBeInTheDocument();
-    expect(screen.queryByRole("columnheader", { name: "Cajero" })).not.toBeInTheDocument();
+    const encabezados = within(screen.getByRole("table"))
+      .getAllByRole("columnheader")
+      .map((c) => c.textContent);
+    expect(encabezados).toEqual([
+      "Caja",
+      "Apertura",
+      "Cierre",
+      "Efectivo en caja",
+      "QR/Móvil",
+      "Transferencia",
+      "Gastos",
+      "Conteo",
+      "Detalle",
+    ]);
+    // Abierto: sin hora de cierre
+    expect(screen.getByTestId("cierre-5")).toHaveTextContent("Abierto");
+    // 23:30 UTC = 20:30 en Argentina
+    expect(normal(screen.getByTestId("cierre-4").textContent)).toContain("20:30");
     expect(celdas).toEqual(
-      expect.arrayContaining([
-        "Caja 1",
-        "Ana Administradora y Carlos Demo",
-        "Ana Administradora",
-        "Abierto",
-        "2",
-      ]),
+      expect.arrayContaining(["Caja 1", "$ 35.000,00", "$ 20.000,00", "$ 5.000,00"]),
     );
-    expect(celdas).toEqual(
-      expect.arrayContaining([
-        "$ 30.000,00",
-        "$ 20.000,00",
-        "$ 50.000,00",
-        "$ 5.000,00",
-        "$ 45.000,00",
-        "$ 35.000,00",
-      ]),
-    );
-    expect(screen.getByTestId("turno-4")).toHaveTextContent("Cerrado");
     // Conteo del cierre: abierto "—"; cerrado antes del conteo obligatorio, "Sin conteo".
     expect(screen.getByRole("columnheader", { name: "Conteo" })).toBeInTheDocument();
     expect(screen.getByTestId("conteo-5")).toHaveTextContent("—");
@@ -136,6 +142,31 @@ describe("Ventas (admin)", () => {
     );
     // Página incompleta: no hay más
     expect(screen.queryByRole("button", { name: "Ver más turnos" })).not.toBeInTheDocument();
+  });
+
+  it("tocar la fila de un turno (o el nombre de la caja) abre su detalle", async () => {
+    responder("v_turnos", "select", {
+      data: [
+        turnoDePrueba(),
+        turnoDePrueba({
+          id: 4,
+          abierto: false,
+          caja_nombre: "Caja 2",
+          cerrado_en: "2026-11-20T23:30:00Z",
+        }),
+      ],
+    });
+    const { router } = renderRuta("/admin/ventas", admin());
+    const fila = await screen.findByTestId("turno-4");
+    expect(within(fila).getByRole("link", { name: "Caja 2" })).toHaveAttribute(
+      "href",
+      "/admin/ventas/turnos/4",
+    );
+    // Clic en cualquier celda (acá, la del conteo): lleva al detalle de ese turno.
+    await userEvent.click(within(fila).getByTestId("conteo-4"));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/admin/ventas/turnos/4");
+    });
   });
 
   it("el historial muestra el faltante, el sobrante o si cuadró el conteo de cada cierre", async () => {
@@ -272,13 +303,7 @@ describe("Ventas (admin): turnos abiertos en vivo", () => {
     });
     const abiertos = canales.filter((c) => !c.cerrado);
     expect(abiertos).toHaveLength(1);
-    expect(abiertos[0]?.tablas).toEqual([
-      "ventas",
-      "venta_pagos",
-      "gastos",
-      "turnos",
-      "comprobantes",
-    ]);
+    expect(abiertos[0]?.tablas).toEqual(["ventas", "venta_pagos", "gastos", "turnos"]);
 
     responderAbiertos({
       data: [turnoDePrueba({ ventas_cantidad: 3, ventas_total: 70000, neto: 65000 })],

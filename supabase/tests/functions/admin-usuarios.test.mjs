@@ -140,6 +140,7 @@ test("ciclo completo: crear, login, editar, desactivar, reactivar, cambiar contr
       nombre_completo: r.body.usuario.nombre_completo,
       rol: r.body.usuario.rol,
       activo: r.body.usuario.activo,
+      puede_facturar: r.body.usuario.puede_facturar,
     },
     {
       nombre: "Ana María",
@@ -147,6 +148,7 @@ test("ciclo completo: crear, login, editar, desactivar, reactivar, cambiar contr
       nombre_completo: "Ana María Pérez",
       rol: "cajero",
       activo: true,
+      puede_facturar: false,
     },
   );
 
@@ -202,6 +204,48 @@ test("ciclo completo: crear, login, editar, desactivar, reactivar, cambiar contr
     "la contraseña vieja deja de funcionar",
   );
   assert.equal((await login(email, "nueva12345")).status, 200, "la contraseña nueva funciona");
+});
+
+test("permiso para facturar: al crear, al editar y validado", async () => {
+  const email = `facturador${sufijo}@t.local`;
+  const alta = {
+    accion: "crear",
+    nombre: "Fede",
+    apellido: "Factura",
+    email,
+    password: "clave1234",
+    rol: "cajero",
+  };
+
+  let r = await llamar(tokenAdmin, { ...alta, puede_facturar: "si" });
+  assert.equal(r.status, 400);
+  assert.equal(r.body.error, "Indicá si el usuario puede facturar");
+  assert.equal(
+    (await login(email, "clave1234")).status,
+    400,
+    "con el dato inválido no se crea nada",
+  );
+
+  r = await llamar(tokenAdmin, { ...alta, puede_facturar: true });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const { id } = r.body.usuario;
+  creados.push(id);
+  assert.equal(r.body.usuario.puede_facturar, true, "se crea ya habilitado para facturar");
+
+  r = await llamar(tokenAdmin, { accion: "actualizar", id, puede_facturar: 1 });
+  assert.equal(r.status, 400);
+  assert.equal(r.body.error, "Indicá si el usuario puede facturar");
+
+  r = await llamar(tokenAdmin, { accion: "actualizar", id, puede_facturar: false });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.usuario.puede_facturar, false, "se le quita el permiso");
+  assert.equal(r.body.usuario.nombre_completo, "Fede Factura", "sin tocar lo demás");
+
+  r = await llamar(tokenAdmin, { accion: "actualizar", id, puede_facturar: true });
+  assert.equal(r.body.usuario.puede_facturar, true, "y se le vuelve a dar");
+
+  r = await llamar(tokenCajero, { accion: "actualizar", id, puede_facturar: false });
+  assert.equal(r.status, 403, "un cajero no habilita ni deshabilita a nadie");
 });
 
 test("el admin no puede desactivarse ni quitarse el rol a sí mismo", async () => {

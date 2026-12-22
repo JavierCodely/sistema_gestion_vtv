@@ -1,4 +1,6 @@
 -- Migración 34: Fondos (efectivo, transferencia y ventas mixtas informativas). Sin tarjeta desde la 54.
+-- Desde la 64 el QR/Móvil (la transferencia de antes) entra a la cuenta transferencia con el cierre del
+-- turno (una fila por turno); las ventas QR con fecha pasada, una por venta.
 begin;
 \ir _helpers.psql
 select plan(77);
@@ -42,12 +44,12 @@ select is((select array_agg(cuenta::text order by cuenta) from resumen_fondos())
   'resumen_fondos devuelve las dos cuentas (sin tarjeta desde la migración 54; Mixto no es una cuenta)');
 reset role;
 
--- Ventas del cajero: dos por transferencia y una mixta---------------------------------------------
+-- Ventas del cajero: dos por QR y una mixta (efectivo + QR)---------------------------------------------
 select pg_temp.abrir_turno_para(:'admin', :'cajero', :caja, 100) as turno \gset
-select (registrar_venta(:turno, :servicio, 'transferencia', 'aa111aa')).id as v_tr \gset
-select (registrar_venta(:turno, :servicio, 'transferencia', p_patente => $p$AB123CD$p$)).id as v_tr2 \gset
+select (registrar_venta(:turno, :servicio, 'qr', 'aa111aa')).id as v_tr \gset
+select (registrar_venta(:turno, :servicio, 'qr', p_patente => $p$AB123CD$p$)).id as v_tr2 \gset
 select (registrar_venta(:turno, :servicio, p_pagos =>
-  '[{"medio":"efectivo","monto":5000},{"medio":"transferencia","monto":15000}]', p_patente => $p$AB123CD$p$)).id as v_mx \gset
+  '[{"medio":"efectivo","monto":5000},{"medio":"qr","monto":15000}]', p_patente => $p$AB123CD$p$)).id as v_mx \gset
 
 -- El cajero no ve nada de Fondos (aunque la RLS le deja leer las ventas del turno abierto)
 select is((select count(*)::int from v_movimientos_fondos), 0, 'el cajero no ve el libro de fondos');
@@ -64,23 +66,22 @@ reset role;
 
 -- Admin: venta pasada, gasto y compra por transferencia ---------------------------------------------
 select pg_temp.como(:'admin');
-select (registrar_venta_pasada('2026-11-01', '10:00', :caja, :servicio, 'transferencia', 15000)).id as v_pasada \gset
+select (registrar_venta_pasada('2026-11-01', '10:00', :caja, :servicio, 'qr', 15000)).id as v_pasada \gset
 select (registrar_gasto(:comida, 3000, 'transferencia', 'Almuerzo pagado por transferencia')).id as g_tr \gset
 select id as compra, gasto_id as g_compra from registrar_compra_certificado(:cert, 2, 1000, 'transferencia') \gset
 
-select is((select array_agg(row(cuenta::text, origen, monto)::text order by cuenta) from v_movimientos_fondos where venta_id = :v_tr),
-  array[row('transferencia', 'venta', 20000.00)::text], 'venta por transferencia: ingreso en transferencia');
-select is((select descripcion from v_movimientos_fondos where venta_id = :v_tr),
-  'Servicio Test — AA111AA', 'la descripción de una venta lleva servicio y patente');
-select is((select array_agg(row(cuenta::text, origen, monto)::text order by cuenta) from v_movimientos_fondos where venta_id = :v_tr2),
-  array[row('transferencia', 'venta', 20000.00)::text], 'otra venta por transferencia: también en transferencia');
-select is((select array_agg(row(cuenta::text, monto, pago_mixto)::text order by cuenta) from v_movimientos_fondos where venta_id = :v_mx),
-  array[row('transferencia', 15000.00, true)::text],
-  'venta mixta: la parte por transferencia en su cuenta (el efectivo está en el cajón, no en la caja de cambio)');
+select is((select count(*)::int from v_movimientos_fondos where venta_id = :v_tr), 0,
+  'venta por QR de un turno abierto: todavía no está en el libro (entra con el cierre)');
+select is((select descripcion from v_movimientos_fondos where venta_id = :v_pasada),
+  'QR/Móvil · Servicio Test', 'la descripción de una venta QR con fecha pasada lleva el medio y el servicio');
+select is((select count(*)::int from v_movimientos_fondos where venta_id = :v_tr2), 0,
+  'otra venta por QR: tampoco');
+select is((select count(*)::int from v_movimientos_fondos where venta_id = :v_mx), 0,
+  'venta mixta: ni la parte QR ni el efectivo están en el libro mientras el turno sigue abierto');
 select is((select row(cuenta::text, origen, monto, fecha_local, venta_pasada, usuario_nombre)::text
            from v_movimientos_fondos where venta_id = :v_pasada),
   row('transferencia', 'venta', 15000.00, '2026-11-01'::date, true, 'Usuario admin@test.local')::text,
-  'venta pasada por transferencia: en su fecha (creado_en)');
+  'venta pasada por QR: una fila en la cuenta transferencia, en su fecha (creado_en)');
 select is((select row(cuenta::text, origen, sentido, monto, nota, descripcion)::text from v_movimientos_fondos where gasto_id = :g_tr),
   row('transferencia', 'gasto', 'egreso', -3000.00, 'Almuerzo pagado por transferencia', 'Comida y refrigerio › Comida')::text,
   'gasto por transferencia: egreso con su categoría');
@@ -95,22 +96,22 @@ select is((select array_agg(e.enumlabel::text order by e.enumsortorder) from pg_
   array['efectivo', 'transferencia'], 'cuenta_fondos no tiene tarjeta (migración 54)');
 
 select is((select row(saldo - :s0_tr)::text from resumen_fondos() where cuenta = 'transferencia'),
-  row(65000.00)::text, 'saldo de transferencia: 20.000 + 20.000 + 15.000 (mixta) + 15.000 (pasada) − 3.000 − 2.000');
+  row(10000.00)::text, 'saldo de transferencia: 15.000 (pasada) − 3.000 − 2.000 (el QR del turno abierto todavía no)');
 select is((select array_agg(e.enumlabel::text order by e.enumsortorder) from pg_enum e
            where e.enumtypid = 'public.medio_pago'::regtype),
-  array['efectivo', 'transferencia'], 'medio_pago no tiene tarjeta (migración 54)');
+  array['efectivo', 'qr', 'transferencia'], 'medio_pago: efectivo, QR y transferencia (migración 64)');
 
 -- Mixto (informativo) --------------------------------------------------------------------------------
-select is((select row(id, caja_nombre, servicio_nombre, usuario_nombre, precio, pago_efectivo, pago_transferencia, anulada)::text
+select is((select row(id, caja_nombre, servicio_nombre, usuario_nombre, precio, pago_efectivo, pago_qr, anulada)::text
            from v_ventas_mixtas where id = :v_mx),
   row(:v_mx, 'Caja Test', 'Servicio Test', 'Usuario cajero@test.local', 20000.00, 5000.00, 15000.00, false)::text,
   'v_ventas_mixtas: la venta con su reparto por medio');
 select is((select pagos from v_ventas_mixtas where id = :v_mx),
-  '[{"medio":"efectivo","monto":5000.00},{"medio":"transferencia","monto":15000.00}]'::jsonb,
+  '[{"medio":"efectivo","monto":5000.00},{"medio":"qr","monto":15000.00}]'::jsonb,
   'v_ventas_mixtas: detalle de pagos en jsonb');
 select is((select count(*)::int from v_ventas_mixtas where id in (:v_tr, :v_tr2, :v_pasada)), 0,
   'las ventas de un solo medio no están en Mixto');
-select is((select row(cantidad_ventas, total, total_efectivo, total_transferencia, incluido_en_cuentas)::text
+select is((select row(cantidad_ventas, total, total_efectivo, total_qr, incluido_en_cuentas)::text
            from resumen_ventas_mixtas(fecha_local(now()), fecha_local(now()))),
   row(1::bigint, 20000.00, 5000.00, 15000.00, true)::text,
   'resumen_ventas_mixtas: cantidad, total y reparto, marcado como ya incluido en las cuentas');
@@ -128,10 +129,10 @@ select is((select row(origen, monto)::text from v_movimientos_fondos where cuent
 -- ingreso de 100 para el turno (el helper), gastos 3.000 + 2.000.
 select is((select sum(saldo) - :s0_total from resumen_fondos()), 70100.00::numeric,
   'el total de las cuentas cuenta la venta mixta una sola vez');
-select is(
-  (select sum(monto) from v_movimientos_fondos where venta_id = :v_mx)
-  + (select sum(monto) from v_movimientos_fondos where tipo = 'cierre_turno' and turno_id = :turno) - 100,
-  20000.00::numeric, 'las partes de la mixta en las cuentas suman su precio');
+select is((select row(cuenta::text, origen, monto, descripcion)::text from v_movimientos_fondos
+           where clave = format('cierre_qr:%s', lpad(:turno::text, 19, '0'))),
+  row('transferencia', 'cierre_turno', 55000.00, 'Cierre de caja Caja Test (turno #' || :turno || ') · QR/Móvil')::text,
+  'transferencia: el cierre trae el QR del turno (20.000 + 20.000 + 15.000 de la mixta) en una sola fila');
 
 -- Efectivo en la vista unificada = movimientos_efectivo y caja_efectivo
 select is((select row(count(*), sum(monto))::text from v_movimientos_fondos where cuenta = 'efectivo'),
@@ -150,11 +151,11 @@ select anular_venta(:v_tr, 'Cobro duplicado');
 select anular_gasto(:g_tr, 'Se cargó dos veces');
 select id as compra2, gasto_id as g_compra2 from corregir_compra_certificado(:compra, 3, 1000, 'transferencia', null, 'Eran tres cajas') \gset
 select anular_venta(:v_mx, 'Cliente arrepentido');
+-- Anuladas con el turno ya cerrado: lo marca anulada_tras_cierre (migración 67), sin tocar horas.
 
 select is((select array_agg(row(origen, monto, nota, usuario_nombre)::text order by monto desc) from v_movimientos_fondos where venta_id = :v_tr),
-  array[row('venta', 20000.00, null, 'Usuario cajero@test.local')::text,
-        row('venta_anulada', -20000.00, 'Cobro duplicado', 'Usuario admin@test.local')::text],
-  'venta anulada: el original y su reverso (quién anuló y motivo)');
+  array[row('venta_anulada', -20000.00, 'Cobro duplicado', 'Usuario admin@test.local')::text],
+  'venta QR anulada después del cierre: el reverso (quién anuló y motivo); el ingreso fue el cierre');
 select is((select fecha from v_movimientos_fondos where venta_id = :v_tr and origen = 'venta_anulada'),
   (select anulada_en from ventas where id = :v_tr), 'el reverso de la venta va en la fecha de anulación');
 select is((select array_agg(row(origen, monto)::text order by monto) from v_movimientos_fondos where gasto_id = :g_tr),
@@ -167,19 +168,19 @@ select is((select array_agg(row(origen, monto, compra_id)::text order by monto) 
   'compra corregida: la original, su reverso y la corregida');
 select is((select array_agg(row(cuenta::text, origen, monto)::text order by cuenta, monto) from v_movimientos_fondos where venta_id = :v_mx),
   array[row('efectivo', 'venta_anulada', -5000.00)::text,
-        row('transferencia', 'venta_anulada', -15000.00)::text, row('transferencia', 'venta', 15000.00)::text],
+        row('transferencia', 'venta_anulada', -15000.00)::text],
   'venta mixta anulada (turno cerrado): cada parte se revierte en su cuenta; el efectivo sale de la caja de cambio');
 select is((select row(anulada, anulada_motivo)::text from v_ventas_mixtas where id = :v_mx),
   row(true, 'Cliente arrepentido')::text, 'Mixto muestra la venta anulada');
 select is((select cantidad_ventas from resumen_ventas_mixtas()), 0::bigint,
   'resumen_ventas_mixtas no cuenta las anuladas');
 select is((select row(saldo - :s0_tr)::text from resumen_fondos() where cuenta = 'transferencia'),
-  row(32000.00)::text, 'saldo de transferencia: 65.000 − 20.000 + 3.000 + 2.000 − 3.000 − 15.000');
+  row(32000.00)::text, 'saldo de transferencia: 10.000 + 55.000 (cierre) − 20.000 + 3.000 + 2.000 − 3.000 − 15.000');
 select hasnt_column('public', 'v_ventas_mixtas', 'pago_tarjeta', 'v_ventas_mixtas no tiene tarjeta (migración 54)');
 -- En el día: ventas y sus anulaciones se compensan dentro de ingresos (no se cuentan dos veces).
 select is((select row(ingresos - :h0_tr_ing, egresos - :h0_tr_egr)::text
            from resumen_fondos(fecha_local(now()), fecha_local(now())) where cuenta = 'transferencia'),
-  row(20000.00, 3000.00)::text, 'hoy en transferencia: ingresos 55.000 − 35.000 anulados; egresos 3.000 + 2.000 + 3.000 − 3.000 − 2.000');
+  row(20000.00, 3000.00)::text, 'hoy en transferencia: ingresos 55.000 (cierre) − 35.000 anulados; egresos 3.000 + 2.000 + 3.000 − 3.000 − 2.000');
 reset role;
 
 -- Movimientos manuales -------------------------------------------------------------------------------
@@ -243,9 +244,9 @@ select is((select row(ingresos, egresos, neto, cantidad_movimientos)::text from 
   row(500.00, 0.00, 500.00, 1::bigint)::text, 'resumen_fondos por rango (día de negocio)');
 select is((select row(ingresos, egresos, neto, cantidad_movimientos)::text from resumen_fondos('2026-11-01', '2026-11-01') where cuenta = 'transferencia'),
   row(15000.00, 0.00, 15000.00, 1::bigint)::text, 'la venta pasada cuenta en su fecha');
-select is((select total_transferencia from resumen_diario('2026-11-01', '2026-11-01')),
+select is((select total_qr from resumen_diario('2026-11-01', '2026-11-01')),
   (select ingresos from resumen_fondos('2026-11-01', '2026-11-01') where cuenta = 'transferencia'),
-  'coincide con resumen_diario en un día sin anulaciones');
+  'coincide con el QR de resumen_diario en un día sin anulaciones ni turnos');
 select ok((select bool_and(r.neto = coalesce((select sum(f.monto) from v_movimientos_fondos f
                                                where f.cuenta = r.cuenta and f.fecha_local = fecha_local(now())), 0))
            from resumen_fondos(fecha_local(now()), fecha_local(now())) r),

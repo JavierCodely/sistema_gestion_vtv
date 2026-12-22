@@ -15,7 +15,6 @@ const CAJA_1 = { id: 5, caja_id: 1, caja_nombre: "Caja 1", abierto_en: "2026-11-
 beforeEach(() => {
   reiniciarSupabaseFalso();
   localStorage.clear();
-  responder("v_comprobantes", "select", { data: [] });
   responder("ventas", "select", { data: [] });
   responder("categorias_servicio", "select", { data: [] });
   responder("servicios", "select", { data: [] });

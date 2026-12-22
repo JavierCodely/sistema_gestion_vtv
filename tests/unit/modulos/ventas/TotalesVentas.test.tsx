@@ -4,7 +4,9 @@ import { TotalesVentas } from "@/modulos/ventas/componentes/TotalesVentas";
 
 const VALORES = {
   ventas_efectivo: 30000,
-  ventas_transferencia: 20000,
+  ventas_qr: 15000,
+  ventas_transferencia: 5000,
+  ventas_transferencia_pendiente: 0,
   ventas_total: 50000,
   gastos_total: 5000,
   neto: 45000,
@@ -54,5 +56,20 @@ describe("TotalesVentas", () => {
     );
     expect(screen.queryByText("Efectivo inicial")).not.toBeInTheDocument();
     expect(screen.queryByText("Efectivo en caja")).not.toBeInTheDocument();
+  });
+
+  it("muestra lo pendiente de cobro aparte, tal como lo manda la BD", () => {
+    render(
+      <TotalesVentas
+        titulo="T"
+        valores={{ ...VALORES, ventas_transferencia_pendiente: 7000, neto: 38000 }}
+      />,
+    );
+    expect(normal(screen.getByTestId("total-Transferencia").textContent)).toBe("$ 5.000,00");
+    const pendiente = screen.getByTestId("total-Pendiente de cobro");
+    expect(normal(pendiente.textContent)).toBe("$ 7.000,00");
+    expect(pendiente).toHaveClass("text-amber-700");
+    expect(normal(screen.getByTestId("total-Neto").textContent)).toBe("$ 38.000,00");
+    expect(screen.getByText(/no en "Transferencia" ni en el neto/)).toBeInTheDocument();
   });
 });

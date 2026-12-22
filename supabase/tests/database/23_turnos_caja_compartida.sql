@@ -1,7 +1,7 @@
 -- Migración 33: turnos de caja compartida (el turno es de la caja; cualquiera trabaja en una caja abierta).
 begin;
 \ir _helpers.psql
-select plan(73);
+select plan(64);
 
 select * from pg_temp.escenario() \gset
 select pg_temp.crear_usuario('cajero2@test.local') as cajero2 \gset
@@ -19,7 +19,7 @@ select is(
      and p.proname in ('abrir_turno', 'cerrar_turno', 'registrar_venta', 'registrar_gasto', 'cajas_para_turno')),
   array['abrir_turno(bigint,numeric)', 'cajas_para_turno()', 'cerrar_turno(bigint,numeric,text)',
         'registrar_gasto(bigint,numeric,fuente_fondos,text,bigint)',
-        'registrar_venta(bigint,bigint,medio_pago,text,jsonb,bigint,numeric,boolean,boolean,bigint)'],
+        'registrar_venta(bigint,bigint,medio_pago,text,jsonb,bigint,numeric,boolean,boolean,bigint,cliente_transferencia,bigint,boolean)'],
   'abrir_turno, cerrar_turno, registrar_venta, registrar_gasto y cajas_para_turno tienen una sola firma (la nueva)');
 select ok(not has_function_privilege('authenticated', 'public._turno_para_trabajar(bigint, boolean)', 'execute'),
   '_turno_para_trabajar es interna');
@@ -61,10 +61,10 @@ select (registrar_venta(:turno, :servicio, 'efectivo', p_patente => $p$AB123CD$p
 reset role;
 select pg_temp.como(:'cajero2');
 select (registrar_venta(:turno, :servicio, 'efectivo', p_patente => $p$AB123CD$p$)).id as v_diego \gset
-select (registrar_venta(:turno, :servicio, 'transferencia', p_patente => $p$AB123CD$p$)).id as v_diego2 \gset
+select (registrar_venta(:turno, :servicio, 'qr', p_patente => $p$AB123CD$p$)).id as v_diego2 \gset
 reset role;
 select pg_temp.como(:'admin');
-select (registrar_venta(:turno, :servicio, 'transferencia', p_patente => $p$AB123CD$p$)).id as v_admin \gset
+select (registrar_venta(:turno, :servicio, 'qr', p_patente => $p$AB123CD$p$)).id as v_admin \gset
 reset role;
 select is(
   (select array_agg(row(id, usuario_id, turno_id, caja_id)::text order by id) from ventas where turno_id = :turno),
@@ -102,7 +102,7 @@ select (abrir_turno(:caja2, 500)).id as turno2 \gset
 reset role;
 select pg_temp.como(:'cajero');
 select (registrar_gasto(:comida, 200, 'efectivo', 'Gasto en la caja 2', :turno2)).id as g_caja2 \gset
-select (registrar_venta(:turno2, :servicio, 'transferencia', p_patente => $p$AB123CD$p$)).id as v_caja2 \gset
+select (registrar_venta(:turno2, :servicio, 'qr', p_patente => $p$AB123CD$p$)).id as v_caja2 \gset
 reset role;
 select is((select row(turno_id, caja_id)::text from gastos where id = :g_caja2), row(:turno2, :caja2)::text,
   'el mismo cajero carga un gasto en otra caja abierta: queda en esa caja');
@@ -184,50 +184,12 @@ select is(nombre_usuario(:'admin'), 'Usuario admin@test.local',
   'nombre_usuario sigue dando el nombre de quien vendió en el turno abierto que queda');
 reset role;
 
--- Facturación: venta de otro cajero del turno abierto sí, de un turno cerrado no ---------------------
-insert into arca_condiciones_iva (id, descripcion, clases) values (5, 'Consumidor Final', '{B,C}');
-update arca_configuracion set cuit = '30712345671', razon_social = 'VTV SA', domicilio = 'Ruta 3 km 10',
-  inicio_actividades = '2020-01-01', punto_venta = 3
-where id;
-set local role service_role;
-select _arca_guardar_credenciales('CERT', 'CLAVE', '30712345671', 'CUIT 30712345671',
-  now() + interval '1 year', :'admin');
-reset role;
-
+-- Facturación (migración 60): el cajero ve si una venta del turno abierto está facturada, no factura --
 select pg_temp.como(:'cajero');
-select (preparar_factura(:v_diego, 5, 99::smallint, 0)).id as f_diego \gset
-select is((puede_emitir_comprobante(:f_diego)).id, :f_diego::bigint,
-  'el cajero factura y emite la venta de otro cajero del turno abierto');
-select is((select count(*)::int from v_comprobantes where venta_id = :v_diego), 1,
-  'y ve ese comprobante');
-select is((select row(creado_por, actualizado_por)::text from v_comprobantes where id = :f_diego),
-  row(:'cajero'::uuid, null::uuid)::text, 'recién preparada: creado_por = quien la preparó, sin corrección');
-reset role;
-select pg_temp.como(:'cajero3');
-select actualizado_en as f_antes from comprobantes where id = :f_diego \gset
-select is((preparar_factura(:v_diego, 5, 96::smallint, 30111222, 'Juan Cliente')).id, :f_diego::bigint,
-  'otro cajero corrige la factura pendiente de una venta ajena del turno abierto');
-select is((select row(creado_por, actualizado_por, doc_nro)::text from v_comprobantes where id = :f_diego),
-  row(:'cajero'::uuid, :'cajero3'::uuid, 30111222::bigint)::text,
-  'la corrección deja rastro: actualizado_por = quien la corrigió (v_comprobantes)');
-reset role;
-select ok((select actualizado_por = :'cajero3'::uuid and actualizado_en >= :'f_antes'::timestamptz
-           from comprobantes where id = :f_diego),
-  'y en la tabla, con actualizado_en');
-select pg_temp.como(:'cajero');
-select throws_ok(format('select preparar_factura(%s, 5, 99::smallint, 0)', :v_caja2), '42501',
-  'Solo podés facturar ventas de una caja con el turno abierto', 'no factura una venta de un turno cerrado');
-reset role;
-select pg_temp.como(:'admin');
-select (preparar_factura(:v_caja2, 5, 99::smallint, 0)).id as f_caja2 \gset
-reset role;
-select pg_temp.como(:'cajero');
-select throws_ok(format('select puede_emitir_comprobante(%s)', :f_caja2), '42501',
-  'Solo podés facturar ventas de una caja con el turno abierto', 'ni emite la factura de un turno cerrado');
-select is((select count(*)::int from comprobantes where id = :f_caja2), 0, 'ni ve ese comprobante');
-reset role;
-select pg_temp.como(:'admin');
-select is((puede_emitir_comprobante(:f_caja2)).id, :f_caja2::bigint, 'el admin factura cualquier venta');
+select is((select row(factura_cae, nc_cae)::text from ventas where id = :v_diego), row(null::text, null::text)::text,
+  'el cajero lee las columnas de factura de una venta del turno abierto');
+select throws_ok(format('select _facturacion_preparar(array[%s]::bigint[], null, null, %L)', :v_diego, :'cajero'),
+  '42501', null, 'el cajero no factura desde la app principal (solo la app Facturacion/)');
 reset role;
 
 -- Turno abierto antes de la migración 33 (con cajero asignado): pasa a ser de la caja ---------------
@@ -235,7 +197,7 @@ insert into cajas (nombre) values ('Caja vieja') returning id as caja_vieja \gse
 insert into turnos (caja_id, usuario_id, efectivo_inicial, abierto_por)
 values (:caja_vieja, :'cajero', 100, :'admin') returning id as turno_viejo \gset
 select pg_temp.como(:'cajero3');
-select lives_ok(format($$select registrar_venta(%s, %s, 'transferencia', p_patente => $p$AB123CD$p$)$$, :turno_viejo, :servicio),
+select lives_ok(format($$select registrar_venta(%s, %s, 'qr', p_patente => $p$AB123CD$p$)$$, :turno_viejo, :servicio),
   'en un turno abierto antes de la 33 vende cualquiera, no solo el cajero asignado');
 reset role;
 select pg_temp.como(:'admin');
@@ -259,7 +221,6 @@ select throws_ok(format($$select registrar_venta(%s, %s, 'efectivo', p_patente =
 select is((select count(*)::int from turnos), 0, 'ni ve los turnos abiertos');
 select is((select count(*)::int from ventas), 0, 'ni sus ventas');
 select is((select count(*)::int from gastos), 0, 'ni sus gastos');
-select is((select count(*)::int from comprobantes), 0, 'ni sus comprobantes');
 select throws_ok('select * from v_turnos_abiertos', '42501', 'Usuario no autenticado o desactivado',
   'ni las cajas abiertas');
 reset role;

@@ -3,6 +3,7 @@ import { clavesDescuentos } from "@/compartido/lib/claves-descuentos";
 import { clavesImpuestos } from "@/compartido/lib/claves-impuestos";
 import { supabase } from "@/compartido/lib/supabase";
 import type { Enums, Tablas } from "@/compartido/tipos";
+import { claveEmpresas, clavesEmpresas } from "@/modulos/empresas/api/claves";
 import { claveFondos } from "@/modulos/fondos/api/claves";
 import { claveEfectivo } from "@/modulos/fondos/api/efectivo";
 import { claveCategorias, claveServicios } from "@/modulos/servicios/api/consultas";
@@ -10,6 +11,8 @@ import type { Database } from "@/types/database";
 import type { DatosAperturaTurno } from "../lib/validaciones";
 
 export type MedioPago = Enums["medio_pago"];
+/** Quién paga una venta por transferencia bancaria (migración 64). */
+export type ClienteTransferencia = Enums["cliente_transferencia"];
 
 /**
  * Turno abierto de una caja, para elegir dónde trabajar (`v_turnos_abiertos`, sin dinero). El turno es
@@ -44,7 +47,9 @@ export type TotalesParaCierre = Pick<
   | "efectivo_inicial"
   | "ventas_cantidad"
   | "ventas_efectivo"
+  | "ventas_qr"
   | "ventas_transferencia"
+  | "ventas_transferencia_pendiente"
   | "ventas_total"
   | "gastos_efectivo"
   | "efectivo_en_caja"
@@ -53,7 +58,7 @@ export type TotalesParaCierre = Pick<
 /** Caja activa para abrir turno (`cajas_para_turno`, solo admin): libre u ocupada, sin persona. */
 export type CajaParaTurno = Database["public"]["Functions"]["cajas_para_turno"]["Returns"][number];
 
-/** Parte del cobro de una venta (`venta_pagos`): una por medio; dos o tres en un pago mixto. */
+/** Parte del cobro de una venta (`venta_pagos`): una por medio; dos en un pago mixto (efectivo + QR). */
 export type PagoDeVenta = Pick<Tablas["venta_pagos"]["Row"], "medio" | "monto">;
 
 /**
@@ -61,6 +66,10 @@ export type PagoDeVenta = Pick<Tablas["venta_pagos"]["Row"], "medio" | "monto">;
  * costos. `usuario_id` = quién la hizo (el nombre se pide con `useNombreUsuario`).
  * `precio` es lo cobrado; con descuento, `precio_lista` y `monto_descuento` son la foto de la venta.
  * `medio_pago` NULL = pago mixto (el detalle está en `venta_pagos`).
+ * `factura_*` / `nc_cae`: la factura y la nota de crédito que emitió la app `Facturacion/` (migración
+ * 60; solo se muestran: la app principal no factura).
+ * Transferencia bancaria (migración 64): `cliente_transferencia` (consumidor final o empresa),
+ * `empresa_id` y `cobrada_en` (NULL = pendiente de cobro: una empresa que todavía no depositó).
  */
 export type Venta = Pick<
   Tablas["ventas"]["Row"],
@@ -86,6 +95,13 @@ export type Venta = Pick<
   | "vuelta_fuera_de_plazo"
   | "condicional_vencida_de"
   | "categoria_id"
+  | "factura_tipo"
+  | "factura_pto_vta"
+  | "factura_numero"
+  | "nc_cae"
+  | "cliente_transferencia"
+  | "empresa_id"
+  | "cobrada_en"
 > & {
   venta_pagos: PagoDeVenta[];
   /** Certificado entregado (null: sin hoja, sin stock o venta con fecha pasada). */
@@ -130,6 +146,9 @@ export const claves = {
   /** Ventana "Certificados y servicios" de un turno (migración 53; bajo `["caja", "ventas"]`). */
   certificadosServiciosDeTurno: (turnoId: number) =>
     ["caja", "ventas", turnoId, "certificados-servicios"] as const,
+  /** Transferencias del turno por cliente (migración 65; bajo `["caja", "ventas"]`). */
+  transferenciasDeTurno: (turnoId: number) =>
+    ["caja", "ventas", turnoId, "transferencias"] as const,
   certificadoDeServicio: (servicioId: number, condicional: boolean) =>
     ["caja", "certificado", servicioId, condicional ? "condicional" : "de-siempre"] as const,
   /** Condicionales vigentes de una patente (bajo `["caja"]`: vender y anular las invalidan). */
@@ -137,11 +156,21 @@ export const claves = {
   /** Ventas anteriores de una patente (aviso de patente repetida; vender y anular las invalidan). */
   ventasAnteriores: (patente: string) => ["caja", "ventas-anteriores", patente] as const,
   nombreUsuario: (usuarioId: string) => ["nombre-usuario", usuarioId] as const,
+  /**
+   * Estado de la factura de una venta, releído al abrir "Anular" (bajo `["caja", "ventas"]`: el tiempo
+   * real, vender y anular lo invalidan).
+   */
+  facturaDeVenta: (ventaId: number) => ["caja", "ventas", "factura", ventaId] as const,
+  /** Control de las transferencias de un turno (admin; bajo `["caja", "ventas"]`, se invalida igual). */
+  controlTransferencias: (turnoId: number) =>
+    ["caja", "ventas", turnoId, "control-transferencias"] as const,
+  /** Si la facturación está en homologación (migración 62): las facturas de las ventas son de prueba. */
+  facturacionEnHomologacion: ["facturacion", "homologacion"] as const,
 };
 
 /** Columnas de `ventas` que se leen (nunca `*`: los costos no son legibles por columna). */
 export const COLUMNAS_VENTA =
-  "id, creado_en, turno_id, usuario_id, servicio_nombre, precio, precio_lista, monto_descuento, descuento_nombre, medio_pago, patente, sin_stock, anulada, anulada_motivo, anulada_en, anulada_por, vuelta_de, condicional_vence, condicional_saldo, vuelta_fuera_de_plazo, condicional_vencida_de, categoria_id, venta_pagos(medio, monto), certificados(nombre, condicional), categorias_servicio(nombre)";
+  "id, creado_en, turno_id, usuario_id, servicio_nombre, precio, precio_lista, monto_descuento, descuento_nombre, medio_pago, patente, sin_stock, anulada, anulada_motivo, anulada_en, anulada_por, vuelta_de, condicional_vence, condicional_saldo, vuelta_fuera_de_plazo, condicional_vencida_de, categoria_id, factura_tipo, factura_pto_vta, factura_numero, nc_cae, cliente_transferencia, empresa_id, cobrada_en, venta_pagos(medio, monto), certificados(nombre, condicional), categorias_servicio(nombre)";
 
 /**
  * Condicional sin usar de una patente (`condicionales_de_patente`, sin costos): vigentes primero.
@@ -199,13 +228,23 @@ export function consultaVentasAnteriores(patente: string) {
   };
 }
 
+/**
+ * Medios de pago (migración 64): `qr` es el "Transferencia" de antes (QR, billeteras, celular) y
+ * `transferencia` es la transferencia bancaria, que lleva el cliente (consumidor final o empresa).
+ */
 export const MEDIOS_PAGO: Record<MedioPago, string> = {
   efectivo: "Efectivo",
+  qr: "QR/Móvil",
   transferencia: "Transferencia",
 };
 
 /** Orden en que se ofrecen y se muestran los medios de pago. */
-export const ORDEN_MEDIOS: readonly MedioPago[] = ["efectivo", "transferencia"];
+export const ORDEN_MEDIOS: readonly MedioPago[] = ["efectivo", "qr", "transferencia"];
+
+export const CLIENTES_TRANSFERENCIA: Record<ClienteTransferencia, string> = {
+  consumidor_final: "Consumidor final",
+  empresa: "Empresa",
+};
 
 export const MENSAJES_ERROR_VENTA = {
   restricciones: { ventas_patente_largo: "La patente no puede superar los 10 caracteres." },
@@ -272,7 +311,7 @@ export function useTotalesParaCierre(turnoId: number | undefined) {
       const { data, error } = await supabase
         .from("v_turnos")
         .select(
-          "id, caja_nombre, efectivo_inicial, ventas_cantidad, ventas_efectivo, ventas_transferencia, ventas_total, gastos_efectivo, efectivo_en_caja",
+          "id, caja_nombre, efectivo_inicial, ventas_cantidad, ventas_efectivo, ventas_qr, ventas_transferencia, ventas_transferencia_pendiente, ventas_total, gastos_efectivo, efectivo_en_caja",
         )
         .eq("id", turnoId ?? 0)
         .maybeSingle();
@@ -311,6 +350,24 @@ export function useNombreUsuario(usuarioId: string) {
   });
 }
 
+/**
+ * Razón social de la empresa de una transferencia (`nombre_empresa`, migración 66). La tabla `empresas`
+ * es solo del admin: la BD le devuelve al cajero la de una venta de un turno abierto; `null` si no
+ * corresponde mostrarla. Cuelga de `["empresas"]`: editar una empresa la refresca.
+ */
+export function useNombreEmpresa(empresaId: number) {
+  return useQuery({
+    queryKey: clavesEmpresas.nombre(empresaId),
+    staleTime: VIGENCIA_NOMBRE_MS,
+    queryFn: async (): Promise<string | null> => {
+      const { data, error } = await supabase.rpc("nombre_empresa", { p_empresa_id: empresaId });
+      if (error) throw error;
+      // El esquema generado la tipa como `string`, pero devuelve NULL si no corresponde mostrarla.
+      return typeof data === "string" ? data : null;
+    },
+  });
+}
+
 /** Ventas de un turno, de todos los que vendieron. `turnoId` inválido (≤ 0): no se consulta. */
 export function useVentasDeTurno(turnoId: number) {
   return useQuery({
@@ -322,6 +379,53 @@ export function useVentasDeTurno(turnoId: number) {
         .select(COLUMNAS_VENTA)
         .eq("turno_id", turnoId)
         .order("id", { ascending: false });
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+/** Columnas de `ventas` con el estado de su factura (las que usa `estadoFactura`). */
+export type FacturaDeVenta = Pick<
+  Venta,
+  "id" | "anulada" | "factura_tipo" | "factura_pto_vta" | "factura_numero" | "nc_cae"
+>;
+
+/**
+ * Estado actual de la factura de una venta, leído de nuevo (`staleTime: 0`): el aviso de "Anular" no
+ * depende de una lista vieja (la app `Facturacion/` pudo facturarla mientras se miraba). `null` si la
+ * venta ya no se puede leer (ej. el cajero y un turno que se cerró: la anulación la rechaza la BD).
+ */
+export function useFacturaDeVenta(ventaId: number) {
+  return useQuery({
+    queryKey: claves.facturaDeVenta(ventaId),
+    staleTime: 0,
+    refetchOnMount: "always",
+    queryFn: async (): Promise<FacturaDeVenta | null> => {
+      const { data, error } = await supabase
+        .from("ventas")
+        .select("id, anulada, factura_tipo, factura_pto_vta, factura_numero, nc_cae")
+        .eq("id", ventaId)
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+/**
+ * Si la facturación está en homologación (`facturacion_en_homologacion`, migración 62): true = las
+ * facturas que muestran las ventas son de prueba. Si no se puede leer, `data` queda sin valor y las
+ * listas se muestran igual (sin la marca); se reintenta cada minuto.
+ */
+export function useFacturacionEnHomologacion() {
+  return useQuery({
+    queryKey: claves.facturacionEnHomologacion,
+    staleTime: 60_000,
+    refetchInterval: 60_000,
+    retry: false,
+    queryFn: async (): Promise<boolean> => {
+      const { data, error } = await supabase.rpc("facturacion_en_homologacion");
       if (error) throw error;
       return data;
     },
@@ -401,12 +505,19 @@ export function useResumenVentasDeTurno(turnoId: number) {
  */
 export type FilaCertificadosServicios = Omit<
   Database["public"]["Functions"]["certificados_servicios_de_turno"]["Returns"][number],
-  "precio" | "categoria_nombre" | "efectivo_total" | "transferencia_total"
+  | "precio"
+  | "categoria_nombre"
+  | "efectivo_total"
+  | "qr_total"
+  | "transferencia_total"
+  | "transferencia_pendiente_total"
 > & {
   precio: number | null;
   categoria_nombre: string | null;
   efectivo_total: number | null;
+  qr_total: number | null;
   transferencia_total: number | null;
+  transferencia_pendiente_total: number | null;
 };
 
 /** Hojas de un certificado entregadas en el turno (en ventas sin anular y en anuladas). */
@@ -420,8 +531,8 @@ export interface CertificadoDelTurno {
 
 /**
  * Un servicio del catálogo con su precio actual y cuántas ventas sin anular se cobraron solo en
- * efectivo y solo por transferencia (las mixtas no cuentan). Los totales en $ vienen solo para el
- * admin: al cajero la BD se los devuelve en null.
+ * efectivo, solo por QR/Móvil y solo por transferencia (las mixtas no cuentan). Los totales en $
+ * vienen solo para el admin: al cajero la BD se los devuelve en null.
  */
 export interface ServicioDelTurno {
   id: number;
@@ -429,9 +540,15 @@ export interface ServicioDelTurno {
   categoria: string;
   precio: number;
   efectivoCantidad: number;
+  qrCantidad: number;
+  /** Transferencias cobradas (consumidor final o empresa que ya depositó). */
   transferenciaCantidad: number;
+  /** Transferencias de empresas pendientes de cobro (aparte: no están en `transferenciaCantidad`). */
+  pendienteCantidad: number;
   efectivoTotal: number | null;
+  qrTotal: number | null;
   transferenciaTotal: number | null;
+  pendienteTotal: number | null;
 }
 
 export interface CertificadosServiciosDeTurno {
@@ -461,9 +578,13 @@ export function separarCertificadosServicios(
         categoria: f.categoria_nombre ?? "",
         precio: f.precio ?? 0,
         efectivoCantidad: f.efectivo_cantidad,
+        qrCantidad: f.qr_cantidad,
         transferenciaCantidad: f.transferencia_cantidad,
+        pendienteCantidad: f.transferencia_pendiente_cantidad,
         efectivoTotal: f.efectivo_total,
+        qrTotal: f.qr_total,
         transferenciaTotal: f.transferencia_total,
+        pendienteTotal: f.transferencia_pendiente_total,
       });
     }
   }
@@ -486,6 +607,88 @@ export function useCertificadosServiciosDeTurno(turnoId: number, abierta: boolea
       });
       if (error) throw error;
       return separarCertificadosServicios(data);
+    },
+  });
+}
+
+/**
+ * Fila de `transferencias_de_turno` (migración 65): consumidor final o una empresa, con cuántas
+ * transferencias se cobraron y cuántas quedaron pendientes. El esquema generado tipa todo como no
+ * nulo, pero la empresa es null en consumidor final y los `*_total` son null para el cajero.
+ */
+export type TransferenciaDelTurno = Omit<
+  Database["public"]["Functions"]["transferencias_de_turno"]["Returns"][number],
+  "empresa_id" | "empresa_razon_social" | "cobradas_total" | "pendientes_total"
+> & {
+  empresa_id: number | null;
+  empresa_razon_social: string | null;
+  cobradas_total: number | null;
+  pendientes_total: number | null;
+};
+
+/**
+ * Fila de `ventas_transferencia_de_turno` (migración 68, solo admin): cada venta por transferencia del
+ * turno con quién la registró y quién la cobró. El esquema generado tipa todo como no nulo, pero la
+ * patente, la empresa, el cobro, la anulación y la factura A pueden venir en null.
+ */
+export interface VentaTransferenciaDeTurno {
+  id: number;
+  creado_en: string;
+  patente: string | null;
+  servicio_nombre: string;
+  precio: number;
+  cliente: ClienteTransferencia;
+  empresa_id: number | null;
+  empresa_razon_social: string | null;
+  cobrada_en: string | null;
+  cobrada_por: string | null;
+  cobrada_por_nombre: string | null;
+  pendiente: boolean;
+  usuario_id: string | null;
+  usuario_nombre: string | null;
+  anulada: boolean;
+  anulada_en: string | null;
+  factura_a_id: number | null;
+  factura_numero: string | null;
+  factura_depositada: boolean | null;
+}
+
+/**
+ * Control de las transferencias del turno (`ventas_transferencia_de_turno`, solo admin): para ver en
+ * el cierre y en el detalle del turno que no se cobre en efectivo y se cargue como transferencia.
+ * `habilitada` false: no consulta (ej. el detalle del cierre todavía cerrado).
+ */
+export function useVentasTransferenciaDeTurno(turnoId: number, habilitada = true) {
+  return useQuery({
+    queryKey: claves.controlTransferencias(turnoId),
+    enabled: habilitada && turnoId > 0,
+    staleTime: 0,
+    queryFn: async (): Promise<VentaTransferenciaDeTurno[]> => {
+      const { data, error } = await supabase.rpc("ventas_transferencia_de_turno", {
+        p_turno_id: turnoId,
+      });
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+/**
+ * Transferencias bancarias del turno por cliente (`transferencias_de_turno`, sin anuladas). Bajo
+ * `["caja", "ventas"]`: vender, anular, depositar y el tiempo real la invalidan.
+ */
+export function useTransferenciasDeTurno(turnoId: number) {
+  return useQuery({
+    queryKey: claves.transferenciasDeTurno(turnoId),
+    enabled: turnoId > 0,
+    staleTime: 0,
+    refetchInterval: INTERVALO_CAJAS_ABIERTAS_MS,
+    queryFn: async (): Promise<TransferenciaDelTurno[]> => {
+      const { data, error } = await supabase.rpc("transferencias_de_turno", {
+        p_turno_id: turnoId,
+      });
+      if (error) throw error;
+      return data;
     },
   });
 }
@@ -533,7 +736,8 @@ export function useCertificadoDeServicio(servicioId: number | null, condicional 
  * `claveFondos`, saldos y libros de Fondos (ventas por transferencia, mixtas, anulaciones,
  * apertura y cierre);
  * `clavesDescuentos.resumenes`, las estadísticas de descuentos (una venta con descuento o su
- * anulación las cambia); `clavesImpuestos.resumenes`, el reporte de impuestos (ídem).
+ * anulación las cambia); `clavesImpuestos.resumenes`, el reporte de impuestos (ídem);
+ * `claveEmpresas`, lo pendiente y cobrado de las empresas (una transferencia o su anulación).
  */
 function useInvalidarCaja() {
   const queryClient = useQueryClient();
@@ -546,6 +750,7 @@ function useInvalidarCaja() {
       queryClient.invalidateQueries({ queryKey: claveFondos }),
       queryClient.invalidateQueries({ queryKey: clavesDescuentos.resumenes }),
       queryClient.invalidateQueries({ queryKey: clavesImpuestos.resumenes }),
+      queryClient.invalidateQueries({ queryKey: claveEmpresas }),
     ]);
 }
 
@@ -618,8 +823,15 @@ export function useCerrarTurno() {
   });
 }
 
-/** Un solo medio, o pago mixto (2 o 3 medios distintos que suman el precio final; lo valida la BD). */
+/** Un solo medio, o pago mixto (efectivo + QR/Móvil, que suman el precio final; lo valida la BD). */
 export type CobroVenta = { medio: MedioPago } | { pagos: PagoDeVenta[] };
+
+/**
+ * Quién paga una transferencia bancaria (migración 64): consumidor final (se cobra en el momento) o
+ * una empresa, que ya depositó (`pagada`) o queda pendiente de cobro hasta el depósito de su factura A.
+ */
+export type ClienteDeTransferencia =
+  { cliente: "consumidor_final" } | { cliente: "empresa"; empresaId: number; pagada: boolean };
 
 export interface DatosVenta {
   servicioId: number;
@@ -641,6 +853,8 @@ export interface DatosVenta {
    * ($ 0 si se pagó entera) con el certificado de siempre, como una vuelta dentro del plazo.
    */
   vueltaVencida: number | null;
+  /** Solo con `cobro.medio = "transferencia"`: quién paga (con otro medio, null). */
+  transferencia: ClienteDeTransferencia | null;
 }
 
 /** Mensajes de `_turno_para_trabajar` cuando el turno elegido ya no sirve para trabajar. */
@@ -706,6 +920,7 @@ export function useRegistrarVenta() {
       condicional,
       condicionalMitad,
       vueltaVencida,
+      transferencia,
     }: DatosVenta & { turnoId: number }) => {
       const { data, error } = await supabase.rpc("registrar_venta", {
         p_turno_id: turnoId,
@@ -719,6 +934,14 @@ export function useRegistrarVenta() {
         ...(condicional && { p_condicional: true }),
         ...(condicionalMitad && { p_condicional_mitad: true }),
         ...(vueltaVencida !== null && { p_vuelta_vencida: vueltaVencida }),
+        ...(transferencia !== null &&
+          (transferencia.cliente === "consumidor_final"
+            ? { p_cliente_transferencia: "consumidor_final", p_transferencia_pagada: true }
+            : {
+                p_cliente_transferencia: "empresa",
+                p_empresa_id: transferencia.empresaId,
+                p_transferencia_pagada: transferencia.pagada,
+              })),
       });
       if (error) throw error;
       return data;

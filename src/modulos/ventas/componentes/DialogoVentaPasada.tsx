@@ -42,7 +42,11 @@ import {
 } from "../lib/venta-pasada";
 import { useEnvioUnico } from "@/compartido/lib/envio-unico";
 
-const ORDEN_MEDIOS: readonly MedioPago[] = ["efectivo", "transferencia"];
+/**
+ * Una venta con fecha pasada se cobra en efectivo o por QR/Móvil (migración 64): la transferencia
+ * bancaria necesita turno y cliente.
+ */
+const ORDEN_MEDIOS: readonly MedioPago[] = ["efectivo", "qr"];
 
 const VACIO: FormularioVentaPasada = {
   fecha: "",

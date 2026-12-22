@@ -7,6 +7,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Sistema de ventas para una planta de VTV (Argentina). Se cobran servicios; cada servicio
 puede consumir una **hoja de certificado** comprada por caja/libreta. Hay cajas con turnos,
 una **caja de efectivo para cambio única y compartida**, gastos por categorías y reportes.
+La **facturación electrónica ARCA** es una app aparte, `Facturacion/` (Node + Express + `@arcasdk/core`,
+misma base; ver `Facturacion/PROMPT.md` y §9): la app principal no factura, solo muestra el estado.
 
 Stack: Supabase (Postgres 17 + Auth + Realtime + Edge Functions). El frontend
 (Vite + React + TS strict + Tailwind + shadcn + TanStack Query) se construye por fases (§8).
@@ -34,9 +36,9 @@ Primera vez: `npm install` → `npx playwright install chromium` → `npm run db
 | `npm run db:types` | Regenera `src/types/database.ts`. **Correrlo tras cada migración** |
 | `npm run test:db` | Tests pgTAP (`supabase/tests/database/*.sql`) |
 | `npm run test:produccion` | Tests de los scripts de `supabase/produccion/` (hoy `60_control_cierres.sql`, ver `docs/CONTROL_CIERRES.md`): lo corren tal cual contra la BD local en una transacción con ROLLBACK |
-| `npm run test:functions` | Tests de integración de Edge Functions (node:test, un archivo a la vez); `arca` corre contra el simulador |
-| `npm run arca:simulador` | Simulador de ARCA (WSAA + WSFEv1) en `:54399` para probar la facturación en local. **Nunca ARCA real en tests** |
-| `npm run verificar` (= `verify`) | typecheck + lint + format + SQL de producción al día + unit + build + db:reset + pgTAP + scripts de producción + funciones + E2E. **Debe pasar antes de entregar cualquier cambio** |
+| `npm run test:functions` | Tests de integración de Edge Functions (node:test, un archivo a la vez; hoy `admin-usuarios`) |
+| `npm run facturacion:test` | Tests de la app `Facturacion/` (`npm ci` de sus dependencias; API con un ARCA falso contra el Supabase local con el rol `facturacion_app` + interfaz + print-agent; sin `.env` ni service_role). **Nunca ARCA real** |
+| `npm run verificar` (= `verify`) | typecheck + lint + format + SQL de producción al día + unit + build + db:reset + pgTAP + scripts de producción + funciones + Facturacion + E2E. **Debe pasar antes de entregar cualquier cambio**. Corre en 6 partes, una por proceso (`scripts/verificar.mjs`, para no agotar la RAM; Vitest con 2 workers): `-- --lista`, `-- --desde N` (retomar), `-- --solo N`; cada una suelta como `verificar:<n>-<nombre>` |
 
 - Un test unitario: `npx vitest run tests/unit/compartido/lib/formato.test.ts` (o `-t "nombre"`).
 - Un E2E: `npx playwright test tests/e2e/auth.spec.ts` (o `-g "nombre"`).
@@ -68,10 +70,10 @@ src/
   app/                     composición: App (providers), rutas.tsx, diferidas.tsx (lazy), páginas genéricas, index.css
   compartido/              sin lógica de negocio de un módulo concreto
     ui/                    componentes shadcn (npx shadcn@latest add <x> los deja acá; `chart` = gráficos sobre Recharts)
-    componentes/           Cargando, Campo, ErrorFormulario, SelectorRango (Desde/Hasta de los reportes), FiltroPeriodo (Año + Mes + Turno)…
-    lib/                   supabase, formato (ARS / hora AR / hoyEnArgentina), errores, validaciones, query-client, salud, claves-descuentos, claves-impuestos, periodo (Año/Mes y semana actual), paginacion, rango-fechas (mesActual, revisarRango)
+    componentes/           Cargando, Campo, ErrorFormulario, SelectorRango (Desde/Hasta de los reportes), FiltroPeriodo (Año + Mes + Turno), TextoLargo…
+    lib/                   supabase, formato (ARS / hora AR / hoyEnArgentina), archivos (Storage `facturas-a`), cuit, errores, validaciones, query-client, salud, claves-descuentos, claves-impuestos, periodo (Año/Mes y semana actual), paginacion, rango-fechas (mesActual, revisarRango)
     tipos.ts               Rol, Perfil, Tablas, Enums (derivados de types/database.ts)
-  modulos/<modulo>/        una carpeta por área de negocio: auth, usuarios, panel-admin, caja, cajas, servicios, certificados, ventas, facturacion, gastos, fondos (caja de cambio + transferencia), descuentos, impuestos, dashboard, estadisticas
+  modulos/<modulo>/        una carpeta por área de negocio: auth, usuarios, panel-admin, caja, cajas, servicios, certificados, ventas, gastos, fondos (caja de cambio + transferencia), descuentos, impuestos, dashboard, estadisticas, empresas (empresas y facturas A)
     api/                   acceso a datos: llamadas RPC/Edge Functions + hooks TanStack Query
     componentes/           un componente por archivo
     lib/                   lógica pura del módulo (validaciones, mapeos)
@@ -100,12 +102,37 @@ supabase/tests/            pgTAP y tests de Edge Functions (la CLI de Supabase e
   (decisión 2026-11-24, migración 48): "Vuelta de condicional" / "Vuelta de condicional fuera de plazo"
   y "Condicional vencida: se cobró de nuevo". El medio se muestra con `MedioDeVenta` ("Mixto" +
   detalle "Efectivo $ 5.000,00 + Transferencia $ 13.000,00" cuando `medio_pago` es NULL) y el descuento con
-  `DescuentoDeVenta` (nombre, −monto, precio de lista; "—" sin descuento). Nunca indexar por
-  `medio_pago` sin contemplar NULL. `COLUMNAS_VENTA` trae también `categoria_id` y
+  `DescuentoDeVenta` (nombre, −monto, precio de lista; "—" sin descuento). Una transferencia muestra el
+  cliente: "Consumidor final" o la razón social con `NombreEmpresa` (`useNombreEmpresa`, RPC
+  `nombre_empresa`, clave `["empresas", "nombre", id]`; "…" mientras carga, "Empresa" si la BD devuelve
+  NULL), y "Pendiente" si `cobrada_en` es NULL y la venta no está anulada (`detalleTransferencia`,
+  `caja/lib/transferencia.ts`; una anulada ya no se cobra); `COLUMNAS_VENTA` trae
+  `cliente_transferencia`, `empresa_id` y `cobrada_en`, nunca un embed de `empresas` (solo admin por
+  RLS: al cajero le llegaría null; migración 66): el cajero ve la razón social por `nombre_empresa`.
+  Venta con fecha pasada: solo Efectivo o QR/Móvil. `/admin/patentes` muestra el cliente
+  (`CLIENTES_TRANSFERENCIA`; la razón social de `ventas_por_patente`), y "Pendiente" (sin anular) o
+  "Cobrada". Nunca indexar por
+  `medio_pago` sin contemplar NULL. Columna **"Factura"** (decisión 2026-12-09, migración 60;
+  `estadoFactura` de `caja/lib/factura.ts`): `COLUMNAS_VENTA` trae `factura_tipo`, `factura_pto_vta`,
+  `factura_numero` y `nc_cae` y muestra "Factura A|B 00003-00000012" (tipo 1 = A, 6 = B; punto de venta
+  en 5 dígitos, número en 8), con "NC pendiente" si está anulada y sin `nc_cae` o "NC emitida" si lo
+  tiene; "—" sin factura. Sin botones: factura y NC las emite la app `Facturacion/`. **Homologación**
+  (migración 62): `useFacturacionEnHomologacion` (`caja/api`, RPC `facturacion_en_homologacion()`,
+  releída cada minuto y al llegar un evento de tiempo real) → `estadoFactura(venta, enHomologacion)`
+  marca la factura con el badge "Prueba (homologación)" en `TablaVentas` y "(de prueba, homologación)"
+  en los avisos (`textoFactura`); solo si la venta tiene factura, y si la consulta falla la tabla se
+  muestra igual, sin la marca. **En vivo también en `/caja`**: `CajaDeTrabajo` usa `useVentasEnVivo`
+  (con la RLS del cajero), así la columna cambia sola cuando la app `Facturacion/` factura o emite la NC.
+  **Anular** (`DialogoAnularVenta`) relee al abrir el estado de la factura de esa venta
+  (`useFacturaDeVenta`, `staleTime: 0`) y no deja confirmar hasta tenerlo ("Revisando si la venta está
+  facturada…"; si falla, el error y "Reintentar"): el aviso de "NC pendiente" nunca sale de una lista
+  vieja (si la venta ya no se puede leer, usa la de la lista y decide la BD). En los tests unitarios,
+  `responderFacturaActual(venta)` (`tests/unit/modulos/ventas/datos.ts`) responde esa relectura. `COLUMNAS_VENTA`
+  trae también `categoria_id` y
   `categorias_servicio(nombre)`: el historial de la caja y las ventas de un turno del admin
   (`VentasDelTurno`) usan `FiltrosVentas` (`caja/componentes`; patente desde 3 caracteres, categoría
   —las de las ventas de la lista— y medio de pago: una mixta aparece en cada medio que usó, "Mixto"
-  solo las mixtas; "Limpiar filtros") y filtran con `filtrarVentas` (`caja/lib/filtrar-ventas.ts`).
+  solo las mixtas; "Limpiar filtros") y filtran con `filtrarVentas` (`caja/lib/filtrar-ventas.ts`). Con algún filtro puesto, `ContadorFiltrado` (`caja/componentes`, `role="status"`) dice cuántas quedan: "Con estos filtros: 5 ventas de 23 · 1 anulada" (`contador-ventas`; en los gastos del turno del admin, `contador-gastos`); solo cantidades, nunca montos (el cajero no ve totales) — decisión 2026-12-15.
 - **Venta en la caja** (`FormularioVenta`, decisión 2026-11-23): **1. Patente primero** (**obligatoria**,
   migración 38: vacía no avanza y avisa "Ingresá la patente del vehículo."; al pasarla se leen
   `condicionales_de_patente` y `ventas_anteriores_de_patente`; si alguna no se puede leer, no avanza y
@@ -132,11 +159,28 @@ supabase/tests/            pgTAP y tests de Edge Functions (la CLI de Supabase e
   `descuentos_para_servicio` trae opciones; "Sin descuento" marcado; si no se pueden leer, se sigue sin
   descuento y se avisa) → en una **condicional sin descuento**, "¿Cuánto paga?": Total o "50% ahora, el
   resto al volver" (`mitadCondicional`, vista previa; manda `p_condicional_mitad`; con descuento no se
-  ofrece) → 4. medio (1 Efectivo, 2 Transferencia, 3 **Mixto**; sin tarjeta desde la migración 54) → en
-  Mixto (decisión 2026-11-23) el cajero escribe **solo el efectivo** (campo grande; > 0 y menor que el
-  precio) y el resto (precio final − efectivo, `revisarPagoMixto`, solo vista previa) se ve en grande
-  como "Resto por transferencia"; Enter → cuánto entregó y el vuelto **sobre la parte en efectivo** (Esc
-  vuelve al efectivo; el resto va siempre por transferencia, no se pregunta) → **confirmación
+  ofrece) → 4. medio (1 Efectivo, 2 **QR/Móvil**, 3 **Transferencia**, 4 **Mixto**; migración 64) →
+  en **Transferencia** (bancaria), la ventana `DialogoTransferencia` (`dialogo-transferencia`, decisión
+  2026-12-15): "¿Quién paga?" 1 **Consumidor final** (pagada en el momento) o 2 **Factura A (empresa)**:
+  buscador obligatorio y enfocado (`BuscadorEmpresa`, combobox accesible con `aria-activedescendant`;
+  desde 2 letras, `buscar_empresas` con espera corta; razón social y CUIT formateado) y "¿Ya depositó?"
+  con **Pendiente de cobro marcado** (el caso de todos los días; Alt+P, Tab + flechas o clic lo pasan a
+  "Pagado"). Flujo por teclado: 2 letras → ↓ → Enter (elige la empresa y pasa a la confirmación, que
+  muestra en grande pagado o pendiente, `pago-transferencia`) → Enter (registra). Al pasar la patente se
+  lee `empresa_de_patente`: si tiene una, la ventana abre en Factura A con "Última empresa de esta
+  patente" (`empresa-elegida`; con el buscador vacío Enter sigue con ella, escribir busca otra; si no
+  se puede leer, la venta sigue sin propuesta). La lectura va **en segundo plano**: la patente avanza
+  sin esperarla y, si llega con la ventana abierta y sin empresa elegida, la toma. Con texto escrito y
+  nada marcado, Enter **no** sigue con la propuesta: avisa "Marcá la empresa con ↓ y apretá Enter."; el
+  buscador solo ofrece los resultados de lo que está escrito (mientras llega la búsqueda nueva, los de
+  la anterior no se muestran ni se eligen). En "¿Ya depositó?" las flechas mueven la marca y el foco
+  juntos (`tabIndex` 0 solo en la marcada). Esc vuelve un paso (confirmación → empresa → quién paga → medio). La
+  confirmación dice "Transferencia · Consumidor final" o "Transferencia · Empresa (CUIT) · Pagado /
+  Pendiente de cobro" → en Mixto (decisión 2026-11-23; desde la 64, efectivo + QR/Móvil) el cajero
+  escribe **solo el efectivo** (campo grande; > 0 y menor que el precio) y el resto (precio final −
+  efectivo, `revisarPagoMixto`, solo vista previa) se ve en grande como "Resto por QR/Móvil"; Enter →
+  cuánto entregó y el vuelto **sobre la parte en efectivo** (Esc vuelve al efectivo; el resto va siempre
+  por QR/Móvil, no se pregunta) → **confirmación
   en toda venta** (`PasoConfirmarVenta`, `paso-confirmar`): la patente en grande (`patente-a-confirmar`),
   servicio, lo que cobra, medio y el detalle (vuelto, 50%, vuelta); Enter registra, Esc vuelve al paso
   anterior. Si la BD rechaza por "vuelve de la condicional", vuelve a la patente con el mensaje.
@@ -161,6 +205,12 @@ supabase/tests/            pgTAP y tests de Edge Functions (la CLI de Supabase e
   anulada lleva `max-md:no-underline` (si no, también se tacha la etiqueta). El contenedor de la tabla
   es `md:overflow-x-auto md:rounded-md md:border`. E2E: `tests/e2e/responsive.spec.ts` (390 px: todas
   las pantallas sin desborde, ventas como tarjetas).
+- **Textos libres largos en las tablas** (decisión 2026-12-15): nota, descripción y motivo usan
+  `TextoLargo` (`compartido/componentes`; `esTextoLargo` en `compartido/lib/texto-largo.ts`): hasta
+  40 caracteres y sin saltos de línea, tal cual; si no, una sola línea con "…" (no agranda la fila) que
+  al tocarla abre una ventana con el texto completo (`texto-completo`) y los demás datos del movimiento
+  (`detalles`). Lo usan `TablaGastos` (nota y motivo de anulación), el libro de Fondos (descripción y
+  nota) y las ventas mixtas (motivo).
 - **PWA instalable en Android** (decisión 2026-11-26): `public/manifest.webmanifest` ("Sistema VTV",
   `standalone`, verde `#16a34a`, íconos 192/512 y maskable en `public/iconos/`), `public/sw.js` y
   `public/offline.html`. El service worker **no guarda datos ni pantallas** (la app trabaja siempre
@@ -183,6 +233,9 @@ supabase/tests/            pgTAP y tests de Edge Functions (la CLI de Supabase e
   Los números de paso de patente (1), categoría (2), servicio (3), medio (4), mixto (5) y efectivo (5; 6 en un
   mixto) no cambian con los pasos sin número (condicional, descuento, ¿cuánto paga?, confirmación): los
   E2E los usan (`escribirPatente`, `cobrarYConfirmar`, `confirmarVenta` de `tests/e2e/utilidades.ts`).
+  En los E2E el medio es "Efectivo" | "QR/Móvil" | "Transferencia"; por Transferencia,
+  `cobrarYConfirmar`/`venderEnCaja` eligen consumidor final salvo `transferencia: { empresa, pagada? }`
+  (`elegirClienteTransferencia`: busca, ↓ y Enter; con la empresa propuesta, Esc vuelve a "¿Quién paga?").
 - Listados con "Ver más": `useInfiniteQuery` con cursor sobre `id` (`order("id", desc)` + `lt("id", …)`,
   `siguienteCursor` y `TAMANO_PAGINA` de `compartido/lib/paginacion.ts`), nunca `range` por posición.
   Una vista sin `id` propio se pagina con `siguienteCursorDe(ultima, fila => cursor)`: el libro de Fondos
@@ -198,7 +251,7 @@ supabase/tests/            pgTAP y tests de Edge Functions (la CLI de Supabase e
   costos ni stock: llama RPC y lee vistas.
 - **Lecturas**: el cliente lee tablas/vistas con RLS. Todas las vistas son
   `security_invoker = true` (el admin ve todo; el cajero, lo que pasó en los turnos **abiertos** de
-  todas las cajas —ventas, `venta_pagos`, gastos, comprobantes—; de los turnos cerrados nada,
+  todas las cajas —ventas, `venta_pagos`, gastos—; de los turnos cerrados nada,
   migración 33). `turnos` y `v_turnos` son **solo admin**: el cajero no lee el efectivo, las
   observaciones ni los totales de ningún turno; elige la caja con `v_turnos_abiertos` (sin dinero, lee
   de la RPC `turnos_abiertos()`) y las políticas preguntan con `turno_abierto(id)` (nunca un `exists`
@@ -217,7 +270,7 @@ supabase/tests/            pgTAP y tests de Edge Functions (la CLI de Supabase e
 - **CRUD simple de catálogo** (cajas, categorías de servicio, servicios, certificados,
   categorías de gasto, descuentos, impuestos): el admin escribe directo en la tabla, con **grants por columna**
   (ej. `certificados.stock_hojas` y `costo_promedio` no son editables por nadie).
-- **Usuarios**: alta, rol, activación y contraseña solo vía Edge Function `admin-usuarios`
+- **Usuarios**: alta, rol, activación, permiso para facturar (`puede_facturar`, migración 62) y contraseña solo vía Edge Function `admin-usuarios`
   (usa service role). El perfil se crea por trigger desde `auth.users`
   (`user_metadata.nombre`, `app_metadata.rol`). Un trigger impide quedarse sin admin activo.
 - **Efectivo**: todo movimiento de la caja de cambio (`caja_efectivo`, la caja general) pasa por
@@ -226,8 +279,9 @@ supabase/tests/            pgTAP y tests de Edge Functions (la CLI de Supabase e
   efectivo inicial + la parte en efectivo de las ventas (`venta_pagos`) − gastos en efectivo, sin anulados (migraciones 27 y 30).
   La caja de cambio es la cuenta `efectivo` de **Fondos** (migración 34): su libro y su saldo no cambian.
 - **Fondos** (migración 34, solo admin): cuentas `efectivo` (caja de cambio) y `transferencia` (la
-  `tarjeta` se quitó en la migración 54 y su historia se sumó a transferencia). El libro de transferencia **se calcula** en la vista `v_movimientos_fondos` desde
-  `venta_pagos`/`ventas`, `gastos` (+ `compras_certificado`) y los manuales de `movimientos_fondos`: no
+  `tarjeta` se quitó en la migración 54 y su historia se sumó a transferencia). Desde la migración 64 la
+  cuenta `transferencia` junta **QR/Móvil y transferencia bancaria** (no hay cuenta QR). El libro de transferencia **se calcula** en la vista `v_movimientos_fondos` desde
+  `venta_pagos`/`ventas`, `turnos` (QR por cierre), `facturas_a` (depósitos), `gastos` (+ `compras_certificado`) y los manuales de `movimientos_fondos`: no
   hay triggers que copien filas, así nunca se desincroniza. Los saldos y totales salen solo de
   `resumen_fondos()`; los manuales, solo de `movimiento_fondos()` (bloquea la fila de `cuentas_fondos`).
 - **Día de negocio** = `fecha_local(ts)` en `America/Argentina/Buenos_Aires`.
@@ -250,7 +304,7 @@ supabase/tests/            pgTAP y tests de Edge Functions (la CLI de Supabase e
   mostrar quién hizo un movimiento, las vistas usan `nombre_usuario(uuid)` (solo nombre completo: el
   admin, de cualquiera; los demás, el propio y el de quien vendió o gastó en un turno abierto).
 - **Pedidos con límite de tiempo** (`compartido/lib/red.ts`, en el cliente de Supabase): 15 s REST/auth,
-  150 s Edge Functions. postgrest-js reintenta solo las lecturas; una escritura vencida muestra
+  150 s Edge Functions y 150 s Storage (`LIMITE_ARCHIVO_MS`, subidas de archivos). postgrest-js reintenta solo las lecturas; una escritura vencida muestra
   "La operación tardó demasiado" y nunca se reintenta sola.
 - **Errores en la UI**: siempre `mensajeDeError(e, mensajes?)` (`compartido/lib/errores.ts`). Las RPC ya
   responden en español; los errores crudos de Postgres del CRUD directo (23505 repetido, 23503 en uso,
@@ -331,6 +385,17 @@ supabase/tests/            pgTAP y tests de Edge Functions (la CLI de Supabase e
 | 56 | `efectivo_inicial_de_turno` | `efectivo_inicial_de_turno()` (todos, turno abierto): el efectivo con el que se inició la caja; es lo único que devuelve (`turnos` sigue solo admin) — decisión 2026-11-30 |
 | 57 | `conteo_cierre_turno` | **Conteo obligatorio al cerrar** (decisión 2026-12-02): `cerrar_turno(p_turno_id, p_efectivo_contado, p_observaciones)` (se borra la firma sin conteo; contado ≥ 0, NULL → 22023 "Contá el efectivo de la caja e ingresá cuánto hay"); vuelve a la caja de cambio **lo contado** (0 → sin movimiento; la nota del `cierre_turno` anota "(faltante de $ X)" / "(sobrante de $ X)"); foto en `turnos.efectivo_esperado`, `efectivo_contado` y `diferencia_cierre` (generada: contado − esperado, negativa = faltante; CHECK `turnos_conteo_coherente`: conteo solo en un turno cerrado y = `efectivo_cierre`); los cierres anteriores quedan con esperado = devuelto y sin conteo; `v_turnos` con las tres columnas al final |
 | 58 | `faltante_sobrante_caja` | **Faltante y sobrante como movimientos propios** (decisión 2026-12-03): `tipo_mov_efectivo` + `faltante_cierre`, `sobrante_cierre`; `cerrar_turno` (misma firma) mete en la caja de cambio el `cierre_turno` por **lo esperado** y después la diferencia aparte (faltante = egreso negativo, sobrante = ingreso; nota "Turno #N: se esperaban $ X y se contaron $ Y"): juntos suman lo contado (`efectivo_cierre`); `v_movimientos_fondos` con origen `faltante_cierre` / `sobrante_cierre` ("Faltante de caja" / "Sobrante de caja"; compara los valores nuevos como texto: un enum agregado en la misma transacción no se usa como constante); los cierres hechos con la 57 no se reescriben |
+| 59 | `quitar_arca_antigua` | **Se quita la facturación ARCA anterior** (decisión 2026-12-09, `Facturacion/PROMPT.md`): borra `v_comprobantes`, `comprobantes`, `arca_intentos`, `arca_tokens`, `arca_configuracion`, `arca_condiciones_iva`, `preparar_factura`, `puede_emitir_comprobante`, `_neto_iva`, las `_arca_*`, el trigger `comprobantes_sin_venta_pasada`, los enums `ambiente_arca`/`tipo_comprobante`/`estado_comprobante`, los secretos de Vault `arca_certificado`/`arca_clave` y el `select` de `ventas` de service_role (32); `comprobantes` sale de Realtime. Conserva `cuit_valido`. `anular_venta` = la de la 47 sin el bloque de comprobantes. Las migraciones 23–25 quedan como historia |
+| 60 | `facturacion_ventas` | **Facturación nueva** (la emite la app `Facturacion/`, Node + `@arcasdk/core`): columnas `factura_*` (tipo 1\|6, pto_vta, numero, cae, cae_vto, fecha, cliente_id, neto, iva, `facturado_at`, emision_id) y `nc_*` en `ventas` (CHECK: todas juntas, neto + IVA = precio, solo con turno y precio > 0; NC solo de una anulada facturada, 1→3 / 6→8, mismo importe; `grant select` por columna a authenticated, nadie las escribe directo); tablas `facturacion_configuracion` (fila única), `facturacion_clientes`, `facturacion_emisiones` (cada factura/NC y su log; únicos: numeración y una sola emisión en curso por ambiente/CUIT/punto de venta/tipo) y `facturacion_tutorial` (RLS sin políticas ni grants); RPC internas `_facturacion_*` (solo service_role hasta la 62; desde la 62, solo el rol `facturacion_app`; contrato al principio de la migración y en §5). Copias para el SQL Editor en `Facturacion/sql/` |
+| 61 | `facturacion_correcciones` | Revisión y auditoría de seguridad de la 60 (2026-12-10): **solo un admin configura** (`_facturacion_guardar_config` y `_facturacion_cambiar_ambiente` exigen rol admin, 42501; `_facturacion_exigir_admin(p_usuario_id)` para que el servidor lo pida antes de generar/subir certificados y descargar la clave); tabla `facturacion_auditoria` (RLS, sin grants; la escriben `_facturacion_auditar` —`generar_clave`, `descargar_clave`, `subir_certificado`— y `_facturacion_cambiar_ambiente`); `facturacion_emisiones.numero_registrado_en` (CHECK: va con `numero`) y `_facturacion_descartar_numero` rechaza (P0001 "ARCA puede estar procesando todavía…") si pasaron menos de 5 minutos; cambiar CUIT o punto de venta cancela las `preparada`; orden de bloqueo único (configuración → ventas → emisiones) en `_facturacion_tomar`; textos sin caracteres de control (`_facturacion_texto`, CHECK `*_sin_control`); `agente_url` solo `http://localhost|127.0.0.1:<puerto>`; service_role sin TRUNCATE/REFERENCES/TRIGGER en `facturacion_*`. Copia en `Facturacion/sql/03_facturacion_correcciones.sql` |
+| 62 | `facturacion_rol_propio` | Auditoría de seguridad 2026-12-13: **rol propio `facturacion_app`** para la app `Facturacion/` (NOLOGIN en la migración, sin BYPASSRLS ni herencia ni pertenecer a otro rol; LOGIN y contraseña los pone el admin con `supabase/produccion/61_rol_facturacion.sql`, en local `supabase/seed.sql`): `usage` en `public` y `execute` solo sobre las 25 `_facturacion_*` del contrato, ningún privilegio sobre tablas; la service_role pierde el EXECUTE de todas. **`perfiles.puede_facturar`** (default false; los admin facturan siempre; lo escribe solo `admin-usuarios`, grant select/update por columna a service_role); `_facturacion_usuario` devuelve también `puede_facturar` y rechaza (42501 "Tu usuario no está habilitado para facturar…") a quien no puede. Orden de bloqueo configuración → ventas → emisiones también en `_facturacion_autorizar` (ventas antes que la emisión) y `_facturacion_cambiar_ambiente` (al pasar a producción, las ventas facturadas en homologación antes que las emisiones). `_facturacion_vendedores`: solo con ventas facturables o facturadas. Logo sin SVG (CHECK y mensaje; un SVG guardado se borra). `facturacion_en_homologacion()` (todos). Copia en `Facturacion/sql/04_facturacion_rol_propio.sql` |
+| 63 | `facturacion_rol_tiempo_maximo` | Topes de tiempo del rol `facturacion_app` (auditoría 2026-12-13): `statement_timeout` 30 s, `lock_timeout` 10 s e `idle_in_transaction_session_timeout` 60 s (el servidor corta la espera a los 30 s, pero sin esto la consulta seguiría en la base con sus bloqueos). Copia en `Facturacion/sql/05_facturacion_rol_tiempo_maximo.sql` |
+| 64 | `qr_transferencia_empresas` | **QR/Móvil y transferencia bancaria** (decisión 2026-12-15): `medio_pago` = efectivo \| qr \| transferencia (cambio de tipo como en la 54: la `transferencia` de siempre pasa a `qr` con toda su historia —`venta_pagos`, `ventas.medio_pago`, `venta_impuestos`, `impuestos.medios`—; los impuestos que tenían todos los medios pasan a los tres; default de `impuestos.medios` = los tres). `turnos.total_transferencia` se renombra `total_qr` y nace `total_transferencia` (0 en los cerrados) y `cerrado_por` (llenado desde el `cierre_turno`). Enum `cliente_transferencia` (consumidor_final, empresa); tabla **`empresas`** (razón social ≤ 200 única sin mayúsculas, CUIT válido y único —se guarda solo dígitos—, teléfono ≤ 50, email, nota ≤ 500, `activa`; trigger `_empresas_normalizar`; CRUD **solo admin** directo con grants por columna; el cajero usa `buscar_empresas`/`empresa_de_patente`). `ventas.cliente_transferencia`, `empresa_id`, `cobrada_en`, `cobrada_por`, `factura_a_id`, `cobro_factura_a_id` (grant select; CHECK: cliente ⇔ medio transferencia, empresa ⇔ cliente empresa, consumidor final siempre cobrado, cobro junto, transferencia solo con turno y precio > 0; FK compuesta `(factura_a_id, empresa_id)`). `registrar_venta(…, p_cliente_transferencia, p_empresa_id, p_transferencia_pagada)`; el mixto es **solo efectivo + qr** (`_validar_pagos_mixtos` y `_verificar_pagos_venta`); `registrar_venta_pasada` solo efectivo o qr; `cerrar_turno` guarda `total_qr`, `total_transferencia` y `cerrado_por`. Se recrean por medio: `v_turnos`, `v_movimientos_caja`, `v_ventas_mixtas` (`pago_qr`), `v_movimientos_fondos`, `movimiento_fondos`, `resumen_turnos`, `resumen_ventas_mixtas`, `resumen_diario`, `resumen_impuestos`, `certificados_servicios_de_turno`, `ventas_por_patente`. `cuenta_fondos` no cambia. Ninguna `_facturacion_*` cambia |
+| 65 | `facturas_a_fondos` | **Facturas A de empresas** (documento que sube el admin, no ARCA) y libro nuevo de la cuenta transferencia (decisión 2026-12-15): tabla `facturas_a` (empresa, número ≤ 50 opcional, fecha, nota, `archivo_path`, depósito: `depositada_en/por`, `comprobante_path`, `deposito_nota`; lectura solo admin, escritura solo por RPC); bucket privado de Storage **`facturas-a`** (10 MB; PDF, JPEG, PNG, WEBP; políticas sobre `storage.objects`: solo un admin activo lee, sube, reemplaza y borra; los archivos se borran por la API de Storage —`storage.protect_delete` impide el DELETE por SQL—); RPC `buscar_empresas`, `empresa_de_patente`, `crear_factura_a`, `fijar_ventas_factura_a`, `actualizar_factura_a`, `adjuntar_archivo_factura_a`, `marcar_factura_a_depositada`, `adjuntar_comprobante_factura_a`, `eliminar_factura_a`, `resumen_empresas`, `ventas_empresa_vencidas`, `cantidad_ventas_empresa_vencidas`, `transferencias_de_turno`, `detalle_movimiento_fondos`; vistas `v_ventas_empresas` y `v_facturas_a`; internas `_archivo_factura_a` (el path tiene que existir en el bucket), `_ventas_para_factura_a`, `_factura_a_para_cambiar`, `_fecha_factura_a`, `_texto_opcional`, `_texto_busqueda`. `v_movimientos_fondos` (transferencia): QR **una fila por turno cerrado**, transferencias cobradas al vender una por venta, **una fila por depósito** de factura A, reversos |
+| 66 | `nombre_empresa` | `nombre_empresa(p_empresa_id)` (como `nombre_usuario`): la razón social de una empresa para quien no lee `empresas` (solo admin): el admin, de cualquiera; los demás, solo la de una empresa con una venta en un turno **abierto** (NULL si no). `v_movimientos_caja.empresa_razon_social` al final. Las listas de ventas la muestran con `NombreEmpresa` (`caja/componentes`): `COLUMNAS_VENTA` ya no embebe `empresas` (al cajero le llegaba null y veía "Empresa" a secas) — decisión 2026-12-16 |
+| 67 | `correcciones_revision` | Revisión de código de la 64–66 (2026-12-16). **Anulada después del cierre por marca**: `ventas.anulada_tras_cierre` y `gastos.anulado_tras_cierre` (CHECK: solo anuladas/os con turno), los pone el trigger `ventas_anulada_tras_cierre` / `gastos_anulado_tras_cierre` (BEFORE UPDATE OF anulada/anulado, internas `_ventas_anulada_tras_cierre` y `_gastos_anulado_tras_cierre`) leyendo el turno bloqueado, con `anulada_en`/`anulado_en` = `clock_timestamp()`: antes una anulación que esperaba el `for update` de `cerrar_turno` quedaba en la foto con hora anterior al cierre y Fondos no hacía el reverso del QR. `v_movimientos_fondos`, `detalle_movimiento_fondos` y `supabase/produccion/60_control_cierres.sql` usan la marca (relleno de las existentes con la comparación de horas). **Transferencias pendientes fuera de "Transferencia" y del neto** (decisión del usuario): `turnos.total_transferencia` = cobrado al cerrar + `turnos.total_transferencia_pendiente` (relleno de los cierres de la 64), `v_turnos` (`ventas_transferencia` cobrada, `neto` sin lo pendiente, `total_transferencia_pendiente` al final), `resumen_turnos` (vía `v_turnos`), `resumen_diario` (`total_transferencia` cobrada, `flujo_neto` sin lo pendiente) y `certificados_servicios_de_turno` (+ `transferencia_pendiente_cantidad`, `transferencia_pendiente_total`). Impuestos con `qr` suman `transferencia` (solo ventas nuevas). `cerrado_por` también desde `faltante_cierre`/`sobrante_cierre` (un cierre sin ningún movimiento de efectivo —esperado y contado $ 0— de antes de la 64 queda NULL; `cerrar_turno` lo guarda siempre). `_archivo_factura_a(path, empresa, factura, es_comprobante)` (carpeta `empresa/<id>/`, sin `..`, no de otra factura, no archivo y comprobante a la vez; índices únicos `facturas_a_archivo_unico` y `facturas_a_comprobante_unico`). `archivos_facturas_a_sin_uso()`. `detalle_movimiento_fondos`: monto = la parte del medio de la fila |
+| 68 | `auditoria_seguridad` | Auditoría de seguridad de la 64–67 (2026-12-16). `ventas_transferencia_de_turno(p_turno_id)` (solo admin: cada venta por transferencia del turno con quién la registró, para controlar en el cierre y en el detalle del turno que no se cobre en efectivo y se cargue como transferencia; el flujo de la caja no cambia). Storage `facturas-a`: se quita la política UPDATE (nadie reemplaza ni mueve objetos) y la de DELETE pasa a "el admin borra lo que no se usa" (solo archivos que no son archivo ni comprobante de ninguna factura). `empresas` sin caracteres de control: `_empresas_normalizar` rechaza (22023) los de razón social, teléfono y email y en la nota admite solo `\n` (`\r\n` y `\r` pasan a `\n`); CHECK `empresas_*_sin_control`; limpieza previa de los datos. `anular_venta`: el cajero no anula una venta cobrada por un depósito (`cobro_factura_a_id`, 42501). service_role sin TRUNCATE, REFERENCES ni TRIGGER sobre `empresas` y `facturas_a` (lo controla `08_seguridad.sql`) |
+| 69 | `auditoria_seguridad_2` | Segunda auditoría de seguridad de la 64–68 (2026-12-16). `anular_venta`: el cajero tampoco anula una venta que **está en una factura A** (`factura_a_id`, depositada o no; 42501 "Esta venta está en una factura A: la anula el administrador"; la cobrada por el depósito sigue con su mensaje). `v_facturas_a.estado` = `pendiente` \| `pagada` (depositada, o con ventas sin anular todas cobradas) \| **`sin_ventas`** (sin depositar y sin ventas sin anular; antes decía `pagada`); la vista filtra además con `es_admin()`. service_role sin TRUNCATE, REFERENCES, TRIGGER ni **MAINTAIN** sobre ninguna tabla o vista de `public` y sin privilegios sobre las secuencias (también en los privilegios por defecto de `postgres`; `08_seguridad.sql`). `empresas` rechaza además los **caracteres Unicode invisibles y de dirección del texto** (U+00AD, U+200B–U+200F, U+202A–U+202E, U+2060–U+2064, U+2066–U+2069, U+FEFF; mismos mensajes 22023 de la 68; CHECK `empresas_*_sin_invisibles`). `facturas_a.numero` (sin control ni invisibles), `nota` y `deposito_nota` (solo `\n`; `\r\n`/`\r` → `\n`): interna `_texto_libre(texto, máximo, nombre, saltos_de_linea)` (reemplaza a `_texto_opcional`, que se borra), 22023 "… tiene caracteres que no se pueden guardar …" y CHECK `facturas_a_*_sin_control`. `crear_factura_a`, `actualizar_factura_a` y `marcar_factura_a_depositada` validan los textos **después** de `_exigir_admin()`. Limpieza previa de los datos (empresas y facturas A; una razón social que queda repetida lleva "(empresa #id)") |
 
 Reglas que no son obvias leyendo una sola tabla:
 - **Certificado a usar**: el activo más específico (servicio > categoría > todos los servicios).
@@ -408,8 +473,12 @@ Reglas que no son obvias leyendo una sola tabla:
 - **Costos de certificados solo para el admin** (decisión del negocio): ver §3 "Costos" y la migración 17.
 - **Anular venta** (admin; el cajero solo sus ventas de un turno abierto, decisión 2026-11-24,
   migración 47; motivo obligatorio y queda quién, cuándo y por qué —"Anuló: nombre" en el historial—;
-  si estaba facturada, la nota de crédito queda pendiente y la emite el admin): la hoja NO vuelve al stock; si fue en efectivo, el monto sale del
+  si estaba facturada, la nota de crédito queda pendiente —"NC pendiente"— y se emite desde la app
+  `Facturacion/`; el diálogo de anular lo avisa): la hoja NO vuelve al stock; si fue en efectivo, el monto sale del
   cajón si el turno sigue abierto, o de la caja de cambio si ya cerró (si no alcanza, se rechaza).
+  Una transferencia **cobrada por el depósito de una factura A** (`cobro_factura_a_id`, migración 68) o
+  que **está en una factura A**, depositada o no (`factura_a_id`, migración 69), la anula solo el admin:
+  el cajero recibe 42501 (anularla cambia la factura y, si ya se depositó, Fondos).
 - **Gastos**: siempre a una subcategoría activa de un rubro activo; `habilitada_caja` solo existe en
   subcategorías. **Eliminar** un rubro o subcategoría (solo admin, `eliminar_categoria_gasto`, migración
   43; decisión 2026-11-24) solo si no tiene gastos (el rubro se va con sus subcategorías vacías); con
@@ -451,8 +520,11 @@ Reglas que no son obvias leyendo una sola tabla:
   **Conteo al cerrar** (decisiones 2026-12-02 y 2026-12-03, migraciones 57 y 58): el diálogo de cierre
   (`DialogoCerrarTurno`) **ocupa toda la pantalla, sin scroll** (en el celular, una columna). A la
   izquierda se elige la caja y, al elegirla, sus **totales en vivo** (`TotalesCierre`,
-  `useTotalesParaCierre` sobre `v_turnos`, releídos cada 10 s): efectivo inicial, ventas en efectivo y
-  por transferencia, gastos en efectivo, cantidad y total vendido y, en grande, el **efectivo que
+  `useTotalesParaCierre` sobre `v_turnos`, releídos cada 10 s): efectivo inicial, ventas en efectivo,
+  gastos en efectivo, ventas por QR/Móvil (`cierre-ventas-qr`), por transferencia y las transferencias
+  pendientes (`cierre-transferencia-pendiente`), cantidad y total vendido, el bloque **"Transferencias
+  del turno"** (`TransferenciasDelTurno`, `transferencias_de_turno`: por cliente, cobradas y pendientes;
+  montos solo para el admin, el cajero ve cantidades) y, en grande, el **efectivo que
   debería haber en la caja** (`efectivo_en_caja`). A la derecha, el "Efectivo contado en la caja ($)"
   **obligatorio** (campo grande, acepta 0) y, mientras se escribe, la **diferencia** en grande
   ("Cuadra" / "Faltan $ X" en rojo / "Sobran $ X"; vista previa de `revisarConteo`,
@@ -489,6 +561,12 @@ Reglas que no son obvias leyendo una sola tabla:
   y UI). Los que vienen de antes con una sola palabra (ej. el primer admin del Dashboard) quedan con
   `apellido` NULL y la pantalla de usuarios los marca "Falta el apellido". Las vistas muestran
   `nombre_completo`.
+- **Usuarios: "Puede facturar"** (migración 62): `perfiles.puede_facturar` habilita al usuario a entrar y
+  facturar en la app `Facturacion/`; lo escribe solo la Edge Function `admin-usuarios`
+  (`puede_facturar` en `crear` y `actualizar`). En `/admin/usuarios`, switch "Puede facturar"
+  (`CampoPuedeFacturar`) en el alta y la edición de un cajero y columna "Facturación" ("Puede
+  facturar" / "No factura"); los admin facturan siempre: sin switch, "Siempre (administrador)" y la
+  explicación en el diálogo (al editar un admin no se manda `puede_facturar`).
 - **Gastos del cajero**: carga en subcategorías habilitadas para la caja, en la caja donde trabaja
   (`p_turno_id`), y ve la lista de los gastos de ese turno, **sin totales ni saldo**. El admin carga en cualquier subcategoría (con o sin turno), anula
   y administra rubros/subcategorías (`habilitada_caja`, activar/desactivar) en `/admin/gastos`.
@@ -515,7 +593,7 @@ Reglas que no son obvias leyendo una sola tabla:
   **Sin turno** (no tocan totales ni fotos de turnos), `creado_en` = fecha elegida (los reportes por
   día la cuentan ahí) y `cargada_en` = cuándo se cargó. **No descuentan hojas** ni generan alertas.
   En efectivo, **el monto entra a la caja de cambio** al cargarla; anularla lo saca de ahí. **No se
-  facturan** (trigger en `comprobantes`).
+  facturan** (la app `Facturacion/` solo lista ventas con turno; CHECK `ventas_factura_importes`).
 - **Pago mixto** (decisión del negocio, 2026-11-22): una venta con turno (cajero o admin atendiendo una
   caja) se cobra con efectivo + transferencia (los dos medios que hay desde la migración 54), cada parte > 0 (`_validar_monto`), que suman el precio
   final. El cobro vive en `venta_pagos` (una fila por medio, también en las ventas simples, las pasadas
@@ -526,6 +604,104 @@ Reglas que no son obvias leyendo una sola tabla:
   coincidan con `medio_pago`. **Todo total por medio se calcula desde `venta_pagos`**, nunca desde
   `ventas.medio_pago`. Solo la parte en efectivo entra al cajón y, al anular, vuelve solo esa parte
   (del cajón si el turno sigue abierto; si no, de la caja de cambio). Las ventas pasadas: un solo medio.
+  Desde la migración 64 el mixto es **solo efectivo + QR/Móvil**: la transferencia bancaria se cobra
+  entera (22023 "La transferencia bancaria se cobra entera, sin mezclar con otro medio: el pago mixto es
+  efectivo + QR/Móvil").
+- **QR/Móvil y transferencia bancaria** (decisión 2026-12-15, migraciones 64 y 65): `medio_pago` =
+  efectivo | qr | transferencia. Lo que antes se llamaba transferencia es **`qr`** ("QR/Móvil", toda su
+  historia se pasó); `transferencia` es ahora la **transferencia bancaria**. Ojo en el frontend: en
+  `v_turnos`, `resumen_turnos`, `resumen_diario`, `resumen_impuestos` y `turnos`, `*_transferencia`
+  cambió de significado (lo de antes es `*_qr`). Una venta por transferencia exige el **cliente**
+  (`p_cliente_transferencia`): **consumidor final** (siempre cobrada al vender; `p_transferencia_pagada`
+  NULL o true) o **empresa** (`p_empresa_id` activa y `p_transferencia_pagada` obligatorio: true =
+  cobrada al vender, false = **pendiente**); con otro medio los tres van NULL. Una transferencia de $ 0
+  se rechaza (venta sin cargo → efectivo). **Lo pendiente no suma** (decisión 2026-12-16, migración 67):
+  "Transferencia" y "Neto" / "Flujo neto" (`v_turnos`, `resumen_turnos`, `resumen_diario`, la foto del
+  cierre y `certificados_servicios_de_turno`) son solo lo cobrado; lo pendiente va aparte ("Pendiente de
+  cobro", `*_transferencia_pendiente`). El total vendido (`ventas_total`, `total_ventas`) sí lo incluye:
+  efectivo + QR + transferencia + pendiente = total. Ventas con fecha pasada: solo efectivo o QR. Cobrada =
+  `ventas.cobrada_en`/`cobrada_por` (al vender o al depositar la factura, `cobro_factura_a_id`).
+  Los gastos con fuente transferencia salen de la cuenta transferencia, como siempre.
+- **Empresas** (solo admin; el cajero las busca con `buscar_empresas` y la caja propone la de la patente
+  con `empresa_de_patente`): CRUD directo de `empresas` (grants por columna: razón social, CUIT,
+  teléfono, email, nota, activa); una empresa usada no se borra (FK): se desactiva. **Razón social en las
+  listas de ventas** (decisión del usuario, 2026-12-16): el cajero la ve con `nombre_empresa` en su
+  historial (empresas con ventas en un turno abierto); no es un dato reservado: ya ve razón social y CUIT
+  de las activas con `buscar_empresas`. **CUIT en `buscar_empresas`** (decisión 2026-12-16, auditoría): se
+  queda, el cajero lo necesita para elegir la empresa y el CUIT es público. **`empresa_de_patente`**
+  (decisión del usuario): es la propuesta de la caja y una **excepción** a "el cajero no ve los turnos
+  cerrados", igual que `ventas_anteriores_de_patente`: mira las ventas de la patente en cualquier turno,
+  pero solo devuelve id, razón social y CUIT de la empresa (nada de la venta ni del turno). **Sin
+  caracteres de control** (migración 68): razón social, teléfono y email los rechazan (22023 "… tiene
+  caracteres que no se pueden guardar …"; en la razón social, tabulaciones y saltos de línea siguen
+  siendo espacios); la nota admite solo saltos de línea. Desde la migración 69 tampoco admiten los
+  **invisibles y de dirección del texto** (U+00AD, U+200B–U+200F, U+202A–U+202E, U+2060–U+2064,
+  U+2066–U+2069, U+FEFF), con los mismos mensajes.
+- **Control de las transferencias del turno** (decisión del usuario, 2026-12-16, migración 68): un cajero
+  podría cobrar en efectivo y cargar la venta como transferencia (de empresa, pendiente o pagada). El
+  flujo de la caja no cambia: el admin lo controla con `ventas_transferencia_de_turno(p_turno_id)`
+  (cada venta por transferencia del turno, abierto o cerrado, con quién la registró y quién la cobró),
+  que se muestra en el cierre de caja y en el detalle del turno: `ControlTransferencias`
+  (`caja/componentes`, hook `useVentasTransferenciaDeTurno`, clave bajo `["caja", "ventas"]`). En el
+  cierre (sin scroll) es el botón "Ver el detalle de las transferencias", que abre la lista en una
+  ventana y recién ahí consulta; en el detalle del turno, la sección "Control de las transferencias"
+  (`control-transferencia-<id>`): hora, patente, servicio, precio, cliente, Pagado / Pendiente /
+  Anulada (tachada), quién la registró, "Cobró: X" si la cobró otro y la factura A (número, depositada
+  o no). Si la consulta falla, muestra el error y el resto de la pantalla sigue.
+- **Facturas A** (solo admin, migración 65): un documento que **sube el admin** (no sale de ARCA) que
+  junta varias transferencias de **una** empresa. `crear_factura_a` (ventas de esa empresa, sin anular,
+  que no estén en otra factura), `fijar_ventas_factura_a` (reemplaza el conjunto; nunca vacío: para
+  quitarla, `eliminar_factura_a`), `actualizar_factura_a`, `adjuntar_archivo_factura_a`. **Depósito**:
+  `marcar_factura_a_depositada` cobra las ventas pendientes sin anular de la factura (una sola fila
+  "Depósito" en Fondos › Transferencia por lo que cobró; si ya estaban todas cobradas se marca igual, sin
+  dinero) con comprobante opcional (`adjuntar_comprobante_factura_a` después). Depositada: no cambian sus
+  ventas ni se elimina. Eliminar una sin depositar libera sus ventas (la UI borra el archivo de Storage).
+  Una venta anulada antes del depósito queda en la factura sin sumar; anular una ya cobrada genera el
+  reverso en transferencia (las ventas de una factura A las anula solo el admin, migración 69). **Estado**
+  (`v_facturas_a.estado`, migración 69): `pendiente` (alguna venta sin anular sin cobrar), `pagada`
+  (depositada, o con sus ventas sin anular todas cobradas) o `sin_ventas` (sin depositar y con todas sus
+  ventas anuladas: no cuenta como pagada; la tarjeta muestra "Sin ventas (todas anuladas)"
+  —`factura-sin-ventas-<id>`— y no ofrece "Depositado"). **Textos** (migración 69): el número no admite
+  caracteres de control ni invisibles; la nota y la nota del depósito, solo saltos de línea (22023). Archivos en el bucket privado `facturas-a`, en la carpeta de la empresa
+  `empresa/<empresa_id>/…` (migración 67): las RPC verifican que exista, que sea de esa carpeta (sin
+  `..`), que no sea de otra factura y que la factura y el comprobante sean archivos distintos (22023). Los
+  **archivos sueltos** (subidos y nunca guardados, o reemplazados) de más de 1 día los lista
+  `archivos_facturas_a_sin_uso()` y la pantalla de Facturas A los borra por la API de Storage.
+  **Políticas del bucket** (migración 68): el admin activo lee, sube y borra **solo archivos que no usa
+  ninguna factura**; no hay política UPDATE (nadie reemplaza ni mueve objetos). Reemplazar el archivo de
+  una factura: se sube uno nuevo, la RPC (`adjuntar_*`) deja de usar el viejo y recién ahí se borra.
+  **Aceptado** (auditoría 2026-12-16): la URL firmada para ver un archivo dura 120 s, y Storage guarda el
+  tipo que declara el cliente (el bucket limita a PDF/JPEG/PNG/WEBP por ese tipo, no por el contenido):
+  solo el admin sube y lee. **Alerta de 7 días**: una transferencia de empresa pendiente con 7 o más días desde la
+  venta está vencida (`v_ventas_empresas.vencida`, `ventas_empresa_vencidas()`, contador
+  `cantidad_ventas_empresa_vencidas()`): se calcula al consultar, sin la tabla `alertas`.
+  **Pantalla** (módulo `empresas`): `/admin/facturas-a` (menú "Facturas A" con el badge rojo de
+  `cantidad_ventas_empresa_vencidas`, `badge-vencidas`; si no se puede leer, sin badge): aviso de las
+  ventas con 7 días o más (`aviso-vencidas`), las empresas que deben arriba en tarjetas destacadas
+  (`empresa-deudora-<id>`: pendiente, vencidas, sin factura) y las al día abajo en una tabla chica (la
+  fila abre la empresa), "Nueva empresa" (`DialogoEmpresa`; CUIT con `cuitValido` de
+  `compartido/lib/cuit.ts`, igual que la BD). `/admin/facturas-a/empresas/:id`: datos y "Editar empresa",
+  **ventas sin factura** (`v_ventas_empresas`: fecha y hora, patente, servicio, certificado, caja ·
+  vendió, precio, cobro) y "Nueva factura A" (casillas, todas marcadas; fecha, número y nota opcionales,
+  archivo opcional), y las **facturas** (`TarjetaFacturaA`, sin depositar primero): total, ventas,
+  pendiente, ver/descargar archivo y comprobante (`BotonArchivo`, URL firmada de 2 minutos), "Ver
+  ventas", "Cambiar ventas" y "Eliminar" (sin depositar), "Editar datos", adjuntar/reemplazar archivo,
+  **"Depositado"** (comprobante y nota opcionales) y, depositada, adjuntar el comprobante. **Archivos**
+  (`compartido/lib/archivos.ts`): se validan tipo (PDF, JPG, PNG, WEBP) y 10 MB antes de subir; path
+  único `empresa/<id>/<uuid>.<ext>`; **primero se sube y después se llama la RPC** (`subirYRegistrar`).
+  Si la base la rechaza (error con `code`, `esRechazoDeLaBase`) se borra lo subido; si no hubo respuesta
+  segura (venció el tiempo, se cortó la red) se relee `facturas_a` por el path: si quedó guardado, la
+  operación salió bien; si no, se muestra el error y el archivo **no se borra** (la RPC podría estar
+  terminando; si quedó suelto, lo levanta la limpieza). Al reemplazar, antes de borrar el anterior se
+  relee la factura: si todavía lo usa (otro admin al mismo tiempo), no se borra; al eliminar, se borran
+  sus archivos (si no se puede, avisa). **Limpieza**: al entrar a `/admin/facturas-a`, una vez por
+  visita y en segundo plano (`useLimpiarArchivosSinUso`), borra los de `archivos_facturas_a_sin_uso()`;
+  si falla, solo deja la traza en la consola. Las ventas sin factura se listan de a 50 con "Ver más
+  ventas" (cursor por `id`). En "Nueva factura A" / "Cambiar ventas", "Elegidas: N · $ X" es una **vista
+  previa** (suma en centavos, como el pago mixto; el total real es el de `v_facturas_a`). "Cambiar
+  ventas" no se cierra mientras se guarda. Las mutaciones de facturas invalidan también en `onError`. Storage tiene su propio límite de 150 s en `red.ts`. Los tests
+  unitarios simulan Storage con `archivosSubidos`, `archivosBorrados` y `fallarStorage` de
+  `tests/soporte/supabase-falso.ts` (y `responderRpcEnCurso` deja una RPC en curso).
 - **Descuentos** (decisión del negocio, 2026-11-22): catálogo del admin (`/admin/descuentos`) con tipo
   porcentaje (0 < valor < 100) o monto fijo; se habilita **por servicio** (`fijar_servicios_descuento`
   con el conjunto final; el switch de categoría es un atajo de la UI y un servicio nuevo no se suma
@@ -547,18 +723,32 @@ Reglas que no son obvias leyendo una sola tabla:
   `descuentos_para_servicio`. Las claves viven en `compartido/lib/claves-descuentos.ts` (las usan
   `descuentos`, `caja` y `servicios`; así `servicios` no importa de `descuentos` y no hay ciclo).
 - **Ventas del admin** (decisión 2026-11-23): `/admin/ventas` muestra arriba los **turnos abiertos en
-  vivo** (`v_turnos` con `abierto = true`; con varios, una pestaña por caja): totales por medio,
+  vivo** (`v_turnos` con `abierto = true`; con varios, una pestaña por caja): totales por medio
+  (Efectivo, QR/Móvil, Transferencia **cobrada** y, aparte, "Pendiente de cobro" —`<prefijo>-Pendiente de
+  cobro`—, tal como los separa la BD desde la migración 67: el neto no incluye lo pendiente y el
+  frontend no resta nada; el historial de turnos marca "Pendiente de cobro $ X" debajo de la
+  transferencia; el detalle de un turno cerrado muestra "Cobros al cerrar el turno" con la foto
+  `total_qr`, `total_transferencia` y `total_transferencia_pendiente`; `DialogoCertificadosServicios`
+  tiene la columna "Pendiente por transferencia" y, para el admin, "Pendiente de cobro" en $; el
+  bloque "Transferencias del turno" también en el detalle del turno),
   gastos, neto y **"Efectivo en caja"** destacado dentro de la misma tarjeta de totales (`TotalesVentas`
   con `efectivoEnCaja`, `vivo-efectivo-en-caja`; decisión 2026-11-24), con el **"Efectivo inicial"** al lado
   (`vivo-efectivo-inicial`, también columna del historial de turnos; decisión 2026-11-30) y la lista de ventas (con
-  factura y "Anular"); abajo el **historial de
+  el estado de la factura y "Anular"); abajo el **historial de
   turnos** filtrado por **fecha de apertura** (`SelectorRango` sobre `v_turnos.fecha_apertura`, por
-  defecto el mes actual) con los totales del período (`resumen_turnos`, los suma la BD) y la tabla con
-  los totales de cada turno. El detalle permite anular ventas (`anular_venta`) y cerrar un turno
-  abierto (`cerrar_turno(p_turno_id)`). **Tiempo real**: `useVentasEnVivo` (`ventas/api/tiempo-real.ts`,
-  en la lista y en el detalle) se suscribe a `postgres_changes` de `ventas`, `venta_pagos`, `gastos`,
-  `turnos` y `comprobantes` y, agrupando los eventos (400 ms), invalida `["turnos"]`, `["caja",
-  "ventas"]` y `["facturacion", "turno"]`: el evento es solo un aviso, los datos se vuelven a leer de
+  defecto el mes actual) con los totales del período (`resumen_turnos`, los suma la BD) y la tabla
+  (decisión 2026-12-05) con solo **Caja · Apertura · Cierre** (hora; "Abierto" si sigue abierto) **·
+  Efectivo en caja · QR/Móvil · Transferencia (con "Pendiente $ X" debajo) · Gastos · Conteo · Detalle**. **Tocar cualquier parte de la fila** abre el detalle del turno (decisión 2026-12-15; el nombre de la caja y "Ver" son enlaces para el teclado). Las ventas de cada turno
+  (`VentasDelTurno`, en vivo y en el detalle) muestran también sus **gastos** (`TablaGastos` con
+  `conUsuario`: fecha y hora, rubro › subcategoría, nota, pagado con, quién lo cargó, monto, estado) y
+  `FiltrosVentas` recibe `mostrar`: filtro **"Mostrar"** (Ventas y gastos / Solo ventas / Solo gastos;
+  con solo gastos no se ofrecen patente ni categoría y el medio filtra los gastos, `filtrarGastos`). El detalle permite anular ventas (`anular_venta`) y cerrar un turno
+  abierto (`cerrar_turno(p_turno_id)`). **Tiempo real**: `useVentasEnVivo` (`caja/api/tiempo-real.ts`,
+  en la lista y en el detalle del admin y en la caja de trabajo de `/caja`) se suscribe a
+  `postgres_changes` de `ventas`, `venta_pagos`, `gastos` y `turnos` y, agrupando los eventos (400 ms),
+  invalida `["turnos"]`, `["caja", "ventas"]`, `["gastos", "turno"]`, `["caja", "efectivo"]` y
+  `["facturacion", "homologacion"]` (cuando la app `Facturacion/` factura o emite la NC, cambia la fila de `ventas`
+  y llega como evento): el evento es solo un aviso, los datos se vuelven a leer de
   las vistas. Al reconectarse vuelve a consultar todo. Arriba, el estado: "En vivo" / "Conectando…" /
   "Sin conexión en vivo" + botón "Actualizar". Los tests unitarios simulan Realtime con
   `emitirCambio(tabla)` y `cambiarEstadoCanales(estado)` de `tests/soporte/supabase-falso.ts`.
@@ -617,13 +807,22 @@ Reglas que no son obvias leyendo una sola tabla:
     efectivo de un turno abierto están en el cajón: entran a esta cuenta con el `cierre_turno` (por lo
     esperado) y, si el conteo no cuadró, el "Faltante de caja" (egreso) o "Sobrante de caja" (ingreso)
     aparte (migración 58).
-  - **Transferencia**: ingresos = cada fila de `venta_pagos` del medio con monto > 0 (incluye
-    la parte de un pago mixto y las ventas pasadas, en su `creado_en`). Egresos de transferencia = gastos
+  - **Transferencia** (QR/Móvil + transferencia bancaria, migración 65): ingresos = **QR: una fila por
+    turno cerrado** ("Cierre de caja X (turno #N) · QR/Móvil", por `turnos.total_qr`, en `cerrado_en`,
+    clave `cierre_qr:<turno>`; el QR de un turno abierto todavía no está) y, de las ventas QR con fecha
+    pasada, una fila por venta; **transferencia bancaria**: una fila por venta cobrada al vender
+    (`venta:<id>:transferencia`) y **una fila por depósito** de factura A (`deposito:<factura>`, origen
+    `deposito`, por lo que cobró ese depósito); una venta pendiente no entra hasta el depósito. Reversos:
+    una venta QR anulada después del cierre (o pasada) y una transferencia ya cobrada anulada. Detalle de
+    cualquier fila: `detalle_movimiento_fondos(clave)`. Egresos de transferencia = gastos
     con `fuente = 'transferencia'`; **una compra de certificados se cuenta por su gasto automático**
     (`compras_certificado.gasto_id`; la fila de la compra solo aporta `compra_id` y el certificado), así
     nunca se cuenta dos veces.
   - **Anulaciones**: el movimiento original queda en su fecha y se agrega un **reverso** con fecha de
-    anulación (`ventas.anulada_en`, `gastos.anulado_en`). Corregir una compra anula su gasto (reverso
+    anulación (`ventas.anulada_en`, `gastos.anulado_en`, la hora real: `clock_timestamp()`). Si una venta
+    QR se anuló con el turno ya cerrado (`ventas.anulada_tras_cierre`, migración 67; nunca por comparar
+    horas) estaba en el cierre de QR y tiene su reverso; si se anuló con el turno abierto, no entró
+    nunca. Corregir una compra anula su gasto (reverso
     `compra_anulada`) y la corregida trae el suyo.
   - **Saldo negativo**: los egresos automáticos nunca se rechazan (como siempre), así que el saldo de
     transferencia puede quedar negativo y se muestra así. Un **retiro manual** no puede dejar la cuenta en
@@ -656,8 +855,17 @@ Reglas que no son obvias leyendo una sola tabla:
     del rango ("Del dd/mm/aaaa al dd/mm/aaaa"; fecha, origen legible, descripción + nota, caja, quién,
     monto con signo: ingresos en verde, egresos en rojo; marcas "Reverso", "Mixto" y "Fecha pasada";
     en efectivo además el saldo después de cada movimiento, de `v_movimientos_efectivo`) con "Ver más".
-    Mixto: aviso fijo de que ya está incluido en las otras pestañas, tarjetas de `resumen_ventas_mixtas`
-    y la lista de `v_ventas_mixtas` con el reparto por medio (anuladas tachadas) y "Ver más".
+    Mixto (efectivo + QR/Móvil): aviso fijo de que ya está incluido en las otras pestañas, tarjetas de
+    `resumen_ventas_mixtas` y la lista de `v_ventas_mixtas` con el reparto por medio (`pago_qr`; anuladas
+    tachadas) y "Ver más". **Detalle de cada fila de Transferencia** (decisión 2026-12-15): tocar
+    cualquier parte de la fila (o su botón "Ver", para el teclado) abre `DialogoDetalleMovimiento`
+    (`detalle-movimiento`) con `detalle_movimiento_fondos(p_clave)` (`useDetalleMovimiento`; el jsonb se
+    controla con `aDetalleMovimiento` antes de usarlo): en un **cierre de QR** el turno y sus ventas QR
+    (lo que aportó cada una; la mixta, solo su parte); en un **depósito** la empresa, la factura A con su
+    archivo y comprobante (`BotonArchivo`, URL firmada) y sus ventas ("Cobrada en este depósito"); en una
+    venta, sus datos. `nombreOrigen(origen, clave)` nombra los orígenes nuevos: "Cierre de QR/Móvil"
+    (clave `cierre_qr:`, origen `cierre_turno`), "Depósito de factura A", "Venta por transferencia" /
+    "Venta por QR/Móvil". El libro lee además `turno_id` y `factura_a_id`.
     Tablas con scroll propio en móvil. Ningún total se calcula en el frontend.
 
 ## 5. Contrato de RPC
@@ -667,18 +875,18 @@ Todas requieren usuario autenticado y **activo**. Devuelven la fila afectada.
 | RPC | Quién | Notas |
 |---|---|---|
 | `abrir_turno(p_caja_id bigint, p_efectivo_inicial numeric) → turnos` | admin | Turno de la caja, sin usuario (`usuario_id` NULL, `abierto_por` = admin). Caja activa y libre; el efectivo inicial (> 0) sale de la caja de cambio |
-| `cerrar_turno(p_turno_id bigint, p_efectivo_contado numeric, p_observaciones text = null) → turnos` | admin | Cualquier turno abierto. Conteo obligatorio (≥ 0, migración 57): vuelve a la caja de cambio lo contado; guarda `efectivo_esperado`, `efectivo_contado` y `diferencia_cierre` (contado − esperado) |
-| `registrar_venta(p_turno_id bigint, p_servicio_id bigint, p_medio_pago medio_pago = null, p_patente text = null, p_pagos jsonb = null, p_descuento_id bigint = null, p_precio_esperado numeric = null, p_condicional_mitad boolean = false, p_condicional boolean = false, p_vuelta_vencida bigint = null) → ventas` | todos | `p_turno_id` **obligatorio**: turno abierto de la caja donde se trabaja (NULL → 22023 "Elegí la caja en la que estás trabajando"; inexistente → 22023; cerrado → P0001 "El turno de la caja "X" ya se cerró: elegí una caja abierta"). `usuario_id` = quien vende. Un medio (`p_medio_pago`) **o** pago mixto (`p_pagos` = `[{"medio":"efectivo","monto":5000},{"medio":"transferencia","monto":13000}]`, los dos medios, que suman el precio final; un medio desconocido como "tarjeta" → 22023 "El medio de pago "tarjeta" no es válido"), nunca los dos. `p_descuento_id` opcional (activo y habilitado para el servicio). `p_precio_esperado` opcional = precio final que vio el cajero: monto válido o `0` exacto (servicio de $ 0); si no coincide con el calculado, P0001 "El precio cambió: ahora es $ X. Revisá la venta." (sin el parámetro no se compara). Patente **obligatoria** (migración 38; 22023 "Ingresá la patente del vehículo") y se normaliza (mayúsculas, sin espacios). **Condicional** (`p_condicional`, migración 42): usa el certificado condicional del servicio (sin él, 22023 "El servicio "X" no tiene un certificado condicional…") y guarda la foto (`condicional_servicio_id` = el mismo servicio, `condicional_vence`, `condicional_saldo`); con una condicional vigente del servicio, P0001 "…: registrá la vuelta". **Condicional al 50%** (`p_condicional_mitad`, migración 41, solo con `p_condicional`): cobra round(precio / 2, 2) y guarda el resto en `condicional_saldo`; sin `p_condicional` → 22023 "Solo una condicional se puede pagar al 50%"; con descuento → P0001 "Con un descuento la condicional se paga completa…". **Vuelta de condicional**: si la patente tiene una condicional vigente y sin usar de este servicio, la venta cobra su saldo ($ 0 si se pagó entera) con `vuelta_de` (con descuento: P0001 "La patente X vuelve de la condicional del dd/mm/aaaa: no lleva descuento"; precio esperado distinto: P0001 "…: corresponde cobrar $ X. Revisá la venta."). **Vuelta fuera de plazo** (`p_vuelta_vencida` = id de la condicional vencida, migración 46): igual que la vuelta (saldo, sin descuento, hoja de siempre, `vuelta_de`); tiene que ser de la patente y el servicio (si no, 22023 "La condicional elegida no es de la patente…"), sin anular (P0001 "…está anulada…") ni usada (P0001 "…ya se usó en otra venta…"); con `p_condicional` → 22023; si la patente tiene una vigente del servicio, P0001 "…: registrá la vuelta". `ventas.id` = número de venta |
+| `cerrar_turno(p_turno_id bigint, p_efectivo_contado numeric, p_observaciones text = null) → turnos` | admin | Cualquier turno abierto. Conteo obligatorio (≥ 0, migración 57): vuelve a la caja de cambio lo contado; guarda `efectivo_esperado`, `efectivo_contado` y `diferencia_cierre` (contado − esperado). Foto por medio: `total_efectivo`, `total_qr` (entra a Fondos › Transferencia como "Cierre de caja X (turno #N) · QR/Móvil"), `total_transferencia` (**cobrada** al cerrar) y `total_transferencia_pendiente` (empresas sin cobrar, migración 67); `cerrado_por` = el admin que cierra, siempre (migración 64) |
+| `registrar_venta(p_turno_id bigint, p_servicio_id bigint, p_medio_pago medio_pago = null, p_patente text = null, p_pagos jsonb = null, p_descuento_id bigint = null, p_precio_esperado numeric = null, p_condicional_mitad boolean = false, p_condicional boolean = false, p_vuelta_vencida bigint = null, p_cliente_transferencia cliente_transferencia = null, p_empresa_id bigint = null, p_transferencia_pagada boolean = null) → ventas` | todos | **Transferencia** (migración 64): `p_cliente_transferencia` obligatorio con `p_medio_pago = 'transferencia'` (22023 "Indicá si la transferencia es de un consumidor final o de una empresa"); consumidor final: sin empresa (22023 "Una transferencia de consumidor final no lleva empresa"), `p_transferencia_pagada` NULL o true (false → 22023 "La transferencia de un consumidor final se cobra en el momento"); empresa: `p_empresa_id` (22023 "Elegí la empresa que paga la transferencia"; inexistente/desactivada → 22023 "La empresa no existe o está desactivada") y `p_transferencia_pagada` (22023 "Indicá si la empresa ya hizo la transferencia o si queda pendiente de cobro"); con otro medio o mixto, los tres NULL (22023 "El cliente, la empresa y si ya pagó solo se indican cuando se cobra por transferencia"); precio $ 0 → 22023 "Una venta sin cargo no se cobra por transferencia: elegí efectivo". Mixto: solo efectivo + qr. `p_turno_id` **obligatorio**: turno abierto de la caja donde se trabaja (NULL → 22023 "Elegí la caja en la que estás trabajando"; inexistente → 22023; cerrado → P0001 "El turno de la caja "X" ya se cerró: elegí una caja abierta"). `usuario_id` = quien vende. Un medio (`p_medio_pago`) **o** pago mixto (`p_pagos` = `[{"medio":"efectivo","monto":5000},{"medio":"qr","monto":13000}]`, efectivo + qr, que suman el precio final; un medio desconocido como "tarjeta" → 22023 "El medio de pago "tarjeta" no es válido"), nunca los dos. `p_descuento_id` opcional (activo y habilitado para el servicio). `p_precio_esperado` opcional = precio final que vio el cajero: monto válido o `0` exacto (servicio de $ 0); si no coincide con el calculado, P0001 "El precio cambió: ahora es $ X. Revisá la venta." (sin el parámetro no se compara). Patente **obligatoria** (migración 38; 22023 "Ingresá la patente del vehículo") y se normaliza (mayúsculas, sin espacios). **Condicional** (`p_condicional`, migración 42): usa el certificado condicional del servicio (sin él, 22023 "El servicio "X" no tiene un certificado condicional…") y guarda la foto (`condicional_servicio_id` = el mismo servicio, `condicional_vence`, `condicional_saldo`); con una condicional vigente del servicio, P0001 "…: registrá la vuelta". **Condicional al 50%** (`p_condicional_mitad`, migración 41, solo con `p_condicional`): cobra round(precio / 2, 2) y guarda el resto en `condicional_saldo`; sin `p_condicional` → 22023 "Solo una condicional se puede pagar al 50%"; con descuento → P0001 "Con un descuento la condicional se paga completa…". **Vuelta de condicional**: si la patente tiene una condicional vigente y sin usar de este servicio, la venta cobra su saldo ($ 0 si se pagó entera) con `vuelta_de` (con descuento: P0001 "La patente X vuelve de la condicional del dd/mm/aaaa: no lleva descuento"; precio esperado distinto: P0001 "…: corresponde cobrar $ X. Revisá la venta."). **Vuelta fuera de plazo** (`p_vuelta_vencida` = id de la condicional vencida, migración 46): igual que la vuelta (saldo, sin descuento, hoja de siempre, `vuelta_de`); tiene que ser de la patente y el servicio (si no, 22023 "La condicional elegida no es de la patente…"), sin anular (P0001 "…está anulada…") ni usada (P0001 "…ya se usó en otra venta…"); con `p_condicional` → 22023; si la patente tiene una vigente del servicio, P0001 "…: registrá la vuelta". `ventas.id` = número de venta |
 | `condicionales_de_patente(p_patente text) → setof (venta_id, fecha, condicional_nombre, servicio_id, servicio_nombre, vence, vigente, pagado, saldo)` | todos | Condicionales sin usar de la patente (normalizada), sin anular: vigentes primero (las más viejas antes) y después las vencidas (las más nuevas antes), hasta 20. `condicional_nombre` = el certificado condicional entregado; `servicio_id` = el servicio al que vuelve; `pagado` = lo cobrado; `saldo` = lo que cobra la vuelta (0 si pagó el total). Sin costos |
 | `ventas_anteriores_de_patente(p_patente text) → setof (venta_id, fecha, servicio_nombre, certificado_nombre, condicional, vuelta)` | todos | Ventas sin anular **de hoy** (día de negocio, migración 49) de la patente exacta (normalizada; vacía → 22023), de la más nueva a la más vieja, hasta 20. `fecha` = día de negocio; `certificado_nombre` NULL si no entregó (ventas con fecha pasada). Sin montos, medio, caja, usuario ni costos: el cajero ve así también ventas de turnos cerrados |
-| `ventas_por_patente(p_patente text) → setof (id, creado_en, patente, caja_nombre, usuario_nombre, servicio_nombre, categoria_nombre, precio, medio, anulada, venta_pasada, certificado_nombre, sin_stock, condicional_vence, condicional_saldo, condicional_servicio, vuelta_de, vuelta_venta_id)` | admin | Patentes que empiezan con el texto (≥ 3 caracteres, si no 22023), de la más nueva a la más vieja, hasta 500. `medio` = `'mixto'` en un pago mixto. Sin costos |
+| `ventas_por_patente(p_patente text) → setof (id, creado_en, patente, caja_nombre, usuario_nombre, servicio_nombre, categoria_nombre, precio, medio, anulada, venta_pasada, certificado_nombre, sin_stock, condicional_vence, condicional_saldo, condicional_servicio, vuelta_de, vuelta_venta_id, cliente_transferencia, empresa_razon_social, cobrada_en)` | admin | Patentes que empiezan con el texto (≥ 3 caracteres, si no 22023), de la más nueva a la más vieja, hasta 500. `medio` = `'mixto'` en un pago mixto. Sin costos |
 | `descuentos_para_servicio(p_servicio_id bigint) → setof (id, nombre, tipo, valor, precio_lista, monto_descuento, precio_final)` | todos | Descuentos activos habilitados para el servicio que descuentan algo (monto redondeado > 0) y dejan precio final > 0, con los montos calculados por la BD. Vacío si el servicio o su categoría están desactivados |
 | `fijar_servicios_descuento(p_descuento_id bigint, p_servicio_ids bigint[]) → descuentos` | admin | Reemplaza de una vez (atómico) los servicios donde se puede usar; `'{}'` = ninguno |
 | `resumen_descuentos(p_desde date = null, p_hasta date = null) → setof (agrupacion, id, nombre, cantidad_ventas, total_descontado)` | admin | Sin anuladas, rango por día de negocio. `agrupacion` = `total` (1 fila, id NULL) · `descuento` · `servicio` (nombres actuales del catálogo); en ese orden y de mayor a menor total descontado |
-| `registrar_venta_pasada(p_fecha date, p_hora time, p_caja_id bigint, p_servicio_id bigint, p_medio_pago medio_pago, p_precio numeric, p_patente text = null) → ventas` | admin | Sin turno ni hoja de certificado; efectivo a la caja de cambio; no facturable |
-| `anular_venta(p_venta_id bigint, p_motivo text) → ventas` | todos | Motivo obligatorio; guarda `anulada_por`, `anulada_en`, `anulada_motivo`. Admin: cualquiera. Cajero (migración 47): solo las suyas de un turno abierto (ajena → 42501 "Solo podés anular las ventas que registraste vos…"; turno cerrado o venta pasada → 42501 "Solo el administrador anula ventas de un turno cerrado"); si estaba facturada, la NC queda pendiente y la emite el admin |
+| `registrar_venta_pasada(p_fecha date, p_hora time, p_caja_id bigint, p_servicio_id bigint, p_medio_pago medio_pago, p_precio numeric, p_patente text = null) → ventas` | admin | Sin turno ni hoja de certificado; efectivo a la caja de cambio; no facturable. Solo efectivo o qr (transferencia → 22023 "Las ventas con fecha pasada se cargan en efectivo o QR/Móvil") |
+| `anular_venta(p_venta_id bigint, p_motivo text) → ventas` | todos | Motivo obligatorio; guarda `anulada_por`, `anulada_en`, `anulada_motivo`. Admin: cualquiera. Cajero (migración 47): solo las suyas de un turno abierto (ajena → 42501 "Solo podés anular las ventas que registraste vos…"; turno cerrado o venta pasada → 42501 "Solo el administrador anula ventas de un turno cerrado"; cobrada por el depósito de una factura A → 42501 "Esta venta ya se cobró con el depósito de una factura A: la anula el administrador", migración 68; en una factura A, depositada o no → 42501 "Esta venta está en una factura A: la anula el administrador", migración 69); si estaba facturada, la NC queda pendiente (`nc_cae` NULL) y la emite un facturador desde la app `Facturacion/` |
 | `resumen_ventas_de_turno(p_turno_id bigint) → setof (realizadas_cantidad, realizadas_total, anuladas_cantidad, anuladas_total)` | todos | 1 fila: ventas sin anular y anuladas del turno entero (`precio` = lo cobrado). Cajero: turno abierto (mismas validaciones que `registrar_venta`); admin: cualquier turno (inexistente → 22023). Lo muestran `ResumenVentasTurno` (`caja/componentes`) en el historial de la caja y en las ventas de cada turno del admin, sin depender de los filtros |
-| `certificados_servicios_de_turno(p_turno_id bigint) → setof (agrupacion, id, nombre, categoria_nombre, condicional, precio, cantidad, anuladas, efectivo_cantidad, transferencia_cantidad, efectivo_total, transferencia_total)` | todos | Migración 53. `agrupacion` = `certificado` (hojas entregadas en el turno: `cantidad` sin anular, `anuladas` aparte; una venta sin stock no cuenta) · `servicio` (activos de categorías activas y los vendidos en el turno; `precio` actual; `efectivo_cantidad`/`transferencia_cantidad` = ventas sin anular de un solo medio, las mixtas no cuentan); certificados primero. `efectivo_total`/`transferencia_total` solo admin (NULL para el cajero). Acceso como `resumen_ventas_de_turno`. La muestra `DialogoCertificadosServicios` (`caja/componentes`) |
+| `certificados_servicios_de_turno(p_turno_id bigint) → setof (agrupacion, id, nombre, categoria_nombre, condicional, precio, cantidad, anuladas, efectivo_cantidad, qr_cantidad, transferencia_cantidad, efectivo_total, qr_total, transferencia_total, transferencia_pendiente_cantidad, transferencia_pendiente_total)` | todos | Migración 53 (por medio desde la 64; pendientes aparte desde la 67: `transferencia_*` = cobradas, `transferencia_pendiente_*` = de empresas sin cobrar; en las filas de certificado, 0 y NULL). `agrupacion` = `certificado` (hojas entregadas en el turno: `cantidad` sin anular, `anuladas` aparte; una venta sin stock no cuenta) · `servicio` (activos de categorías activas y los vendidos en el turno; `precio` actual; `efectivo_cantidad`/`qr_cantidad`/`transferencia_cantidad` = ventas sin anular de un solo medio, las mixtas no cuentan); certificados primero. `*_total` solo admin (NULL para el cajero). Acceso como `resumen_ventas_de_turno`. La muestra `DialogoCertificadosServicios` (`caja/componentes`) |
 | `efectivo_en_caja_de_turno(p_turno_id bigint) → numeric` | todos | Efectivo del cajón (`_efectivo_en_caja`: inicial + ventas en efectivo − gastos en efectivo, sin anulados) de un turno **abierto** (mismas validaciones que `registrar_venta`). Migración 47 |
 | `efectivo_inicial_de_turno(p_turno_id bigint) → numeric` | todos | Efectivo con el que se abrió un turno **abierto** (mismas validaciones que `registrar_venta`). Migración 56 |
 | `registrar_gasto(p_categoria_id bigint, p_monto numeric, p_fuente fuente_fondos, p_nota text, p_turno_id bigint = null) → gastos` | todos | Nota obligatoria. Cajero: `p_turno_id` obligatorio (turno abierto, mismas validaciones que `registrar_venta`) + categoría habilitada; paga con ese cajón. Admin: con `p_turno_id` paga con el cajón de esa caja; sin él, caja de cambio y sin turno |
@@ -691,7 +899,7 @@ Todas requieren usuario autenticado y **activo**. Devuelven la fila afectada.
 | `movimiento_efectivo(p_tipo tipo_mov_efectivo, p_monto numeric, p_nota text) → movimientos_efectivo` | admin | Solo `fondo_inicial`, `ingreso`, `retiro`; monto positivo |
 | `movimiento_fondos(p_cuenta cuenta_fondos, p_tipo tipo_mov_fondos, p_monto numeric, p_nota text) → v_movimientos_fondos` | admin | Manual en cualquier cuenta (`efectivo` deriva en `movimiento_efectivo`). Monto > 0 (`_validar_monto`; el retiro resta), nota obligatoria ≤ 500. Un retiro no deja la cuenta en negativo (P0001). Devuelve la fila del libro |
 | `fijar_servicios_impuesto(p_impuesto_id bigint, p_todos boolean, p_servicio_ids bigint[]) → impuestos` | admin | `p_todos = true`: todos los servicios (también los futuros; la lista queda vacía). Si no, reemplaza la lista de una vez (`'{}'` = ninguno) |
-| `resumen_impuestos(p_desde date = null, p_hasta date = null, p_turno_id bigint = null) → setof (agrupacion, id, nombre, cantidad_ventas, total, total_efectivo, total_transferencia)` | admin | Sin anuladas; día de negocio de la venta y/o turno. `agrupacion` = `total` (siempre 1 fila, en 0 si no hay nada) · `impuesto` (nombre actual), de mayor a menor total |
+| `resumen_impuestos(p_desde date = null, p_hasta date = null, p_turno_id bigint = null) → setof (agrupacion, id, nombre, cantidad_ventas, total, total_efectivo, total_qr, total_transferencia)` | admin | Sin anuladas; día de negocio de la venta y/o turno. `agrupacion` = `total` (siempre 1 fila, en 0 si no hay nada) · `impuesto` (nombre actual), de mayor a menor total |
 | `estadisticas_vehiculos(p_desde date, p_hasta date) → setof (ventas_cantidad, ventas_total, ticket_promedio, ventas_sin_patente, vehiculos, vehiculos_nuevos, vehiculos_que_vuelven, vehiculos_repetidos, anuladas_cantidad, anuladas_total)` | admin | 1 fila. Ambas fechas obligatorias (22023). Vehículos = patentes distintas; repetidos sin contar vueltas de condicional |
 | `estadisticas_categorias(p_desde date, p_hasta date) → setof (categoria_id, nombre, ventas, vehiculos, total)` | admin | Por categoría (nombre actual), de más a menos vehículos. Sin anuladas |
 | `estadisticas_condicionales(p_desde date, p_hasta date) → setof (condicionales, al_50, volvieron_en_plazo, volvieron_fuera_plazo, cobradas_de_nuevo, vigentes_sin_volver, vencidas_sin_volver)` | admin | 1 fila: condicionales sin anular vendidas en el rango y qué pasó con cada una |
@@ -700,72 +908,84 @@ Todas requieren usuario autenticado y **activo**. Devuelven la fila afectada.
 | `ventas_por_dia(p_desde date, p_hasta date) → setof (fecha, cantidad, total)` | admin | Ambas fechas obligatorias, máx. 366 días. Un día por fila (0 sin ventas) hasta `least(p_hasta, hoy)`: los días que no llegaron no vienen. Sin anuladas; día de negocio |
 | `resumen_dashboard(p_desde date = null, p_hasta date = null, p_turno_id bigint = null) → setof (agrupacion, id, nombre, cantidad, total, total_descontado)` | admin | Sin anuladas. `agrupacion` = `total` (siempre 1 fila) · `servicio` · `categoria` (nombres actuales) · `descuento`; cada grupo de más a menos ventas |
 | `resumen_gastos(p_desde date = null, p_hasta date = null, p_turno_id bigint = null) → setof (agrupacion, id, nombre, cantidad, total)` | admin | Sin anulados. `total`, `compra_certificados` y `otros_gastos` (1 fila cada uno, en 0 si no hay) · `rubro` · `subcategoria` ("Rubro › Sub"), de mayor a menor. Las compras, por su gasto automático (nunca tienen turno) |
-| `resumen_turnos(p_desde date = null, p_hasta date = null) → setof (cantidad_turnos, turnos_abiertos, ventas_cantidad, ventas_efectivo, ventas_transferencia, ventas_total, gastos_total, neto)` | admin | 1 fila: turnos con apertura (día de negocio, `v_turnos.fecha_apertura`) en el rango, totales en vivo sin anulados |
-| `resumen_fondos(p_desde date = null, p_hasta date = null) → setof (cuenta, saldo, ingresos, egresos, neto, cantidad_movimientos)` | admin | Una fila por cuenta (efectivo, transferencia; nunca "mixto"). `saldo` de todos los tiempos; el resto, filas del libro con `fecha_local` en el rango; `neto` = suma del libro en el rango |
-| `resumen_ventas_mixtas(p_desde date = null, p_hasta date = null) → setof (cantidad_ventas, total, total_efectivo, total_transferencia, incluido_en_cuentas)` | admin | 1 fila. Ventas mixtas no anuladas por día de venta. **Informativo**: ya incluido en las cuentas (`incluido_en_cuentas = true`), no sumar |
+| `resumen_turnos(p_desde date = null, p_hasta date = null) → setof (cantidad_turnos, turnos_abiertos, ventas_cantidad, ventas_efectivo, ventas_qr, ventas_transferencia, ventas_transferencia_pendiente, ventas_total, gastos_total, neto)` | admin | `ventas_transferencia` = lo cobrado; `ventas_transferencia_pendiente` = lo que falta cobrar; `ventas_total` = todo lo vendido (incluye lo pendiente); `neto` = cobrado − gastos (migración 67). 1 fila: turnos con apertura (día de negocio, `v_turnos.fecha_apertura`) en el rango, totales en vivo sin anulados |
+| `resumen_fondos(p_desde date = null, p_hasta date = null) → setof (cuenta, saldo, ingresos, egresos, neto, cantidad_movimientos)` | admin | Una fila por cuenta (efectivo, transferencia —QR + transferencia bancaria—; nunca "mixto"). `saldo` de todos los tiempos; el resto, filas del libro con `fecha_local` en el rango; `neto` = suma del libro en el rango |
+| `resumen_ventas_mixtas(p_desde date = null, p_hasta date = null) → setof (cantidad_ventas, total, total_efectivo, total_qr, incluido_en_cuentas)` | admin | 1 fila. Ventas mixtas no anuladas por día de venta. **Informativo**: ya incluido en las cuentas (`incluido_en_cuentas = true`), no sumar |
 | `marcar_alertas_leidas(p_ids bigint[] = null) → int` | admin | `null` = todas; devuelve cuántas marcó |
 | `certificado_para_servicio(p_servicio_id bigint) → bigint` | todos | Para mostrar en Ventas qué hoja se usará (el certificado de siempre) |
 | `certificado_condicional_para_servicio(p_servicio_id bigint) → bigint` | todos | El certificado condicional del servicio (null si no tiene): la caja ofrece "Condicional" solo si existe |
 | `fijar_destinos_certificado(p_certificado_id bigint, p_todos boolean, p_categoria_ids bigint[], p_servicio_ids bigint[]) → void` | admin | Reemplaza de una vez dónde se usa: `p_todos = true` (listas vacías) o las categorías enteras y los servicios sueltos (`'{}'` = ninguno). Si el certificado está activo y un destino ya es de otro activo: P0001 con nombres |
 | `cajas_para_turno() → setof (id, nombre, ocupada, turno_id, abierto_en)` | admin | Cajas activas: libre u ocupada (con su turno abierto y desde cuándo) |
 | `turnos_abiertos() → setof (id, caja_id, caja_nombre, abierto_en)` | todos | Turnos abiertos sin dinero, por nombre de caja. La usa `v_turnos_abiertos` (el cliente lee la vista) |
-| `turno_abierto(p_turno_id bigint) → boolean` | todos | Solo sí/no (false si no existe, está cerrado o es NULL). La usan las políticas de `ventas`, `venta_pagos`, `gastos` y `comprobantes` |
+| `turno_abierto(p_turno_id bigint) → boolean` | todos | Solo sí/no (false si no existe, está cerrado o es NULL). La usan las políticas de `ventas`, `venta_pagos` y `gastos` |
 | `nombre_usuario(p_usuario_id uuid) → text` | todos | Nombre completo para mostrar quién hizo un movimiento: el admin, de cualquiera; los demás, el propio o el de quien vendió/gastó en un turno abierto (si no, NULL). La usa `v_movimientos_caja` |
-| `preparar_factura(p_venta_id bigint, p_condicion_iva_id int, p_doc_tipo smallint, p_doc_nro bigint, p_receptor_nombre text = null) → comprobantes` | todos | Cajero: cualquier venta de un turno abierto (sea de quien sea). Crea o corrige la factura pendiente/rechazada (clase, importes, cliente); no emite. Al corregir guarda `actualizado_por` = quien corrigió |
-| `puede_emitir_comprobante(p_comprobante_id bigint) → comprobantes` | todos | Lo llama la Edge Function `arca` antes de emitir: cajero solo facturas de ventas de un turno abierto y 5 s entre intentos; NC solo admin |
+| `_facturacion_*` (25 RPC: `_facturacion_exigir_admin`, `_auditar` (migración 61), `_facturacion_usuario`, `_config`, `_guardar_config`, `_cambiar_ambiente`, `_vendedores`, `_ventas`, `_total_seleccion`, `_clientes`, `_guardar_cliente`, `_preparar`, `_preparar_nc`, `_preparar_prueba`, `_tomar`, `_registrar_numero`, `_autorizar`, `_rechazar`, `_sin_respuesta`, `_descartar_numero`, `_emisiones`, `_emision`, `_tutorial_leer`, `_tutorial_guardar`, `_estado_base`) | **solo el rol `facturacion_app`** (app `Facturacion/`, conexión directa a Postgres; migración 62: la service_role ya no) | Migraciones 60, 61 y 62 (configurar, certificados y clave: solo admin). Firmas exactas, qué devuelve cada una y el protocolo de emisión (preparar → tomar → registrar número → autorizar / rechazar / sin respuesta; reconciliar las `a_confirmar` con `descartar_numero` o `autorizar`) en el comentario inicial de `supabase/migrations/20261209000060_facturacion_ventas.sql` (y los cambios, en los de la 61 y la 62; un número no se descarta hasta 5 minutos después de registrado). **Reciben `p_usuario_id`** (perfil activo y habilitado para facturar —admin o `perfiles.puede_facturar`—, si no 42501; lo verifica `_facturacion_usuario`, que devuelve `id, email, nombre_completo, rol, activo, puede_facturar`): `_usuario`, `_exigir_admin`, `_auditar`, `_guardar_config`, `_cambiar_ambiente`, `_guardar_cliente`, `_preparar`, `_preparar_nc`, `_preparar_prueba`, `_tomar`, `_tutorial_leer`, `_tutorial_guardar`. **Sin `p_usuario_id`** (el servidor ya validó al usuario antes): `_config`, `_vendedores`, `_ventas`, `_total_seleccion`, `_clientes`, `_emision`, `_emisiones`, `_registrar_numero`, `_autorizar`, `_rechazar`, `_sin_respuesta`, `_descartar_numero`, `_estado_base`. `_facturacion_clientes`/`_facturacion_emisiones` coinciden con el nombre del tipo array de sus tablas: llamarlas con argumentos con nombre (como `supabase.rpc`) |
 | `stock_certificados_valorizado() → setof (… columnas de v_stock_certificados, costo_promedio, valor_stock, …, costo_unidad)` | admin | Stock con valuación; `costo_unidad` al final (migración 44, NULL si no se cargó) |
-| `resumen_diario(p_desde date = null, p_hasta date = null) → setof (fecha, cantidad_ventas, total_*, total_gastos, flujo_neto, costo_certificados, margen_bruto, ventas_sin_stock)` | admin | Reporte por día (hora AR), sin anulados; rango opcional |
+| `resumen_diario(p_desde date = null, p_hasta date = null) → setof (fecha, cantidad_ventas, total_ventas, total_efectivo, total_qr, total_transferencia, total_transferencia_pendiente, total_gastos, flujo_neto, costo_certificados, margen_bruto, ventas_sin_stock)` | admin | Reporte por día (hora AR), sin anulados; rango opcional. `total_transferencia` = cobrada (hoy, aunque se haya depositado después), `total_transferencia_pendiente` aparte, `total_ventas` = todo lo vendido, `flujo_neto` = total − pendiente − gastos (migración 67) |
+| `archivos_facturas_a_sin_uso() → setof (path text, subido_en timestamptz)` | admin | Migración 67. Objetos del bucket `facturas-a` con más de 1 día que no son el archivo ni el comprobante de ninguna factura, del más viejo, hasta 1000. La pantalla de Facturas A los borra por la API de Storage. Nunca devuelve uno en uso |
+| `buscar_empresas(p_texto text) → setof (id, razon_social, cuit)` | todos | Migración 65. Empresas **activas** cuya razón social (sin acentos ni mayúsculas) contiene el texto o cuyo CUIT contiene sus dígitos; < 2 caracteres → 22023 "Escribí al menos 2 letras o números de la razón social o el CUIT"; por razón social, hasta 20. El CUIT se muestra a propósito (público; el cajero lo usa para elegir) |
+| `empresa_de_patente(p_patente text) → setof (id, razon_social, cuit)` | todos | La empresa (activa) de la última transferencia de empresa sin anular de esa patente (normalizada; vacía → 22023 "Ingresá la patente del vehículo"); 0 o 1 fila. Excepción a "el cajero no ve los turnos cerrados" (como `ventas_anteriores_de_patente`): mira ventas de cualquier turno pero solo devuelve id, razón social y CUIT |
+| `crear_factura_a(p_empresa_id bigint, p_venta_ids bigint[], p_fecha date, p_numero text = null, p_nota text = null, p_archivo_path text = null) → facturas_a` | admin | Ventas por transferencia de esa empresa (repetidas se ignoran). Errores: lista vacía 22023 "Elegí al menos una venta para la factura"; inexistente 22023 "Hay una venta que no existe en la lista"; de otra empresa o no transferencia 22023 "La venta #N no es una transferencia de X"; en otra factura P0001 "La venta #N ya está en otra factura"; anulada P0001 "La venta #N está anulada: no se puede facturar"; fecha NULL 22023 "Ingresá la fecha de la factura", fuera de rango 22023 "La fecha de la factura tiene que estar entre el 01/01/2000 y hoy"; archivo que no está en el bucket 22023 "El archivo no está subido: volvé a subirlo"; fuera de `empresa/<empresa_id>/` (o con `..`) 22023 "El archivo no es de la carpeta de esta empresa: subilo de nuevo desde la factura"; de otra factura 22023 "Ese archivo ya está en otra factura: subí uno nuevo"; el mismo como factura y comprobante (en `adjuntar_archivo_factura_a`, `marcar_factura_a_depositada` y `adjuntar_comprobante_factura_a`) 22023 "La factura y el comprobante del depósito tienen que ser archivos distintos" (migración 67); número ≤ 50, nota ≤ 500; número con caracteres de control o invisibles 22023 "El número de la factura tiene caracteres que no se pueden guardar: escribilo de nuevo sin pegarlo", nota con control (salvo saltos de línea) o invisibles 22023 "La nota tiene caracteres que no se pueden guardar (solo se admiten saltos de línea)" (también en `actualizar_factura_a` y, como "La nota del depósito …", en `marcar_factura_a_depositada`; migración 69, siempre después del control de admin) |
+| `fijar_ventas_factura_a(p_factura_id bigint, p_venta_ids bigint[]) → facturas_a` | admin | Reemplaza el conjunto de ventas (mismas reglas; una anulada que ya estaba puede quedar). Inexistente 22023 "La factura no existe"; depositada P0001 "La factura ya está depositada: no se pueden cambiar sus ventas ni quitarla" |
+| `actualizar_factura_a(p_factura_id bigint, p_fecha date, p_numero text = null, p_nota text = null) → facturas_a` | admin | Fecha, número y nota (vacíos = NULL). También en una depositada |
+| `adjuntar_archivo_factura_a(p_factura_id bigint, p_archivo_path text) → facturas_a` | admin | Fija o reemplaza el archivo (NULL lo quita; borrar el objeto viejo lo hace la UI por Storage) |
+| `marcar_factura_a_depositada(p_factura_id bigint, p_comprobante_path text = null, p_nota text = null) → facturas_a` | admin | Cobra las ventas pendientes sin anular (`cobrada_en`, `cobrada_por`, `cobro_factura_a_id`) → una fila `deposito` en Fondos › Transferencia. Ya depositada P0001 "La factura ya estaba marcada como depositada"; sin ventas sin anular P0001 "La factura no tiene ventas sin anular: no hay nada que depositar" |
+| `adjuntar_comprobante_factura_a(p_factura_id bigint, p_comprobante_path text) → facturas_a` | admin | Comprobante del depósito (NULL lo quita). Sin depositar P0001 "El comprobante es del depósito: primero marcá la factura como depositada" |
+| `eliminar_factura_a(p_factura_id bigint) → facturas_a` | admin | Solo sin depositar; libera las ventas y devuelve la fila borrada (la UI borra sus archivos de Storage) |
+| `resumen_empresas() → setof (empresa_id, razon_social, cuit, activa, pendientes_cantidad, pendientes_total, cobradas_cantidad, cobradas_total, sin_factura_cantidad, vencidas_cantidad, ultima_venta)` | admin | Todas las empresas; sin anuladas; primero las que deben, de mayor a menor deuda |
+| `ventas_empresa_vencidas() → setof (venta_id, creado_en, fecha, dias, empresa_id, empresa_razon_social, patente, servicio_nombre, precio, factura_a_id)` | admin | Transferencias de empresa pendientes sin anular con 7 o más días desde la venta, de la más vieja |
+| `cantidad_ventas_empresa_vencidas() → integer` | admin | El contador de la alerta de 7 días |
+| `transferencias_de_turno(p_turno_id bigint) → setof (cliente, empresa_id, empresa_razon_social, cobradas_cantidad, cobradas_total, pendientes_cantidad, pendientes_total)` | todos | Transferencias sin anular del turno por cliente (consumidor final; cada empresa). Acceso como `resumen_ventas_de_turno` (`volatile`); los `*_total` solo admin (NULL para el cajero) |
+| `ventas_transferencia_de_turno(p_turno_id bigint) → setof (id bigint, creado_en timestamptz, patente text, servicio_nombre text, precio numeric, cliente cliente_transferencia, empresa_id bigint, empresa_razon_social text, cobrada_en timestamptz, cobrada_por uuid, cobrada_por_nombre text, pendiente boolean, usuario_id uuid, usuario_nombre text, anulada boolean, anulada_en timestamptz, factura_a_id bigint, factura_numero text, factura_depositada boolean)` | admin | Migración 68. Cada venta por transferencia del turno (abierto o cerrado; también las anuladas), por `creado_en` e id: quién la registró (`usuario_*`), quién la cobró y cuándo (`cobrada_*`; `pendiente` = sin cobrar) y su factura A (`factura_depositada` NULL sin factura). NULL → 22023 "Elegí el turno"; inexistente → 22023 "El turno elegido no existe". `stable`, sin bloqueos |
+| `detalle_movimiento_fondos(p_clave text) → jsonb` | admin | Una fila del libro de Fondos con lo que la explica: `{clave, cuenta, origen, tipo, sentido, fecha, descripcion, nota, monto, usuario_nombre, turno: {id, caja_id, caja_nombre, abierto_en, cerrado_en, total_qr} \| null, factura: {id, empresa_id, empresa_razon_social, empresa_cuit, numero, fecha, nota, archivo_path, depositada_en, depositada_por_nombre, comprobante_path, deposito_nota} \| null, ventas: [{id, creado_en, patente, servicio_nombre, categoria_nombre, certificado_nombre, condicional, precio, monto, medio, anulada, anulada_en, caja_nombre, usuario_nombre, cliente_transferencia, empresa_razon_social, cobrada_en, cobrada_en_este_deposito}]}` (cierre QR: las ventas QR que estaban al cerrar —sin anular o con `anulada_tras_cierre`—; depósito: las ventas de la factura; venta: esa venta; si no, `[]`; `monto` = la parte de la venta en el medio de la fila: QR, efectivo —una mixta, solo su efectivo— o transferencia; migración 67). Vacía 22023 "Elegí el movimiento"; inexistente 22023 "El movimiento no existe" |
+| `facturacion_en_homologacion() → boolean` | todos | Migración 62. `true` si la facturación (`facturacion_configuracion.ambiente`) está en homologación: las facturas que muestran las ventas son de prueba. `stable`, sin bloqueos. Ojo: al volver de producción a homologación, las facturas reales emitidas en producción siguen en las ventas |
+| `nombre_empresa(p_empresa_id bigint) → text` | todos | Migración 66. Razón social de la empresa: el admin, de cualquiera; los demás, solo si la empresa está en una venta de un turno abierto (si no, NULL; también NULL si no existe). `stable`, sin bloqueos. La usan `NombreEmpresa` y `v_movimientos_caja` |
 | `rol_actual() → rol_usuario`, `es_admin() → boolean` | todos | `null`/`false` si el usuario está desactivado |
 | `fecha_local(ts timestamptz) → date`, `cuit_valido(p_cuit text) → boolean` | todos | Auxiliares sin datos: día de negocio y validación del CUIT |
 
-Enums: `medio_pago` = efectivo | transferencia (sin tarjeta desde la migración 54) · `fuente_fondos` = efectivo | transferencia ·
+Enums: `medio_pago` = efectivo | qr | transferencia (sin tarjeta desde la 54; `qr` = la transferencia de antes y `transferencia` = bancaria desde la 64) ·
+`cliente_transferencia` = consumidor_final | empresa · `fuente_fondos` = efectivo | transferencia ·
 `unidad_compra` = caja | libreta | unidad ·
 `tipo_descuento` = porcentaje | monto_fijo · `cuenta_fondos` = efectivo | transferencia ·
 `tipo_mov_fondos` = fondo_inicial | ingreso | retiro · `tipo_impuesto` = porcentaje | monto_fijo ·
 `rol_usuario` = admin | cajero · `tipo_alerta` = venta_sin_stock | stock_bajo ·
 `tipo_mov_certificado` = compra | venta | ajuste | anulacion_compra | revaluacion ·
 `tipo_mov_efectivo` = fondo_inicial | ingreso | retiro | venta | anulacion_venta | gasto | anulacion_gasto |
-apertura_turno | cierre_turno | faltante_cierre | sobrante_cierre (migración 58) · `ambiente_arca` = homologacion | produccion ·
-`tipo_comprobante` = factura | nota_credito ·
-`estado_comprobante` = pendiente | procesando | autorizado | rechazado | cancelado.
+apertura_turno | cierre_turno | faltante_cierre | sobrante_cierre (migración 58).
 
 Edge Function `admin-usuarios` (POST, `Authorization: Bearer <jwt del admin>`), responde
 `{ usuario }` o `{ error }`:
-`{accion:"crear", nombre, apellido, email, password, rol}` · `{accion:"actualizar", id, nombre?, apellido?, rol?}` ·
+`{accion:"crear", nombre, apellido, email, password, rol, puede_facturar?}` · `{accion:"actualizar", id, nombre?, apellido?, rol?, puede_facturar?}` ·
 `{accion:"activar", id, activo}` · `{accion:"cambiar_password", id, password}` (mín. 8 caracteres).
-El admin no puede desactivarse ni quitarse el rol a sí mismo.
+El admin no puede desactivarse ni quitarse el rol a sí mismo. `usuario` = `{id, nombre, apellido, nombre_completo, email,
+rol, activo, puede_facturar}`. `puede_facturar` (boolean, migración 62; si no es boolean, 400 "Indicá si el usuario
+puede facturar"): habilita al usuario en la app `Facturacion/` (los admin facturan siempre); al crear, por defecto
+false (si no se puede guardar, el alta se deshace).
 
-Edge Function `arca` (POST, JWT del usuario; la UI la llama con `invocarFuncion` de
-`compartido/lib/funciones.ts`), responde `{ comprobante }` (fila de `v_comprobantes`) /
-`{ configuracion }` / `{ prueba }` o `{ error }` (409 regla, 403 permiso):
-`{accion:"emitir", comprobante_id}` (permiso de `puede_emitir_comprobante`: cajero solo facturas de
-ventas de un turno abierto; NC solo admin) · `{accion:"guardar_certificado", certificado, clave}` (admin; PEM, valida
-par, CUIT y vencimiento; a Vault) · `{accion:"probar_conexion"}` (admin; WSAA + condiciones IVA + último
-número). Flujo de una factura: `preparar_factura()` (BD: clase, importes, cliente) → `emitir`. El número
-se registra antes del `FECAESolicitar`; si no hubo respuesta, el siguiente `emitir` reconcilia con
-`FECompConsultar`. Local: `ARCA_URL_SIMULADOR` en `supabase/config.toml`; en la nube no existe. Ver
-`docs/arca/LEEME.md`.
+La Edge Function `arca` se quitó (migración 59): la facturación la hace la app `Facturacion/` con el rol
+`facturacion_app` (migración 62) y las RPC `_facturacion_*` (ver `Facturacion/PROMPT.md`).
 
 ## 6. Vistas
 
 | Vista | Uso |
 |---|---|
-| `v_movimientos_caja` | Ventas + gastos juntos, con quién hizo cada uno (`usuario_id`, `usuario_nombre` —también para el cajero cuando lo hizo un compañero, vía `nombre_usuario`—). `tipo` = venta/gasto; **gastos con `monto` negativo** (fila roja); `anulada` para tacharlas (excluirlas de totales). `medio` = `'mixto'` en un pago mixto y `pagos` = detalle `[{medio, monto}]` (NULL en gastos); `descuento_nombre`, `monto_descuento`, `precio_lista` (NULL en gastos; `monto` es lo cobrado); al final `reemplazado_por`, `corrige_a` (correcciones de gastos, migración 43). Filtrar por `turno_id`, `caja_id`, `fecha_local`, etc. |
-| `v_turnos` | **Solo admin** (RLS de `turnos`; al cajero, 0 filas). Turnos con caja (sin cajero: el turno es de la caja), `abierto_por`/`abierto_por_nombre` (admin que lo abrió), `atendido_por` (text[]: quienes vendieron o gastaron, más el cajero asignado de los turnos anteriores a la 33), `abierto`, totales en vivo por medio (desde `venta_pagos`: una venta mixta suma en cada medio su parte), gastos y neto, y efectivo del cajón (`efectivo_inicial`, `gastos_efectivo`, `efectivo_en_caja` —en vivo si está abierto, foto del cierre si no—, `efectivo_cierre`); `fecha_apertura` = día de negocio de la apertura (filtro del historial); al final el conteo del cierre `efectivo_esperado`, `efectivo_contado`, `diferencia_cierre` (migración 57; NULL el conteo en cierres anteriores) |
+| `v_movimientos_caja` | Ventas + gastos juntos, con quién hizo cada uno (`usuario_id`, `usuario_nombre` —también para el cajero cuando lo hizo un compañero, vía `nombre_usuario`—). `tipo` = venta/gasto; **gastos con `monto` negativo** (fila roja); `anulada` para tacharlas (excluirlas de totales). `medio` = `'mixto'` en un pago mixto y `pagos` = detalle `[{medio, monto}]` (NULL en gastos); `descuento_nombre`, `monto_descuento`, `precio_lista` (NULL en gastos; `monto` es lo cobrado); al final `reemplazado_por`, `corrige_a` (correcciones de gastos, migración 43) y `cliente_transferencia`, `empresa_id`, `cobrada_en` (migración 64; NULL en gastos y en ventas que no son transferencia) y `empresa_razon_social` (migración 66, vía `nombre_empresa` para quien no es admin). Filtrar por `turno_id`, `caja_id`, `fecha_local`, etc. |
+| `v_turnos` | **Solo admin** (RLS de `turnos`; al cajero, 0 filas). Turnos con caja (sin cajero: el turno es de la caja), `abierto_por`/`abierto_por_nombre` (admin que lo abrió), `atendido_por` (text[]: quienes vendieron o gastaron, más el cajero asignado de los turnos anteriores a la 33), `abierto`, foto del cierre `total_efectivo`, `total_qr`, `total_transferencia`, totales en vivo por medio `ventas_efectivo`, `ventas_qr`, `ventas_transferencia` (solo lo cobrado, migración 67) y `ventas_transferencia_pendiente`, `ventas_total` (todo lo vendido), `neto` (= `ventas_total` − pendiente − gastos) (desde `venta_pagos`: una venta mixta suma en cada medio su parte), gastos y neto, y efectivo del cajón (`efectivo_inicial`, `gastos_efectivo`, `efectivo_en_caja` —en vivo si está abierto, foto del cierre si no—, `efectivo_cierre`); `fecha_apertura` = día de negocio de la apertura (filtro del historial); al final el conteo del cierre `efectivo_esperado`, `efectivo_contado`, `diferencia_cierre` (migración 57; NULL el conteo en cierres anteriores), `cerrado_por`, `cerrado_por_nombre` (migración 64) y `total_transferencia_pendiente` (foto del cierre, migración 67; `total_transferencia` = cobrada al cerrar) |
 | `v_turnos_abiertos` | `id`, `caja_id`, `caja_nombre`, `abierto_en` de los turnos abiertos, **sin dinero**: para que el usuario elija la caja donde trabaja. Envuelve `turnos_abiertos()` (security definer) porque el cajero no lee `turnos`; sin relación embebible con `cajas` |
 | `v_stock_certificados` | Stock en hojas, `semaforo` (ok/bajo/sin_stock), `todos_servicios`, `categoria_ids`, `servicio_ids`, `aplica_a` (texto) y al final `condicional`, `dias_vuelta`. **Sin costos** (el admin usa `stock_certificados_valorizado()`) |
 | `v_compras_certificado` | Compras con certificado, usuario, estado de anulación y `editable` (regla de §4). Solo admin (RLS) |
 | `v_gastos_por_categoria` | Totales por fecha, rubro, subcategoría y fuente |
 | `v_movimientos_efectivo` | Libro de la caja de cambio con quién hizo cada movimiento (`usuario_nombre`). Solo admin (RLS de `movimientos_efectivo`) |
-| `v_movimientos_fondos` | **Solo admin** (`es_admin()` en la vista). Libro de Fondos de las dos cuentas (efectivo y transferencia): `cuenta`, `clave` (única), `fecha`, `fecha_local`, `origen` (venta, venta_anulada, gasto, gasto_anulado, compra, compra_anulada, manual, apertura_turno, cierre_turno, faltante_cierre, sobrante_cierre), `tipo` (detalle: el tipo manual o el de `movimientos_efectivo`), `sentido` (ingreso/egreso), `descripcion`, `nota`, `monto` con signo, `usuario_id`/`usuario_nombre`, `venta_id`, `gasto_id`, `compra_id`, `movimiento_id`, `turno_id`, `caja_id`/`caja_nombre`, `pago_mixto`, `venta_pasada`. Efectivo = `movimientos_efectivo` fila por fila. Paginar por `(fecha desc, clave desc)` |
-| `v_ventas_mixtas` | **Solo admin**. Ventas con pago mixto (con turno): fecha, caja, servicio, patente, quién vendió, `precio`, `pago_efectivo/transferencia`, `pagos` jsonb, anulación. Informativa (ya está en las cuentas). Paginar por `id desc` |
+| `v_movimientos_fondos` | **Solo admin** (`es_admin()` en la vista). Libro de Fondos de las dos cuentas (efectivo y transferencia): `cuenta`, `clave` (única), `fecha`, `fecha_local`, `origen` (venta, venta_anulada, gasto, gasto_anulado, compra, compra_anulada, manual, apertura_turno, cierre_turno —en transferencia, el QR del turno—, faltante_cierre, sobrante_cierre, deposito), `tipo` (detalle: el tipo manual o el de `movimientos_efectivo`), `sentido` (ingreso/egreso), `descripcion`, `nota`, `monto` con signo, `usuario_id`/`usuario_nombre`, `venta_id`, `gasto_id`, `compra_id`, `movimiento_id`, `turno_id`, `caja_id`/`caja_nombre`, `pago_mixto`, `venta_pasada`, `factura_a_id`, `empresa_id`. Efectivo = `movimientos_efectivo` fila por fila; transferencia = QR por cierre de turno, transferencias por venta o por depósito (ver §4 Fondos). Paginar por `(fecha desc, clave desc)` |
+| `v_ventas_mixtas` | **Solo admin**. Ventas con pago mixto (con turno): fecha, caja, servicio, patente, quién vendió, `precio`, `pago_efectivo`, `pago_qr`, `pagos` jsonb, anulación. Informativa (ya está en las cuentas). Paginar por `id desc` |
+| `v_ventas_empresas` | **Solo admin**. Transferencias de empresas: id, creado_en, fecha_local, empresa_id, empresa_razon_social, empresa_cuit, patente, servicio_id, servicio_nombre, categoria_nombre, certificado_nombre, condicional, precio, turno_id, caja_id, caja_nombre, usuario_id, usuario_nombre, anulada, anulada_en, cobrada_en, cobrada_por, cobrada_por_nombre, `pendiente`, `cobrada_al_vender`, factura_a_id, factura_numero, cobro_factura_a_id, `dias_sin_cobrar`, `vencida` (pendiente con ≥ 7 días). Paginar por `id desc` |
+| `v_facturas_a` | **Solo admin**. Facturas A: id, empresa_id, empresa_razon_social, empresa_cuit, numero, fecha, nota, archivo_path, creada_por(_nombre), creada_en, depositada_en, depositada_por(_nombre), comprobante_path, deposito_nota, `depositada`, `cantidad_ventas` y `cantidad_anuladas`, `total` / `cobrado` / `pendiente` (sin anuladas), `cantidad_pendientes`, `estado` ('pendiente' \| 'pagada' \| 'sin_ventas', migración 69) |
 | `venta_pagos` (tabla) | Cobro de cada venta por medio (misma RLS que `ventas`). Para mostrar el detalle de un pago mixto |
-| `v_comprobantes` | Facturas y NC con venta, turno, cliente, importes, `a_reconciliar`, comprobante asociado y `qr_url`; al final `creado_por`, `actualizado_por` (último que corrigió los datos del cliente con `preparar_factura`, NULL si nadie) y `actualizado_en` (último cambio de cualquier tipo) (RLS: el cajero, los de ventas de turnos abiertos) |
 
 Saldo de efectivo: `select saldo from caja_efectivo` (**solo admin**, migración 26); los saldos de todas
 las cuentas de Fondos, con `resumen_fondos()`.
 Tiempo real: Realtime `postgres_changes` sobre `public.alertas` (RLS: solo admin) y, desde la migración
-35, `ventas`, `venta_pagos`, `gastos`, `turnos` y `comprobantes`. Realtime aplica la RLS del suscriptor y
+35, `ventas`, `venta_pagos`, `gastos` y `turnos` (`comprobantes` hasta la 59). Realtime aplica la RLS del suscriptor y
 envía solo las columnas con SELECT: una tabla nueva en la publicación hereda exactamente lo que el
 usuario puede leer por REST (revisar grants por columna antes de publicarla).
 
@@ -786,9 +1006,20 @@ usuario puede leer por REST (revisar grants por columna antes de publicarla).
   la API cargan `pg-safeupdate` y rechazan el resto ("UPDATE requires a WHERE clause"). pgTAP no lo detecta
   (no pasa por PostgREST); lo detectan los tests de Edge Functions.
 - **EXECUTE de service_role**: en la nube tampoco lo tiene por defecto sobre las funciones (verificado
-  2026-11-29: solo las que se lo dan explícito, como las `_arca_*`); el local sí se lo da y oculta el error.
+  2026-11-29: solo las que se lo dan explícito, como las `_facturacion_*`); el local sí se lo da y oculta el error.
   Toda RPC que una Edge Function llame con service_role necesita su `grant execute ... to service_role`
   en la migración.
+- **Rol `facturacion_app`** (migración 62): la app `Facturacion/` se conecta directo a Postgres con este rol
+  (no con la service_role). Solo `usage` en `public` y `execute` sobre las 25 `_facturacion_*` del contrato
+  (todas `security definer`: corren como su dueño); nada sobre tablas, sin BYPASSRLS ni herencia.
+  `08_seguridad.sql` y `12_privilegios_funciones.sql` lo controlan: una RPC nueva para la app necesita
+  `grant execute ... to facturacion_app` y sumarse a esas listas. La migración lo crea NOLOGIN; la
+  contraseña: en la nube `supabase/produccion/61_rol_facturacion.sql` (cadena del pooler
+  `postgresql://facturacion_app.<project_ref>:<pass>@<pooler>:6543/postgres`), en local `supabase/seed.sql`
+  (`postgresql://facturacion_app:facturacion_local@127.0.0.1:54322/postgres`). Los roles son del servidor:
+  sobreviven a `db reset` (la migración lo reutiliza). En pgTAP se actúa como la app con
+  `grant facturacion_app to postgres with inherit false, set true; set local role facturacion_app;`
+  (más `grant usage on schema extensions` para pgTAP), dentro de la transacción del test.
 - **Estado de la nube**: en `docs/COMANDOS.md` (Parte E). El SQL Editor no escribe el historial de
   migraciones: `migration list --linked` no dice qué está aplicado, se comprueba comparando los objetos.
 - RPC nuevas: `security definer`, `set search_path = ''`, nombres calificados (`public.x`),
@@ -808,7 +1039,8 @@ usuario puede leer por REST (revisar grants por columna antes de publicarla).
 análisis con datos locales), `dashboard` (pantallas de dashboard con shadcn Chart), `qa-tester` (escribe y corre
 tests, reporta), `revisor-codigo` (revisión antes de commitear), `ciberseguridad` (auditoría de seguridad),
 `auditor-contable` (comprueba en la base local que el dinero cierre; solo lectura),
-`arca` (facturación electrónica ARCA: WSAA/WSFEv1, configuración fiscal, notas de crédito). Flujo por fase:
+`arca` (backend de la app `Facturacion/`: `@arcasdk/core`, certificados, emisión, notas de crédito),
+`facturador-ui` (pantallas de la app `Facturacion/`). Flujo por fase:
 agente de implementación → `qa-tester` → `revisor-codigo` → commit con todo en verde.
 No se pasa de fase con tests en rojo.
 
@@ -820,7 +1052,7 @@ No se pasa de fase con tests en rojo.
 | 2 | (**hecha**) Admin: cajas, categorías de servicio, servicios |
 | 3 | (**hecha**) Admin: certificados, compras (con edición/corrección), ajustes, kardex, stock |
 | 4 | (**hecha**) Caja: abrir turno, ventas, historial del turno (sin totales), cerrar turno; admin: turnos con totales, anular venta, cerrar turno ajeno |
-| 4b | (**hecha**) Facturación electrónica ARCA (agente `arca`): configuración en admin, facturar desde el historial, comprobante con QR, notas de crédito, log avanzado. Ver §9 |
+| 4b | Reemplazada (decisión 2026-12-09): la facturación de la app principal (Edge Function `arca`, `/admin/facturacion`, `/comprobantes/:id`) se quitó (migración 59). La facturación es la app `Facturacion/` (agentes `arca` y `facturador-ui`; orden en `Facturacion/EJECUCION.md`). La app principal solo muestra la columna "Factura" de las ventas. Ver §9 |
 | 5 | (**hecha**) Gastos (admin y caja, con categorías) + caja de efectivo (solo admin); nombre y apellido de usuarios; barra superior fija con "Abrir turno" / "Cerrar turno" (2026-11-22); modo oscuro y tema verde de shadcn; turnos abiertos por el admin con efectivo inicial y efectivo del cajón al cerrar |
 | 5b | (**hecha**) Caja compartida, pago mixto, descuentos, Fondos, ventas con fecha pasada, ventas en vivo, impuestos, condicionales, patentes, corrección de gastos |
 | 6 | Dashboard (**hecho**, migración 37) y estadísticas (**hecho**, migración 51). **Falta** la pantalla de alertas en tiempo real (`/admin/alertas` muestra `EnConstruccion`; la tabla, la RPC y Realtime ya están en la BD) |
@@ -829,40 +1061,56 @@ No se pasa de fase con tests en rojo.
 Calidad exigida: TypeScript strict sin `any`, ESLint sin warnings, tests nuevos (unit + E2E del
 flujo) en cada fase, ejecutados y en verde. Si un requisito es ambiguo, preguntar antes de inventar.
 
-## 9. Facturación electrónica ARCA (decisiones del negocio, 2026-11-20)
+## 9. Facturación electrónica ARCA (decisión del negocio, 2026-12-09)
 
-Implementada en la fase 4b (migraciones 23 a 25; permisos de caja compartida en la 33).
+La facturación es la app aparte **`Facturacion/`** (Node + Express + HTML/JS, SDK `@arcasdk/core`;
+especificación en `Facturacion/PROMPT.md`, orden de trabajo en `Facturacion/EJECUCION.md`). Usa la misma
+base con el rol propio `facturacion_app` (migración 62; antes la service_role) y **solo** las RPC internas `_facturacion_*` (migración 60); la integración
+anterior (Edge Function `arca`, `comprobantes`, `/admin/facturacion`, `/comprobantes/:id`, simulador) se
+quitó en la migración 59.
 
-- **Emisor Responsable Inscripto**: la clase la decide la tabla de ARCA (`FEParamGetCondicionIvaReceptor`,
-  guardada en `arca_condiciones_iva` al probar la conexión): **B** si la condición la admite
-  (consumidor final, exento) y si no **A** con CUIT (responsable inscripto y **monotributista**, según
-  RG 5616; decisión 2026-11-20 que reemplaza "B a monotributista").
-- **Precios con IVA 21% incluido**: la BD calcula neto = precio / 1,21 e IVA discriminado; el total
-  facturado es el precio de la venta. Nada de esto se calcula en el frontend.
-- **Se factura después, desde el historial** (no al vender). Pueden facturar el **cajero** (cualquier
-  venta de un turno **abierto**, sea de quien sea: la caja es compartida, migración 33) y el **admin**
-  (cualquier venta). El cajero puede corregir y reintentar una factura rechazada de un turno abierto; las NC, el panel `/admin/facturacion` (sin CAE + log) y la
-  configuración son del admin.
-- **Cliente**: Consumidor Final por defecto; opcionalmente CUIT o DNI + nombre/razón social y
-  condición frente al IVA (obligatorio para Factura A y para montos sobre el tope vigente de ARCA).
-- Al autorizarse, **la venta queda vinculada a su comprobante** con todos los datos: tipo, punto de
-  venta, número, CAE y vencimiento, fecha, cliente, neto, IVA, total, QR.
-- **Errores**: la factura queda **pendiente** (o rechazada, con el motivo de ARCA) y se puede reintentar.
-  Un **log avanzado** (solo admin) guarda cada intento: request/response SOAP saneados (sin token ni
-  clave), códigos `Errors`/`Observaciones`, tiempos y quién lo hizo. Nunca dos CAE para una venta:
-  ante error de red se reconcilia con `FECompConsultar` antes de reintentar. Mientras un número espera
-  confirmación, ese punto de venta y tipo no emite otro (migración 25).
-- **Anular una venta facturada** emite **nota de crédito automática** asociada a la factura (A o B
-  según el original). Si ARCA falla, la NC queda pendiente con el mismo esquema de reintento y log.
-- **Configuración ARCA (solo admin)**: CUIT, razón social, domicilio, inicio de actividades, IIBB,
-  punto de venta, ambiente (homologación/producción) y **certificado .crt + clave .key subidos desde la
-  pantalla**, guardados cifrados en Supabase Vault y nunca devueltos al navegador (solo CUIT del
-  certificado y vencimiento). Botón "Probar conexión".
-- Representación impresa del comprobante con **QR** (RG 4892) en `/comprobantes/:id` (sin menú, para
-  imprimir), en formato **ticket para impresora térmica** (decisión 2026-11-23: solo ticket): una columna
-  de ancho fluido hasta 80 mm (sirve para rollos de 80 y 58 mm; el ancho lo pone el papel del driver),
-  negro sobre blanco sin grises aunque la app esté en oscuro, `@page { margin: 2mm }` y sin botones ni
-  avisos al imprimir (`index.css`). Se imprime desde Chrome con el diálogo del navegador; en homologación lleva la leyenda "sin validez fiscal". La Factura B informa el IVA
-  contenido (Ley 27.743). Los datos del emisor del impreso son los guardados al enviarlo (`emisor_*`),
-  no la configuración actual.
+- **Conexión** (auditoría 2026-12-13, migraciones 62 y 63): el servidor de `Facturacion/` entra a Postgres con el
+  rol `facturacion_app` (`FACTURACION_DB_URL`, `pg`; local `postgresql://facturacion_app:facturacion_local@127.0.0.1:54322/postgres`,
+  nube por el pooler `facturacion_app.<ref>` con SSL verificado y el certificado de Supabase en
+  `FACTURACION_DB_CA`/`supabase-ca.crt`), que solo ejecuta las 25 `_facturacion_*` (consultas cortadas a los 30 s
+  por la base, migración 63); la clave publicable, solo para el login. **Sin service_role.** Factura quien
+  `_facturacion_usuario` acepta: activo y admin o `perfiles.puede_facturar` (Usuarios → "Puede facturar");
+  `FACTURADOR_EMAILS` ya no existe.
+- **`.env` y certificados fuera del proyecto** (OneDrive): `%LOCALAPPDATA%\FacturacionVTV\.env` (o
+  `FACTURACION_ENV`; `npm run configurar`, `-- --local` para el Supabase local) y
+  `%LOCALAPPDATA%\FacturacionVTV\certs` (o `FACTURACION_DIR_CERTS`), con permisos solo del usuario. Un
+  `Facturacion/.env` no se lee: la app avisa al arrancar cómo moverlo.
+- **Servidor**: 403 a todo `Host` que no sea `localhost|127.0.0.1:<PUERTO>` (DNS rebinding); la CSP lleva
+  el `agente_url` de la base desde el arranque y, al guardar otra dirección en Configuración, la página se
+  recarga ("Buscar impresoras" con una dirección sin guardar pide guardarla antes); el log en vivo se cierra
+  al vencer el token, se revalida cada 60 s y admite hasta 5 pantallas.
 
+- **La app principal no factura**: solo lee de `ventas` `factura_tipo`, `factura_pto_vta`,
+  `factura_numero` y `nc_cae` (grant por columna) y los muestra en la columna "Factura" de `TablaVentas`
+  ("Factura B 00003-00000012", "NC pendiente", "NC emitida" o "—"; ver "Ventas en las listas").
+- **Anular una venta facturada** (en la app principal) la deja con la **nota de crédito pendiente**
+  (anulada + `factura_cae` + sin `nc_cae`): el diálogo de anular lo avisa y la NC se emite desde
+  `Facturacion/` (A → NC A, B → NC B, por el importe de esa venta).
+- **Conectar con ARCA** (decisión 2026-12-10): asistente de 5 pasos de `Facturacion/` (`#/conectar`,
+  solo admin; la app arranca ahí mientras falte certificado, emisor o punto de venta): CUIT → generar
+  el pedido (CSR) con los pasos en ARCA por ambiente → pegar el certificado → `POST /api/conexion/probar`
+  (ingreso + `wsfe`, puntos de venta y datos del emisor del padrón, solo lectura; avisa si el CUIT no
+  es Responsable Inscripto) → Factura B de prueba. Lógica en `server/arca/conexion.js` y
+  `public/lib/conexion.js`; detalle en `Facturacion/README.md`.
+- **Log en vivo** (decisión 2026-12-10): menú "Log" de `Facturacion/` (solo admin) con cada llamada a
+  ARCA (lo mandado, lo devuelto o el error), cada pedido a la API y los errores del servidor, en
+  homologación y producción. **No se guarda nada** (ni base, ni archivo): el servidor lo transmite a
+  las pantallas abiertas (`GET /api/log/vivo`) y el navegador lo junta en memoria de la pestaña; al
+  salir, se borra. Secretos tapados antes de salir del servidor.
+- **Pantalla y teclado** (decisión 2026-12-10): en la compu (desde 801 px) la app ocupa justo la
+  ventana, **sin scroll de página** (`body.app-completa`): cada pantalla se desplaza por dentro y las
+  listas en su propio recuadro (`.ocupa-alto` + `.llena`, encabezado fijo); Ventas con "Facturar"
+  siempre a la vista; Configuración y Verificar en pestañas (`?pestana=` en la URL). Teclado
+  (`public/lib/teclado.js`, por delegación): ↑/↓, Inicio/Fin, RePág/AvPág en toda tabla (`tbody tr`)
+  y lista `[data-navegable] [data-item]`, Espacio marca, Enter hace la acción principal
+  (`[data-principal]`); ←/→ en el menú y en `[data-flechas]`; Alt+1…9 a cada pantalla; pestañas
+  con `pestanas()`. Test en navegador real: `Facturacion/tests/server/navegador.test.js`.
+- **Impresora** (opción B): Configuración → "Buscar impresoras" lista las de Windows desde el agente
+  (`GET /impresoras`); todo pedido al agente lleva `X-Agente-VTV: 1`.
+- Neto, IVA, clase (A/B) y numeración los decide la BD; nunca dos CAE para una venta. Todo empieza en
+  homologación; producción se activa solo desde `Facturacion/`, con doble confirmación.

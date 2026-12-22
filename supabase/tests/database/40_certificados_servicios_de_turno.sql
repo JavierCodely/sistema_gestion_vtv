@@ -30,9 +30,9 @@ select is((select array_agg(proname::text order by proname) from pg_proc
 -- Ventas del cajero ---------------------------------------------------------------------------------
 select pg_temp.abrir_turno_para(:'admin', :'cajero', :caja, 100) as turno \gset
 select registrar_venta(:turno, :servicio, 'efectivo', 'CS111AA');
-select registrar_venta(:turno, :servicio, 'transferencia', 'CS222BB');
+select registrar_venta(:turno, :servicio, 'qr', 'CS222BB');
 select registrar_venta(:turno, :servicio, null, 'CS333CC',
-  '[{"medio":"efectivo","monto":5000},{"medio":"transferencia","monto":15000}]'::jsonb);
+  '[{"medio":"efectivo","monto":5000},{"medio":"qr","monto":15000}]'::jsonb);
 select (registrar_venta(:turno, :servicio, 'efectivo', 'CS444DD')).id as anulada \gset
 select anular_venta(:anulada, 'Se cargó mal');
 select (registrar_venta(:turno, :serv2, 'efectivo', 'CS555EE')).id as sin_stock \gset
@@ -44,15 +44,15 @@ select is((select row(nombre, condicional, precio, cantidad, anuladas)::text
   'certificado: 3 hojas entregadas y 1 de una venta anulada (la venta sin stock no entregó hoja)');
 select is((select count(*)::int from certificados_servicios_de_turno(:turno) where agrupacion = 'certificado'), 1,
   'solo aparecen los certificados entregados en el turno');
-select is((select row(categoria_nombre, precio, cantidad, anuladas, efectivo_cantidad, transferencia_cantidad,
-                      efectivo_total, transferencia_total)::text
+select is((select row(categoria_nombre, precio, cantidad, anuladas, efectivo_cantidad, qr_cantidad,
+                      efectivo_total, qr_total)::text
            from certificados_servicios_de_turno(:turno) where agrupacion = 'servicio' and id = :servicio),
   row('Categoría Test', 20000.00, 3, 1, 1, 1, null::numeric, null::numeric)::text,
   'servicio: 3 realizadas (la mixta no cuenta en efectivo ni en transferencia), 1 anulada y sin $ para el cajero');
-select is((select row(precio, cantidad, efectivo_cantidad, transferencia_cantidad)::text
+select is((select row(precio, cantidad, efectivo_cantidad, qr_cantidad)::text
            from certificados_servicios_de_turno(:turno) where agrupacion = 'servicio' and id = :serv2),
   row(15000.00, 1, 1, 0)::text, 'una venta sin stock cuenta en el servicio');
-select is((select row(precio, cantidad, anuladas, efectivo_cantidad, transferencia_cantidad)::text
+select is((select row(precio, cantidad, anuladas, efectivo_cantidad, qr_cantidad)::text
            from certificados_servicios_de_turno(:turno) where agrupacion = 'servicio' and id = :serv3),
   row(9000.00, 0, 0, 0, 0)::text, 'un servicio activo sin ventas aparece en 0 con su precio');
 select is((select count(*)::int from certificados_servicios_de_turno(:turno) where id = :serv4), 0,
@@ -75,7 +75,7 @@ reset role;
 update servicios set activo = false where id = :serv2;
 select pg_temp.como(:'admin');
 select cerrar_turno(:turno, efectivo_en_caja_de_turno(:turno));
-select is((select row(efectivo_total, transferencia_total)::text
+select is((select row(efectivo_total, qr_total)::text
            from certificados_servicios_de_turno(:turno) where agrupacion = 'servicio' and id = :servicio),
   row(20000.00, 20000.00)::text, 'el admin ve lo cobrado en efectivo y por transferencia (sin mixtas ni anuladas)');
 select is((select cantidad from certificados_servicios_de_turno(:turno) where agrupacion = 'servicio' and id = :serv2), 1,
