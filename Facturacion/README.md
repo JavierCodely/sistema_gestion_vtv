@@ -84,8 +84,9 @@ nada del SDK ni de ARCA:
    Inscripto lo avisa (un monotributista o exento emite Factura C, que este programa no hace).
 5. **Factura de prueba**: en homologación, una Factura B de $ 121 con su CAE; después, "Ir a facturar".
 
-Para producción: Configuración → Modo de trabajo → Pasar a PRODUCCIÓN y repetir el asistente con el
-certificado de producción. El tutorial largo (📘) sigue disponible para el detalle con imágenes.
+Para producción: guía paso a paso en [`PRODUCCION.md`](PRODUCCION.md) (base en la nube, PC de la
+planta, certificado y punto de venta en ARCA, pase a producción y primera factura real). El tutorial
+largo (📘) sigue disponible para el detalle con imágenes.
 
 | Comando | Qué hace |
 |---|---|

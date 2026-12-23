@@ -405,6 +405,57 @@ describe("Empresa nueva desde la caja (migración 70)", () => {
     });
   });
 
+  it("después de crearla, marcar «Pagado» o «Pendiente de cobro» con el clic y Enter sigue a la confirmación", async () => {
+    responderRpc("crear_empresa", { data: [NUEVA] });
+    await hastaElBuscadorSinResultados("Logística Andina");
+    await userEvent.keyboard("{Alt>}n{/Alt}");
+    await screen.findByTestId("nueva-empresa");
+    await userEvent.keyboard("30-71000003-0{Enter}");
+    await screen.findByTestId("empresa-elegida");
+
+    // El foco queda en la opción tocada: Enter no puede quedarse sin hacer nada.
+    await userEvent.click(screen.getByRole("radio", { name: "Pagado (ya depositó)" }));
+    expect(screen.getByRole("radio", { name: "Pagado (ya depositó)" })).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    const paso = await screen.findByTestId("paso-confirmar");
+    expect(normal(paso.textContent)).toContain(
+      "Transferencia · Logística Andina SA (CUIT 30-71000003-0) · Pagado",
+    );
+
+    // Esc vuelve a la ventana: con «Pendiente de cobro» tocado, Enter también sigue.
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(await screen.findByRole("radio", { name: "Pendiente de cobro" }));
+    await userEvent.keyboard("{Enter}");
+    expect(normal((await screen.findByTestId("paso-confirmar")).textContent)).toContain(
+      "· Pendiente de cobro",
+    );
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => {
+      expect(argumentosRpc("registrar_venta")).toMatchObject({
+        p_empresa_id: 9,
+        p_transferencia_pagada: false,
+      });
+    });
+  });
+
+  it("Enter en «¿Ya depositó?» sin empresa elegida avisa que falta la empresa", async () => {
+    renderFormulario();
+    await hastaLaTransferencia();
+    await userEvent.keyboard("2{Enter}");
+    await screen.findByRole("combobox", { name: "Buscar empresa (razón social o CUIT)" });
+    await userEvent.click(screen.getByRole("radio", { name: "Pagado (ya depositó)" }));
+    await userEvent.keyboard("{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Elegí la empresa que paga: escribí 2 letras, ↓ para marcarla y Enter.",
+    );
+    expect(screen.queryByTestId("paso-confirmar")).toBeNull();
+    // La opción tocada sigue marcada.
+    expect(screen.getByRole("radio", { name: "Pagado (ya depositó)" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+  });
+
   it("si se buscó por CUIT, lo pone en el CUIT; valida antes de llamar a la base", async () => {
     await hastaElBuscadorSinResultados("30-71000003-1");
     await userEvent.click(await screen.findByRole("button", { name: "Nueva empresa (Alt+N)" }));

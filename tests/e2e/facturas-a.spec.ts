@@ -302,6 +302,10 @@ test("empresa nueva desde la caja (migración 70): el cajero no la encuentra, la
   const elegida = dialogo.getByTestId("empresa-elegida");
   await expect(elegida).toContainText("Empresa nueva (recién cargada)");
   await expect(elegida).toContainText(razonSocial);
+  // Con el foco en una opción de "¿Ya depositó?" (tocada con el clic), Enter también sigue.
+  const pendiente = dialogo.getByRole("radio", { name: "Pendiente de cobro" });
+  await pendiente.click();
+  await expect(pendiente).toBeFocused();
   await pc.keyboard.press("Enter");
   await expect(pc.getByTestId("pago-transferencia")).toHaveText("Pendiente de cobro");
   await confirmarVenta(pc, patente);
