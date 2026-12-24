@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="es-AR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Configurar la facturación · Sistema VTV</title>
+    <link rel="stylesheet" href="estilos.css" />
+    <script type="module" src="configurar.js"></script>
+  </head>
+  <body>
+    <main class="pantalla-login pantalla-configurar">
+      <form class="tarjeta login configurar-escritorio" id="formulario" novalidate>
+        <h1>Configurar la facturación</h1>
+        <p class="aviso" id="motivo"></p>
+        <p>
+          Se carga una sola vez en esta PC. Los datos se guardan en
+          <code id="ruta">la carpeta privada de la app</code>, con permisos solo para tu usuario.
+        </p>
+        <div class="campo">
+          <label for="supabase_url">Dirección de Supabase (Project URL)</label>
+          <input
+            id="supabase_url"
+            name="supabase_url"
+            type="url"
+            placeholder="https://xxxx.supabase.co"
+            autocomplete="off"
+            required
+          />
+        </div>
+        <div class="campo">
+          <label for="anon_key">Clave publicable (Project Settings → API)</label>
+          <input id="anon_key" name="anon_key" autocomplete="off" spellcheck="false" required />
+        </div>
+        <div class="campo">
+          <label for="db_url">Conexión con la base (usuario facturacion_app)</label>
+          <input
+            id="db_url"
+            name="db_url"
+            type="password"
+            placeholder="postgresql://facturacion_app.<ref>:<contraseña>@<pooler>:6543/postgres"
+            autocomplete="off"
+            spellcheck="false"
+            required
+          />
+          <small
+            >Dashboard → Connect → Transaction pooler, con la contraseña de facturacion_app.</small
+          >
+        </div>
+        <div class="campo">
+          <label for="ca">Certificado SSL de Supabase (solo base en la nube)</label>
+          <textarea
+            id="ca"
+            name="ca"
+            rows="4"
+            spellcheck="false"
+            placeholder="-----BEGIN CERTIFICATE-----&#10;…&#10;-----END CERTIFICATE-----"
+          ></textarea>
+          <small
+            >Dashboard → Database → SSL Configuration → Download certificate. Abrilo con el Bloc de
+            notas y pegalo entero.</small
+          >
+        </div>
+        <p class="error" id="error" role="alert"></p>
+        <p class="aviso" id="estado" role="status"></p>
+        <button class="boton primario grande" type="submit" id="guardar">Probar y guardar</button>
+      </form>
+    </main>
+  </body>
+</html>

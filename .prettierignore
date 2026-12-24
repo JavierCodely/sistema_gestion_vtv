@@ -10,3 +10,6 @@ supabase/.temp
 *.sql
 *.psql
 *.toml
+Facturacion/escritorio/src-tauri/recursos
+Facturacion/escritorio/src-tauri/target
+Facturacion/escritorio/src-tauri/gen

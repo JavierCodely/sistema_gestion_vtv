@@ -1,0 +1,88 @@
+:root {
+  color-scheme: dark;
+  --fondo: #0a0d12;
+  --superficie: #11161d;
+  --texto: #e7ebf0;
+  --suave: #9aa4b2;
+  --borde: #253040;
+  --primario: #22c55e;
+  --sobre-primario: #04140a;
+  --peligro: #f87171;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+body {
+  background: radial-gradient(circle at 30% 20%, #12301f 0, var(--fondo) 55%);
+  color: var(--texto);
+  font:
+    16px/1.5 "Segoe UI",
+    system-ui,
+    sans-serif;
+  display: grid;
+  place-items: center;
+}
+main {
+  width: min(40rem, calc(100% - 2rem));
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: 1rem;
+  padding: 2rem;
+  text-align: center;
+}
+.marca {
+  width: 3.5rem;
+  height: 3.5rem;
+  margin: 0 auto 1rem;
+  border-radius: 0.9rem;
+  background: #16a34a;
+  color: #fff;
+  font:
+    700 2rem/3.5rem Arial,
+    sans-serif;
+}
+h1 {
+  margin: 0 0 0.5rem;
+  font-size: 1.5rem;
+}
+#mensaje {
+  color: var(--suave);
+}
+.error {
+  color: var(--peligro);
+  white-space: pre-line;
+}
+button {
+  font: inherit;
+  font-weight: 600;
+  padding: 0.6rem 1.4rem;
+  border-radius: 0.6rem;
+  border: 0;
+  background: var(--primario);
+  color: var(--sobre-primario);
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+details {
+  margin-top: 1.25rem;
+  text-align: left;
+  color: var(--suave);
+}
+pre {
+  max-height: 14rem;
+  overflow: auto;
+  background: #0d1117;
+  border: 1px solid var(--borde);
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+}

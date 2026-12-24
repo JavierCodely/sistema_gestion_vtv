@@ -1386,3 +1386,19 @@ main.pantalla-login {
     align-content: start;
   }
 }
+
+/* Primera configuración de la app de escritorio (server/escritorio/configurar.html). */
+.configurar-escritorio {
+  max-width: 36rem;
+}
+.configurar-escritorio textarea {
+  width: 100%;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.8rem;
+}
+.configurar-escritorio small {
+  color: var(--suave);
+}
+.configurar-escritorio code {
+  overflow-wrap: anywhere;
+}

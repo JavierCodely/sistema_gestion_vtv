@@ -1,10 +1,9 @@
-// Arranque: lee el .env (fuera del proyecto, ver archivo-env.js), conecta con la base con el rol
-// facturacion_app y escucha en http://localhost:PUERTO (solo esta PC).
-import { crearApp } from "./app.js";
+// Arranque (`npm start`): lee el .env (fuera del proyecto, ver archivo-env.js), conecta con la base
+// con el rol facturacion_app y escucha en http://localhost:PUERTO (solo esta PC). La app de
+// escritorio arranca con escritorio.js.
 import { cargarEnv } from "./archivo-env.js";
-import { crearClienteAuth, crearPoolBd, crearRpc } from "./base-datos.js";
 import { leerConfig } from "./config.js";
-import { prepararDirCerts } from "./dir-certs.js";
+import { iniciarServidor } from "./iniciar.js";
 
 const avisar = (aviso) => console.warn(`\n⚠ ${aviso}\n`);
 
@@ -26,24 +25,10 @@ try {
 }
 config.avisos.forEach(avisar);
 
-const { avisos } = await prepararDirCerts(config.dirCerts);
-avisos.forEach(avisar);
-console.log(`Certificados de ARCA en ${config.dirCerts}`);
-
-const pool = crearPoolBd({ url: config.dbUrl, ca: config.dbCa });
-const app = crearApp({
-  config,
-  supabaseAnon: crearClienteAuth(config),
-  rpc: crearRpc(pool),
-  dirCerts: config.dirCerts,
-});
-const inicio = await app.locals.listo;
-if (!inicio.ok) {
-  avisar(
-    `No se pudo conectar con la base de datos: ${inicio.error?.message ?? inicio.error}. La app arranca igual y vuelve a intentar en cada pedido.`,
-  );
+try {
+  const { url } = await iniciarServidor(config, { avisar, log: (t) => console.log(t) });
+  console.log(`Facturación ARCA lista en ${url}`);
+} catch (error) {
+  console.error(error.message);
+  process.exit(1);
 }
-// Solo en esta PC: no se publica en la red.
-app.listen(config.puerto, "127.0.0.1", () => {
-  console.log(`Facturación ARCA lista en http://localhost:${config.puerto}`);
-});

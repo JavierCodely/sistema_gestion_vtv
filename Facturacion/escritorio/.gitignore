@@ -1,0 +1,5 @@
+node_modules/
+# Lo arma preparar.mjs (copia de la app + Node) y lo genera Rust/Tauri: nunca a git.
+src-tauri/recursos/
+src-tauri/target/
+src-tauri/gen/

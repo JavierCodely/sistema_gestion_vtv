@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "principal",
+  "description": "Solo la pantalla local de arranque (ui/) usa los comandos estado_servidor y reintentar. La app de facturación (http://localhost) no tiene acceso a Tauri.",
+  "windows": ["principal"],
+  "permissions": ["core:default"]
+}

@@ -15,6 +15,10 @@ export default tseslint.config(
       "src/types/database.ts",
       // Deno (imports npm:/jsr:); se valida con sus tests de integración.
       "supabase/functions",
+      // App de escritorio: copia de la app y salida de Rust/Tauri (los arma preparar.mjs y cargo).
+      "Facturacion/escritorio/src-tauri/recursos",
+      "Facturacion/escritorio/src-tauri/target",
+      "Facturacion/escritorio/src-tauri/gen",
     ],
   },
   {
@@ -87,7 +91,11 @@ export default tseslint.config(
   },
   {
     // App de facturación (Facturacion/): el frontend es JS plano que corre en el navegador.
-    files: ["Facturacion/public/**/*.js"],
+    files: [
+      "Facturacion/public/**/*.js",
+      "Facturacion/server/escritorio/**/*.js",
+      "Facturacion/escritorio/ui/**/*.js",
+    ],
     languageOptions: { globals: globals.browser },
   },
   prettier,

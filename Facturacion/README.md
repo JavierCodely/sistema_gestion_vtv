@@ -88,6 +88,10 @@ Para producción: guía paso a paso en [`PRODUCCION.md`](PRODUCCION.md) (base en
 planta, certificado y punto de venta en ARCA, pase a producción y primera factura real). El tutorial
 largo (📘) sigue disponible para el detalle con imágenes.
 
+**App de escritorio de Windows** (instalador `.exe`, ventana propia, impresión integrada sin el
+agente aparte y pantalla de primera configuración del `.env`): [`escritorio/LEEME.md`](escritorio/LEEME.md)
+(`cd escritorio && npm install && npm run instalador`).
+
 | Comando | Qué hace |
 |---|---|
 | `npm run configurar` | Crea el `.env` fuera del proyecto (`-- --local`: completo para el Supabase local) |
@@ -261,7 +265,8 @@ texto), pausa, limpiar y "Copiar" para mandar a soporte. Los secretos (PEM, toke
 antes de salir del servidor.
 
 ## Agente de impresión (opción B)
-`print-agent/` (ver `print-agent/README.md`): `npm install` y `npm start` en esa carpeta; para que arranque
+En la **app de escritorio** el agente va integrado (lo arranca `server/escritorio.js` en el mismo
+proceso, en el 9100 y solo para la app): no hace falta instalarlo. Fuera de ella, `print-agent/` (ver `print-agent/README.md`): `npm install` y `npm start` en esa carpeta; para que arranque
 con Windows, ejecutar **`print-agent/instalar-inicio-windows.ps1`** (clic derecho → "Ejecutar con
 PowerShell"), que crea el acceso directo "Agente de impresion VTV" en la carpeta Inicio. Para
 conectar la impresora: Configuración → Impresora → Opción B → **"Buscar impresoras"** (lista las de

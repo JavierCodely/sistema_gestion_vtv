@@ -1115,6 +1115,16 @@ quitó en la migración 59.
   homologación y producción. **No se guarda nada** (ni base, ni archivo): el servidor lo transmite a
   las pantallas abiertas (`GET /api/log/vivo`) y el navegador lo junta en memoria de la pestaña; al
   salir, se borra. Secretos tapados antes de salir del servidor.
+- **App de escritorio de Windows** (decisión 2026-12-24; `Facturacion/escritorio/`, ver su `LEEME.md`):
+  Tauri 2 (Rust, `src-tauri/src/main.rs`) + el `node.exe` y la app que copia `preparar.mjs` a
+  `src-tauri/recursos/` (no va a git); `npm run instalador` → NSIS por usuario. La ventana corre
+  `server/escritorio.js` y abre la URL que anuncia (`FACTURACION_ESCRITORIO_LISTA <url>`, solo
+  localhost); el servidor se cierra si se corta su stdin (ventana cerrada). **Impresión integrada**: el
+  agente (`print-agent/servicio.js`) corre en el mismo proceso en el 9100 con la app como único origen
+  (opción B, sin cambios en la base). Sin `.env` válido, pantalla de primera configuración
+  (`server/escritorio/configurar.*`: prueba la conexión antes de guardar, cabecera `X-Configurar-VTV`,
+  Host local). La app de `http://localhost` no tiene acceso a Tauri. `npm start` sigue igual
+  (`server/index.js` → `server/iniciar.js`).
 - **Siempre en modo oscuro** (decisión 2026-12-23): `color-scheme: dark` y paleta oscura fija en
   `public/estilos.css` (sin modo claro); menú lateral fijo desde 801 px (íconos por `data-ruta`, solo
   CSS). El ticket impreso no usa esa hoja (estilos propios en `ticket.js`, sale en blanco).

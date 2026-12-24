@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="es-AR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Facturación ARCA · Sistema VTV</title>
+    <link rel="stylesheet" href="inicio.css" />
+    <script type="module" src="inicio.js"></script>
+  </head>
+  <body>
+    <main>
+      <div class="marca" aria-hidden="true">F</div>
+      <h1>Facturación ARCA</h1>
+      <p id="mensaje" role="status">Abriendo la facturación…</p>
+      <div id="error" hidden>
+        <p class="error" id="texto-error" role="alert"></p>
+        <button type="button" id="reintentar">Reintentar</button>
+        <details>
+          <summary>Ver el detalle (para soporte)</summary>
+          <pre id="salida"></pre>
+        </details>
+      </div>
+    </main>
+  </body>
+</html>
