@@ -57,6 +57,17 @@ export function venta(v) {
     emision_en_curso: v.emision_en_curso_id
       ? { id: numero(v.emision_en_curso_id), estado: v.emision_en_curso_estado }
       : null,
+    // Transferencia de una empresa (migración 72): razón social y CUIT de la empresa que eligió o
+    // creó el cajero, y el cliente de facturación con ese CUIT si ya existe (cliente_id).
+    cliente_transferencia: v.cliente_transferencia ?? null,
+    empresa: v.empresa_id
+      ? {
+          id: numero(v.empresa_id),
+          razon_social: v.empresa_razon_social,
+          cuit: v.empresa_cuit,
+          cliente_id: numero(v.empresa_cliente_id),
+        }
+      : null,
   };
 }
 

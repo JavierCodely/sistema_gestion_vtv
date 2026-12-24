@@ -684,6 +684,43 @@ describe("configuración, mapeos y seguridad", () => {
     assert.equal(v.factura.numero_formateado, "00003-00000012");
     assert.equal(v.nc, null);
     assert.equal(v.vendedor_nombre, "Ana");
+    assert.equal(v.empresa, null);
+    assert.equal(v.cliente_transferencia, null);
+  });
+
+  test("Venta de una empresa: razón social, CUIT y su cliente de facturación (migración 72)", () => {
+    const base = { id: "8", precio: "1000.00", medio: "transferencia" };
+    const conCliente = venta({
+      ...base,
+      cliente_transferencia: "empresa",
+      empresa_id: "3",
+      empresa_razon_social: "Transportes del Sur SA",
+      empresa_cuit: "30711111111",
+      empresa_cliente_id: "12",
+    });
+    assert.equal(conCliente.cliente_transferencia, "empresa");
+    assert.deepEqual(conCliente.empresa, {
+      id: 3,
+      razon_social: "Transportes del Sur SA",
+      cuit: "30711111111",
+      cliente_id: 12,
+    });
+    const sinCliente = venta({
+      ...base,
+      cliente_transferencia: "empresa",
+      empresa_id: 3,
+      empresa_razon_social: "X",
+      empresa_cuit: "30711111111",
+      empresa_cliente_id: null,
+    });
+    assert.equal(sinCliente.empresa.cliente_id, null);
+    const consumidor = venta({
+      ...base,
+      cliente_transferencia: "consumidor_final",
+      empresa_id: null,
+    });
+    assert.equal(consumidor.empresa, null);
+    assert.equal(consumidor.cliente_transferencia, "consumidor_final");
   });
 
   test("Emision y detalle: numero_formateado, receptor, ítems con servicio_nombre, asociada", () => {

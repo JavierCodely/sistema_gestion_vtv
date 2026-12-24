@@ -1,4 +1,5 @@
-/* Asistente / tutorial a pantalla completa. */
+/* Asistente / tutorial a pantalla completa (modo oscuro, como toda la app). Las ilustraciones y
+   capturas imitan las pantallas de ARCA: se muestran sobre blanco para que se lean igual. */
 body.tutorial-abierto {
   overflow: hidden;
 }
@@ -6,7 +7,8 @@ body.tutorial-abierto {
   position: fixed;
   inset: 0;
   z-index: 150;
-  background: var(--fondo, #f5f7fa);
+  background: var(--fondo, #0a0d12);
+  color: var(--texto, #e7ebf0);
   display: grid;
   grid-template-rows: auto auto 1fr auto;
 }
@@ -17,8 +19,8 @@ body.tutorial-abierto {
   align-items: center;
   justify-content: space-between;
   padding: 0.6rem 1rem;
-  background: #14532d;
-  color: #fff;
+  background: var(--superficie, #11161d);
+  border-bottom: 1px solid var(--borde, #253040);
 }
 .tutorial-botones {
   display: flex;
@@ -26,38 +28,39 @@ body.tutorial-abierto {
   flex-wrap: wrap;
 }
 .tutorial-progreso {
-  padding: 0.6rem 1rem 0;
+  padding: 0.7rem 1rem 0;
 }
 .barra-progreso {
-  height: 12px;
-  background: #e5e7eb;
+  height: 8px;
+  background: var(--superficie-3, #1f2732);
   border-radius: 999px;
   overflow: hidden;
 }
 .barra-progreso .relleno {
   height: 100%;
-  background: var(--primario, #15803d);
+  background: linear-gradient(90deg, #15803d, var(--primario, #22c55e));
   transition: width 0.25s;
 }
 .texto-progreso {
   margin: 0.35rem 0 0;
-  color: var(--suave, #4b5563);
+  color: var(--suave, #9aa4b2);
   font-weight: 600;
+  font-size: 0.92rem;
 }
 .tutorial-cuerpo {
   display: flex;
   gap: 1rem;
   overflow: hidden;
-  padding: 0.5rem 1rem;
+  padding: 0.6rem 1rem;
   min-height: 0;
 }
 .tutorial-indice {
-  flex: 0 0 22rem;
+  flex: 0 0 21rem;
   overflow: auto;
-  background: #fff;
-  border: 1px solid var(--borde, #d1d5db);
-  border-radius: 10px;
-  padding: 0.75rem;
+  background: var(--superficie, #11161d);
+  border: 1px solid var(--borde, #253040);
+  border-radius: var(--radio, 12px);
+  padding: 0.75rem 0.9rem;
 }
 .tutorial-indice ol {
   padding-left: 1.2rem;
@@ -70,35 +73,39 @@ body.tutorial-abierto {
   padding: 0.2rem 0.1rem;
   text-align: left;
   cursor: pointer;
-  color: var(--texto, #111827);
+  color: var(--suave, #9aa4b2);
 }
 .enlace-paso:hover {
+  color: var(--texto, #e7ebf0);
   text-decoration: underline;
 }
 .enlace-paso.actual {
   font-weight: 800;
-  color: var(--primario-oscuro, #166534);
+  color: var(--primario-oscuro, #4ade80);
 }
 .tutorial-paso {
   flex: 1;
   overflow: auto;
-  background: #fff;
-  border: 1px solid var(--borde, #d1d5db);
-  border-radius: 10px;
+  background: var(--superficie, #11161d);
+  border: 1px solid var(--borde, #253040);
+  border-radius: var(--radio, 12px);
   padding: 1rem 1.25rem;
   min-width: 0;
 }
 .tutorial-paso .parte {
   margin: 0;
-  color: var(--suave, #4b5563);
+  color: var(--primario-oscuro, #4ade80);
   font-weight: 600;
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
 }
 .tutorial-paso h2 {
-  font-size: 1.6rem;
+  font-size: 1.55rem;
   margin: 0.2rem 0 0.75rem;
 }
 .tutorial-paso p {
-  font-size: 1.08rem;
+  font-size: 1.05rem;
   max-width: 60rem;
 }
 .tutorial-figura {
@@ -106,31 +113,31 @@ body.tutorial-abierto {
   width: 100%;
   max-width: 60rem;
   padding: 0;
-  border: 1px solid var(--borde, #d1d5db);
-  border-radius: 10px;
+  border: 1px solid var(--borde, #253040);
+  border-radius: var(--radio, 12px);
   background: #fff;
   cursor: zoom-in;
+  overflow: hidden;
 }
 .tutorial-figura svg,
 .tutorial-figura img {
   display: block;
   width: 100%;
   height: auto;
-  border-radius: 10px;
 }
 figure {
   margin: 1rem 0;
 }
 figcaption {
-  color: var(--suave, #4b5563);
-  font-size: 0.92rem;
-  margin-top: 0.3rem;
+  color: var(--suave, #9aa4b2);
+  font-size: 0.9rem;
+  margin-top: 0.35rem;
 }
 .tutorial-zoom {
   position: fixed;
   inset: 0;
   z-index: 160;
-  background: rgb(0 0 0 / 0.85);
+  background: rgb(0 0 0 / 0.88);
   display: grid;
   place-items: center;
   padding: 3.5rem 1rem 1rem;
@@ -162,20 +169,21 @@ figcaption {
 .comando pre {
   flex: 1 1 30rem;
   margin: 0;
-  background: #111827;
-  color: #d1fae5;
+  background: var(--campo, #0d1117);
+  border: 1px solid var(--borde, #253040);
+  color: #bbf7d0;
   padding: 0.75rem 1rem;
-  border-radius: 8px;
+  border-radius: var(--radio-chico, 8px);
   overflow-x: auto;
   white-space: pre-wrap;
   word-break: break-all;
 }
 .comando code {
-  font-family: Consolas, "Courier New", monospace;
-  font-size: 0.95rem;
+  font-family: "Cascadia Code", Consolas, "Courier New", monospace;
+  font-size: 0.92rem;
 }
 .copiado {
-  color: var(--primario-oscuro, #166534);
+  color: var(--primario-oscuro, #4ade80);
   font-weight: 600;
   align-self: center;
 }
@@ -183,7 +191,7 @@ figcaption {
   max-width: 60rem;
 }
 .checklist .opcion {
-  font-size: 1.05rem;
+  font-size: 1.02rem;
 }
 .tutorial-pie {
   display: flex;
@@ -191,13 +199,13 @@ figcaption {
   justify-content: space-between;
   gap: 0.75rem;
   padding: 0.6rem 1rem;
-  background: #fff;
-  border-top: 1px solid var(--borde, #d1d5db);
+  background: var(--superficie, #11161d);
+  border-top: 1px solid var(--borde, #253040);
 }
 .tutorial-aviso-guardado {
   margin: 0;
-  color: #92400e;
-  font-size: 0.92rem;
+  color: var(--amarillo-texto, #fcd34d);
+  font-size: 0.9rem;
   text-align: center;
 }
 @media (max-width: 800px) {

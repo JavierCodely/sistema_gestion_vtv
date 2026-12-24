@@ -149,7 +149,9 @@ Generar la clave, descargarla, subir el certificado y cambiar el ambiente quedan
 | `GET /api/tutorial` · `PUT /api/tutorial` | `{ paso, hechos, terminado }` | el progreso |
 | `GET /api/errores-arca` | — | `[{ codigo, titulo, explicacion, solucion }]` (tabla de errores comunes) |
 
-- `Venta = { id, fecha, creado_en, precio, servicio_nombre, patente, vendedor_id, vendedor_nombre, caja_nombre, medio, anulada, anulada_en, anulada_motivo, factura: null | Comprobante, nc: null | Comprobante, emision_en_curso: null | { id, estado } }` con
+- `Venta = { id, fecha, creado_en, precio, servicio_nombre, patente, vendedor_id, vendedor_nombre, caja_nombre, medio, anulada, anulada_en, anulada_motivo, factura: null | Comprobante, nc: null | Comprobante, emision_en_curso: null | { id, estado }, cliente_transferencia: null | "consumidor_final" | "empresa", empresa: null | { id, razon_social, cuit, cliente_id } }` con
+  `empresa` = la empresa de una transferencia (la que eligió o creó el cajero; migración 72) y
+  `cliente_id` = el cliente de facturación activo con ese CUIT, o `null` si todavía no está cargada, y
   `Comprobante = { tipo (código 1/6/3/8), clase ("A"|"B"), pto_vta, numero, numero_formateado, cae, cae_vto, fecha, neto, iva, emision_id }`.
 - `Emision = { id, tipo ("factura"|"nota_credito"), clase, cbte_tipo, estado, ambiente, cuit_emisor, pto_vta, numero, numero_formateado, fecha, total, neto, iva, cae, cae_vto, receptor: { doc_tipo, doc_nro, nombre, condicion_iva_id, condicion_iva, domicilio }, cliente_id, venta_ids, asociada_id, prueba, mensaje, errores, observaciones, explicacion, intentos, usuario_nombre, creado_en, actualizado_en }`
   (`errores`/`observaciones` = `[{ code, msg }]` tal cual ARCA; `explicacion` = texto simple de `server/arca/errores.js` cuando hubo error o mensaje, si no `null`).
@@ -223,9 +225,16 @@ distinguen en la constancia. Si ARCA falla o no encuentra el CUIT: 409 y se carg
   Verificar → Errores comunes, `GET /api/errores-arca`).
 
 ## Pantalla y teclado
-En la compu la app ocupa justo la ventana, sin scroll de página: las listas se desplazan en su
-propio recuadro (con el encabezado fijo), en Ventas el panel "Facturar" y su botón quedan siempre a
-la vista, y Configuración y Verificar están en pestañas. En el celular sigue el scroll normal.
+La app es **siempre en modo oscuro** (decisión 2026-12-23; `color-scheme: dark`, también en los
+campos nativos). El ticket impreso no cambia: tiene sus propios estilos (`ticket.js`) y sale en
+blanco, y el logo y las ilustraciones del tutorial se muestran sobre blanco.
+
+En la compu la app ocupa justo la ventana, sin scroll de página: el menú es una **columna fija a la
+izquierda** (marca, modo homologación/producción, pantallas con íconos, Tutorial y el usuario abajo),
+las listas se desplazan en su propio recuadro (con el encabezado fijo), en Ventas el panel "Facturar"
+y su botón quedan siempre a la vista, y Configuración y Verificar están en pestañas. En el celular el
+menú va arriba (se desplaza de costado) y sigue el scroll normal. Todo es CSS (`public/estilos.css`):
+los íconos del menú salen de `data-ruta`, sin cambiar el HTML de las pantallas.
 
 | Teclas | Qué hacen |
 |---|---|
