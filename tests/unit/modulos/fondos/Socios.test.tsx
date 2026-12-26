@@ -2,7 +2,12 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { authDePrueba, perfilDePrueba, renderRuta } from "@tests/soporte/render";
-import { argumentosDe, reiniciarSupabaseFalso, responder } from "@tests/soporte/supabase-falso";
+import {
+  argumentosDe,
+  llamadas,
+  reiniciarSupabaseFalso,
+  responder,
+} from "@tests/soporte/supabase-falso";
 
 vi.mock("@/compartido/lib/supabase", async () => ({
   supabase: (await import("@tests/soporte/supabase-falso")).supabaseFalso,
@@ -19,7 +24,44 @@ beforeEach(() => {
       { id: 8, nombre: "Beto Gómez", activo: false, saldo_efectivo: 0 },
     ],
   });
+  responder("v_turnos", "select", { data: [] });
 });
+
+/** Un turno de `v_turnos` con las columnas de "Turnos por socio" (los montos los calcula la BD). */
+function turno(parcial: Record<string, unknown>) {
+  return {
+    id: 31,
+    caja_nombre: "Caja 1",
+    socio_id: 7,
+    socio_nombre: "Ana Pérez",
+    fecha_apertura: "2026-12-20",
+    abierto_en: "2026-12-20T11:00:00Z",
+    cerrado_en: "2026-12-20T20:00:00Z",
+    abierto: false,
+    efectivo_inicial: 5000,
+    efectivo_en_caja: 34500,
+    efectivo_esperado: 35000,
+    efectivo_contado: 34500,
+    diferencia_cierre: -500,
+    ventas_qr: 20000,
+    total_qr: 20000,
+    qr_contado: 21000,
+    diferencia_qr: 1000,
+    ventas_transferencia: 15000,
+    ventas_transferencia_pendiente: 12100,
+    total_transferencia: 15000,
+    total_transferencia_pendiente: 12100,
+    gastos_total: 3500,
+    gastos_efectivo: 2000,
+    ...parcial,
+  };
+}
+
+/** Filtros de la última consulta a `v_turnos`. */
+function filtrosTurnos() {
+  const llamada = llamadas.findLast((l) => l.tabla === "v_turnos");
+  return llamada?.cadena.map((c) => [c.metodo, ...c.argumentos]) ?? [];
+}
 
 describe("Socios (admin, migración 74)", () => {
   it("lista los socios con su efectivo y si están activos; el nombre lleva a su fondo", async () => {
@@ -74,6 +116,116 @@ describe("Socios (admin, migración 74)", () => {
     await waitFor(() => {
       expect(argumentosDe("socios", "update")).toEqual([{ activo: false }]);
     });
+  });
+
+  it("turnos por socio: cómo cerró cada turno en efectivo (contado), QR/Móvil y transferencia", async () => {
+    responder("v_turnos", "select", {
+      data: [
+        turno({}),
+        turno({
+          id: 32,
+          caja_nombre: "Caja 2",
+          socio_id: 8,
+          socio_nombre: "Beto Gómez",
+          efectivo_contado: 10000,
+          efectivo_esperado: 10000,
+          diferencia_cierre: 0,
+          qr_contado: 0,
+          total_qr: 0,
+          diferencia_qr: 0,
+          total_transferencia_pendiente: 0,
+          gastos_total: 0,
+          gastos_efectivo: 0,
+        }),
+      ],
+    });
+    renderRuta("/admin/socios", admin);
+    const fila = await screen.findByTestId("turno-socio-31");
+    expect(within(fila).getByRole("link", { name: "Caja 1 · turno #31" })).toHaveAttribute(
+      "href",
+      "/admin/ventas/turnos/31",
+    );
+    expect(fila).toHaveTextContent("Ana Pérez");
+    expect(within(fila).getAllByRole("cell")[0]).toHaveTextContent("20/12/2026");
+    expect(normal(screen.getByTestId("turno-socio-contado-31").textContent)).toContain(
+      "$ 34.500,00",
+    );
+    expect(normal(screen.getByTestId("turno-socio-diferencia-31").textContent)).toBe(
+      "Faltan $ 500,00",
+    );
+    expect(normal(screen.getByTestId("turno-socio-diferencia-qr-31").textContent)).toBe(
+      "Sobran $ 1.000,00",
+    );
+    expect(normal(screen.getByTestId("turno-socio-transferencia-31").textContent)).toBe(
+      "$ 15.000,00Pendiente $ 12.100,00",
+    );
+    expect(normal(screen.getByTestId("turno-socio-gastos-31").textContent)).toBe(
+      "$ 3.500,00En efectivo $ 2.000,00",
+    );
+    expect(screen.getByTestId("turno-socio-32")).toHaveTextContent("Beto Gómez");
+    expect(normal(screen.getByTestId("turno-socio-gastos-32").textContent)).toBe("$ 0,00");
+    expect(screen.getByTestId("turno-socio-diferencia-32")).toHaveTextContent("Cuadra");
+    expect(screen.getByTestId("turno-socio-transferencia-32")).not.toHaveTextContent("Pendiente");
+    // Todos los socios (sin los turnos anteriores a los socios) y el mes actual por fecha de apertura
+    const filtros = filtrosTurnos();
+    expect(filtros).toContainEqual(["not", "socio_id", "is", null]);
+    expect(filtros.some(([m, c]) => m === "gte" && c === "fecha_apertura")).toBe(true);
+    expect(filtros.some(([m, c]) => m === "lte" && c === "fecha_apertura")).toBe(true);
+  });
+
+  it("un turno abierto muestra lo de ahora (en vivo) y todavía no tiene conteo", async () => {
+    responder("v_turnos", "select", {
+      data: [
+        turno({
+          abierto: true,
+          cerrado_en: null,
+          efectivo_esperado: null,
+          efectivo_contado: null,
+          diferencia_cierre: null,
+          qr_contado: null,
+          diferencia_qr: null,
+          total_qr: null,
+          total_transferencia: null,
+          total_transferencia_pendiente: null,
+          ventas_qr: 4000,
+        }),
+      ],
+    });
+    renderRuta("/admin/socios", admin);
+    const fila = await screen.findByTestId("turno-socio-31");
+    expect(within(fila).getByText("Abierto")).toBeInTheDocument();
+    expect(normal(fila.textContent)).toContain("$ 34.500,00en vivo");
+    expect(normal(fila.textContent)).toContain("$ 4.000,00en vivo");
+    expect(screen.getByTestId("turno-socio-diferencia-31")).toHaveTextContent("—");
+  });
+
+  it("un cierre anterior al conteo dice 'Sin conteo'", async () => {
+    responder("v_turnos", "select", {
+      data: [
+        turno({
+          efectivo_contado: null,
+          diferencia_cierre: null,
+          qr_contado: null,
+          diferencia_qr: null,
+        }),
+      ],
+    });
+    renderRuta("/admin/socios", admin);
+    expect(await screen.findByTestId("turno-socio-diferencia-31")).toHaveTextContent("Sin conteo");
+    expect(screen.getByTestId("turno-socio-diferencia-qr-31")).toHaveTextContent("Sin conteo");
+  });
+
+  it("filtra los turnos por socio", async () => {
+    renderRuta("/admin/socios", admin);
+    expect(
+      await screen.findByText("No hay turnos de los socios en este período."),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("combobox", { name: "Socio" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Beto Gómez" }));
+    expect(
+      await screen.findByText("No hay turnos de este socio en este período."),
+    ).toBeInTheDocument();
+    expect(filtrosTurnos()).toContainEqual(["eq", "socio_id", 8]);
   });
 
   it("un cajero no llega a la pantalla", async () => {

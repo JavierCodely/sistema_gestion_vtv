@@ -8,6 +8,7 @@ import {
   ingresar,
   ingresarEfectivo,
   irAlFondoDelSocio,
+  SOCIO_SEED,
   trabajarEnCaja,
   unico,
   venderEnCaja,
@@ -311,6 +312,17 @@ test("turno completo: el admin abre la caja con efectivo inicial, el cajero vend
     .filter({ hasText: "Sobrante de QR/Móvil" })
     .filter({ hasText: caja });
   await expect(sobranteQr).toContainText("1.000,00");
+
+  // --- Socios › Turnos por socio: el turno con lo contado y las diferencias (mes actual, todos)
+  await page.goto("/admin/socios");
+  const turnoSocio = page
+    .getByTestId("turnos-socios-tabla")
+    .getByRole("row")
+    .filter({ hasText: caja });
+  await expect(turnoSocio).toContainText(SOCIO_SEED);
+  await expect(turnoSocio).toContainText(/34\.500,00/);
+  await expect(turnoSocio).toContainText(/Faltan \$\s?500,00/);
+  await expect(turnoSocio).toContainText(/Sobran \$\s?1\.000,00/);
 
   // --- La caja se vuelve a abrir; el admin la cierra mientras el cajero trabaja en ella
   await abrirTurnoComoAdmin(page, { caja, efectivo: "5.000" });
