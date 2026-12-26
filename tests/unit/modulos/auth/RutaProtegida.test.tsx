@@ -21,6 +21,9 @@ beforeEach(() => {
   // Sin cajas abiertas (la caja muestra la espera) y sin turnos abiertos (barra del admin).
   responder("v_turnos_abiertos", "select", { data: [] });
   responder("v_turnos", "select", { data: [] });
+  responder("socios", "select", {
+    data: [{ id: 7, nombre: "Ana Pérez", activo: true, saldo_efectivo: 100000 }],
+  });
   responderRpc("cajas_para_turno", { data: [] });
 });
 

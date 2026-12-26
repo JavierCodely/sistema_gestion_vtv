@@ -8,9 +8,13 @@ import { useCategoriasGasto, useGastos, type Gasto } from "../api/consultas";
 import { CategoriasGasto } from "../componentes/CategoriasGasto";
 import { DialogoAnularGasto } from "../componentes/DialogoAnularGasto";
 import { DialogoGasto } from "../componentes/DialogoGasto";
+import { GastosPorSocio } from "../componentes/GastosPorSocio";
 import { TablaGastos } from "../componentes/TablaGastos";
 
-/** Gastos del negocio (admin): carga sin turno, corrección, anulación y categorías. */
+/**
+ * Gastos del negocio (admin): carga sin turno, corrección, anulación, los gastos de cada socio
+ * (migración 74) y categorías.
+ */
 export function Gastos() {
   const gastos = useGastos();
   const categorias = useCategoriasGasto();
@@ -100,6 +104,8 @@ export function Gastos() {
         )}
       </section>
 
+      <GastosPorSocio />
+
       <section aria-labelledby="titulo-categorias" className="flex flex-col gap-3">
         <h2 id="titulo-categorias" className="text-lg font-semibold">
           Categorías
@@ -110,7 +116,7 @@ export function Gastos() {
       {cargando && (
         <DialogoGasto
           soloCaja={false}
-          descripcion="Se registra a tu nombre y no queda en ningún turno. Si es en efectivo, sale de la caja de cambio."
+          descripcion="Se registra a tu nombre, no queda en ningún turno y es del fondo general. Si es en efectivo, sale de la caja de cambio."
           onCerrar={() => {
             setCargando(false);
           }}
@@ -122,7 +128,7 @@ export function Gastos() {
           gasto={corrigiendo}
           descripcion={
             corrigiendo.medio === "efectivo"
-              ? "El original queda tachado con el motivo y se registra el corregido con la misma fecha. El efectivo vuelve y se paga de nuevo con la caja del turno si sigue abierto, o con la caja de cambio."
+              ? "El original queda tachado con el motivo y se registra el corregido con la misma fecha. El efectivo vuelve y se paga de nuevo con la caja del turno si sigue abierto o, si ya cerró, con el efectivo del socio del turno (sin turno, la caja de cambio)."
               : "El original queda tachado con el motivo y se registra el corregido con la misma fecha."
           }
           onCerrar={() => {

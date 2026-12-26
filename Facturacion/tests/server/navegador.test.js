@@ -109,14 +109,16 @@ describe("teclado", () => {
     try {
       await ingresar(pagina);
       await pagina.keyboard.press("Alt+2");
+      await pagina.waitForURL(/#\/empresas$/);
+      await pagina.keyboard.press("Alt+3");
       await pagina.waitForURL(/#\/clientes$/);
-      await pagina.keyboard.press("Alt+7");
+      await pagina.keyboard.press("Alt+8");
       await pagina.waitForURL(/#\/verificar$/);
       const menu = pagina.locator("[data-menu] a");
       assert.equal(await menu.nth(0).getAttribute("aria-keyshortcuts"), "Alt+1");
       await menu.nth(0).focus();
       await pagina.keyboard.press("ArrowRight");
-      assert.equal(await pagina.evaluate(() => document.activeElement.dataset.ruta), "clientes");
+      assert.equal(await pagina.evaluate(() => document.activeElement.dataset.ruta), "empresas");
       await pagina.keyboard.press("ArrowLeft");
       await pagina.keyboard.press("ArrowLeft");
       // Da la vuelta: del primero al último (el botón Tutorial).

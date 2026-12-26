@@ -176,14 +176,14 @@ select results_eq(
   format('values (%s::bigint, %s::bigint, %L::uuid)', :turno, :caja, :'cajero'),
   'el corregido queda en el mismo turno, caja y a nombre de quien lo cargó');
 
--- Turno cerrado: la corrección va contra la caja de cambio -----------------------------------------------
+-- Turno cerrado: la corrección va contra el efectivo del socio del turno (migración 74) -----------------------------------------------
 select pg_temp.como(:'admin');
 select cerrar_turno(:turno, efectivo_en_caja_de_turno(:turno), (select ventas_qr from v_turnos where id = :turno), null);
-select saldo as saldo_cierre from caja_efectivo \gset
+select saldo_efectivo as saldo_cierre from socios where id = :socio \gset
 select (corregir_gasto(:gt2, :papeleria, 400, 'efectivo', 'Dos resmas', 'Descuento')).id as gt3 \gset
 reset role;
-select is((select saldo from caja_efectivo), :saldo_cierre::numeric + 50,
-  'con el turno cerrado: vuelven 450 a la caja de cambio y salen 400');
+select is((select saldo_efectivo from socios where id = :socio), :saldo_cierre::numeric + 50,
+  'con el turno cerrado: vuelven 450 al socio y salen 400');
 select is((select turno_id from gastos where id = :gt3), :turno::bigint,
   'el corregido sigue siendo de ese turno (historia)');
 

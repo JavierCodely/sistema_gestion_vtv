@@ -138,7 +138,9 @@ Generar la clave, descargarla, subir el certificado y cambiar el ambiente quedan
 | `GET /api/log/vivo` | — (solo admin) | `text/event-stream`: una línea `data: {json}` por evento desde que se abre (nada de antes, nada guardado; `: latido` cada 20 s). Evento: `{ id, hora, tipo: "inicio"\|"arca"\|"api"\|"servidor", nivel: "info"\|"error", titulo, … }`; `arca` suma `operacion, ambiente, cuit, origen, usuario, emision_id, duracion_ms, pedido, respuesta, error` (`pedido`/`respuesta` = `{ texto, cortado }`, sin PEM, token ni sign); `api` suma `ruta, status, duracion_ms, usuario, mensaje` |
 | `POST /api/conexion/probar` | — (solo admin; 409 sin CUIT o sin certificado vigente del CUIT) | `{ ambiente, autenticacion: { ok, detalle, solucion? }, puntos_venta: [{ nro, tipo, habilitado, motivo }], punto_sugerido, aviso_puntos, emisor: { razon_social, domicilio, condicion_iva_id, condicion_iva } \| null, aviso_emisor }` (solo lee ARCA; no guarda nada) |
 | `GET /api/vendedores` | — | `[{ id, nombre }]` |
-| `GET /api/ventas` | `?estado=sin_facturar\|facturadas\|nc_pendiente&desde=AAAA-MM-DD&hasta=&vendedor=&cursor=` | `{ ventas: [Venta], siguiente: cursor \| null }` |
+| `GET /api/ventas` | `?estado=sin_facturar\|facturadas\|nc_pendiente&desde=AAAA-MM-DD&hasta=&vendedor=&empresa=&cursor=` | `{ ventas: [Venta], siguiente: cursor \| null }` (cada venta trae `empresa` y `factura_a`: `{ id, numero, depositada }` o null) |
+| `GET /api/empresas` | `?buscar=` | `{ empresas: [Empresa] }`: `{ id, razon_social, cuit, activa, cliente_id, sin_facturar: { cantidad, total }, pendientes: { cantidad, total }, facturas_cantidad, ultima_venta, facturas: null }` (migración 73) |
+| `GET /api/empresas/:id` | — | `Empresa` con `facturas`: `[{ id, numero, fecha, total, pendiente, cantidad_ventas, estado, depositada_en, emitida_en_arca, homologacion }]` (404 si no existe) |
 | `POST /api/ventas/total` | `{ venta_ids }` | `{ cantidad, total, neto, iva }` |
 | `GET /api/clientes` | `?buscar=&cursor=` | `{ clientes: [Cliente], siguiente }` |
 | `POST /api/clientes` · `PUT /api/clientes/:id` | `{ nombre, doc_tipo: 80\|96, doc_nro, condicion_iva_id, domicilio, email }` | `Cliente` |
@@ -242,7 +244,7 @@ los íconos del menú salen de `data-ruta`, sin cambiar el HTML de las pantallas
 
 | Teclas | Qué hacen |
 |---|---|
-| **Alt+1 … Alt+8** | Ir a cada pantalla del menú, en orden (Ventas, Clientes, Historial, …) |
+| **Alt+1 … Alt+9** | Ir a cada pantalla del menú, en orden (Ventas, Empresas, Clientes, Historial, …) |
 | **← / →** | Moverse por el menú, por las pestañas y por "Comprobantes / Ventas facturadas" |
 | **↑ / ↓** | Fila anterior o siguiente de cualquier lista o tabla (Tab entra a la lista en una sola fila) |
 | **Inicio / Fin**, **RePág / AvPág** | Primera o última fila; de a 10 filas |

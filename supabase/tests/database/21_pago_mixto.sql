@@ -136,16 +136,16 @@ select is((select row(cantidad_ventas, total_efectivo, total_qr, efectivo_cierre
            from turnos where id = :turno),
   row(2, 1000.00, 39000.00, 1100.00)::text, 'las fotos del cierre reparten por las partes');
 select is((select monto from movimientos_efectivo where turno_id = :turno and tipo = 'cierre_turno'), 1100.00::numeric,
-  'al cerrar vuelve a la caja de cambio solo el efectivo');
+  'al cerrar vuelve al socio solo el efectivo');
 
--- Anular con el turno cerrado: la parte en efectivo sale de la caja de cambio -----------------------
-select saldo as saldo_antes from caja_efectivo \gset
+-- Anular con el turno cerrado: la parte en efectivo sale del efectivo del socio -----------------------
+select saldo_efectivo as saldo_antes from socios where id = :socio \gset
 select pg_temp.como(:'admin');
 select anular_venta(:triple, 'Cliente devolvió');
 reset role;
 select is((select row(tipo::text, monto)::text from movimientos_efectivo where venta_id = :triple),
-  row('anulacion_venta', -1000.00)::text, 'con el turno cerrado sale de la caja de cambio solo la parte en efectivo');
-select is((select saldo from caja_efectivo), :saldo_antes::numeric - 1000, 'el saldo de la caja de cambio baja eso');
+  row('anulacion_venta', -1000.00)::text, 'con el turno cerrado sale del socio solo la parte en efectivo');
+select is((select saldo_efectivo from socios where id = :socio), :saldo_antes::numeric - 1000, 'el efectivo del socio baja eso');
 
 -- El admin atendiendo una caja también cobra mixto ---------------------------------------------------
 select pg_temp.abrir_turno_para(:'admin', :'admin', :caja3, 100) as turno_admin \gset

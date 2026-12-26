@@ -1,6 +1,6 @@
 
   -- Reinicia los datos (ventas, turnos, gastos, Fondos…) sin tocar el esquema ni los usuarios.
-  -- Requiere las migraciones hasta la 65 (facturas A de empresas). Ver LEEME.md.
+  -- Requiere las migraciones hasta la 74 (socios y fondos por socio). Ver LEEME.md.
   -- Los archivos de las facturas A y sus comprobantes (Storage, bucket facturas-a) no se borran desde SQL:
   -- si hace falta, borralos en Storage → facturas-a.
   begin;
@@ -8,7 +8,7 @@
   do $$
   declare
     v_confirmacion            text    := 'NO';                       -- <<< escribí exactamente: EMPEZAR DE CERO
-    v_borrar_catalogo         boolean := true;                       -- <<< false = conservar cajas, servicios, certificados (también los condicionales), descuentos, impuestos, empresas
+    v_borrar_catalogo         boolean := true;                       -- <<< false = conservar cajas, servicios, certificados (también los condicionales), descuentos, impuestos, empresas, socios (con su efectivo en $ 0)
     v_borrar_categorias_gasto boolean := true;                       -- <<< false = conservar los rubros y subcategorías de gasto
     v_borrar_facturas_reales  text    := 'NO';                       -- <<< solo si hay facturas reales: BORRAR FACTURAS REALES
 
@@ -46,14 +46,14 @@
       || 'public.gastos, '
         -- Certificados: compras y kardex (stock)
       || 'public.compras_certificado, public.movimientos_certificado, '
-        -- Fondos: caja de cambio y manuales de transferencia
-      || 'public.movimientos_efectivo, public.movimientos_fondos, '
+        -- Fondos: caja de cambio, manuales de transferencia y traspasos con los socios (migración 74)
+      || 'public.movimientos_efectivo, public.movimientos_fondos, public.traspasos_fondos, '
         -- Turnos y alertas
       || 'public.turnos, public.alertas';
     if v_borrar_catalogo then
       v_tablas := v_tablas || ', public.impuesto_servicios, public.impuestos, '
               || 'public.descuento_servicios, public.descuentos, public.certificado_destinos, public.certificados, '
-              || 'public.facturacion_clientes, public.empresas, '
+              || 'public.facturacion_clientes, public.empresas, public.socios, '
               || 'public.servicios, public.categorias_servicio, public.cajas';
     end if;
     if v_borrar_categorias_gasto then
@@ -91,8 +91,9 @@
       end loop;
     end if;
 
-    -- Caja de cambio en $ 0 (fila única).
+    -- Caja de cambio en $ 0 (fila única) y, si se conservan los socios, su efectivo también.
     update public.caja_efectivo set saldo = 0, actualizado_en = now() where id = 1;
+    update public.socios set saldo_efectivo = 0 where id is not null;
 
     -- Certificados conservados: sin compras ni ventas, el stock y el costo vuelven a 0.
     if not v_borrar_catalogo then

@@ -33,7 +33,7 @@ const ERROR_CAJA_ABIERTA = "No se pudieron leer las cajas abiertas. Recargá la 
  */
 export type TurnoAbiertoResumen = Pick<
   Database["public"]["Views"]["v_turnos"]["Row"],
-  "id" | "caja_nombre" | "abierto_en" | "atendido_por"
+  "id" | "caja_nombre" | "socio_nombre" | "abierto_en" | "atendido_por"
 >;
 
 /**
@@ -288,7 +288,7 @@ export function useTurnosAbiertos() {
     queryFn: async (): Promise<TurnoAbiertoResumen[]> => {
       const { data, error } = await supabase
         .from("v_turnos")
-        .select("id, caja_nombre, abierto_en, atendido_por")
+        .select("id, caja_nombre, socio_nombre, abierto_en, atendido_por")
         .eq("abierto", true)
         .order("abierto_en", { ascending: true });
       if (error) throw error;
@@ -772,15 +772,16 @@ function useInvalidarVenta() {
 }
 
 /**
- * Solo admin (lo controla la RPC). El turno es de la caja (no se elige quién atiende): el efectivo
- * inicial sale de la caja de cambio.
+ * Solo admin (lo controla la RPC). El turno es de la caja (no se elige quién atiende) y su plata va al
+ * socio elegido (migración 74): el efectivo inicial sale del efectivo de ese socio.
  */
 export function useAbrirTurno() {
   const invalidar = useInvalidarCaja();
   return useMutation({
-    mutationFn: async ({ cajaId, efectivoInicial }: DatosAperturaTurno) => {
+    mutationFn: async ({ cajaId, socioId, efectivoInicial }: DatosAperturaTurno) => {
       const { data, error } = await supabase.rpc("abrir_turno", {
         p_caja_id: cajaId,
+        p_socio_id: socioId,
         p_efectivo_inicial: efectivoInicial,
       });
       if (error) throw error;

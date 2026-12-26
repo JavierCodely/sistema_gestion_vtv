@@ -51,7 +51,7 @@ select is(
 select is(
   (select count(*)::int from pg_proc p where p.pronamespace = 'public'::regnamespace
      and p.proname like '\_facturacion\_%' and has_function_privilege('facturacion_app', p.oid, 'execute')),
-  25, 'facturacion_app ejecuta las 25 RPC de la app de facturación');
+  26, 'facturacion_app ejecuta las 26 RPC de la app de facturación');
 select ok(not has_function_privilege('facturacion_app', 'public._facturacion_enviando(bigint)', 'execute')
       and not has_function_privilege('facturacion_app', 'public._facturacion_config_lista()', 'execute')
       and not has_function_privilege('service_role', 'public._facturacion_enviando(bigint)', 'execute'),

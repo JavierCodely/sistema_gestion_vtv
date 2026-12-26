@@ -33,6 +33,7 @@ const gasto = (cambios: Partial<Gasto> = {}): Gasto => ({
   fecha: "2026-11-03T13:00:00-03:00",
   turno_id: null,
   caja_nombre: null,
+  socio_nombre: null,
   usuario_nombre: "Ana Admin",
   concepto: "Viejos",
   detalle: "Varios",

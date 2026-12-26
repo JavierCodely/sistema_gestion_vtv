@@ -12,6 +12,7 @@ import { existeCaptura } from "./tutorial/capturas.js";
 import * as login from "./pantallas/login.js";
 import * as ventas from "./pantallas/ventas.js";
 import * as clientes from "./pantallas/clientes.js";
+import * as empresas from "./pantallas/empresas.js";
 import * as historial from "./pantallas/historial.js";
 import * as notas from "./pantallas/notas-credito.js";
 import * as configuracion from "./pantallas/configuracion.js";
@@ -22,6 +23,7 @@ import * as verificar from "./pantallas/verificar.js";
 /** Pantallas del menú: ruta → módulo, título y sección del tutorial que abre su "?". */
 export const PANTALLAS = {
   ventas: { modulo: ventas, titulo: "Ventas", ayuda: "uso-facturar" },
+  empresas: { modulo: empresas, titulo: "Empresas", ayuda: "uso-facturar" },
   clientes: { modulo: clientes, titulo: "Clientes", ayuda: "uso-cliente" },
   historial: { modulo: historial, titulo: "Historial", ayuda: "uso-reimprimir" },
   notas: { modulo: notas, titulo: "Notas de crédito", ayuda: "uso-nota-credito" },
@@ -62,6 +64,10 @@ const ctx = {
   },
   irA(ruta) {
     location.hash = `#/${ruta}`;
+  },
+  /** Un parámetro de la ruta actual (#/ventas?empresa=3 → parametro("empresa") = "3"). */
+  parametro(nombre) {
+    return new URLSearchParams(location.hash.split("?")[1] ?? "").get(nombre);
   },
   ayuda(seccion) {
     asistente?.abrir({ seccion });

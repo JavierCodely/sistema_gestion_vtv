@@ -68,6 +68,50 @@ export function venta(v) {
           cliente_id: numero(v.empresa_cliente_id),
         }
       : null,
+    // La factura A del administrador donde está la venta (migración 73): la crea sola la base al
+    // autorizarse la factura de una empresa, y ahí el administrador marca el depósito.
+    factura_a: v.factura_a_id
+      ? {
+          id: numero(v.factura_a_id),
+          numero: v.factura_a_numero ?? null,
+          depositada: Boolean(v.factura_a_depositada),
+        }
+      : null,
+  };
+}
+
+/** Factura A de una empresa, del jsonb `facturas` de _facturacion_empresas (migración 73). */
+function facturaDeEmpresa(f) {
+  return {
+    id: numero(f.id),
+    numero: f.numero ?? null,
+    fecha: f.fecha,
+    total: numero(f.total),
+    pendiente: numero(f.pendiente),
+    cantidad_ventas: numero(f.cantidad_ventas),
+    estado: f.estado,
+    depositada_en: f.depositada_en ?? null,
+    emitida_en_arca: f.emision_id != null,
+    homologacion: f.emision_ambiente === "homologacion",
+  };
+}
+
+/** Empresa con su estado de facturación y cobro (_facturacion_empresas, migración 73). */
+export function empresa(e) {
+  return {
+    id: numero(e.id),
+    razon_social: e.razon_social,
+    cuit: e.cuit,
+    activa: Boolean(e.activa),
+    cliente_id: numero(e.cliente_id),
+    sin_facturar: {
+      cantidad: numero(e.sin_facturar_cantidad),
+      total: numero(e.sin_facturar_total),
+    },
+    pendientes: { cantidad: numero(e.pendientes_cantidad), total: numero(e.pendientes_total) },
+    facturas_cantidad: numero(e.facturas_cantidad),
+    ultima_venta: e.ultima_venta ?? null,
+    facturas: Array.isArray(e.facturas) ? e.facturas.map(facturaDeEmpresa) : null,
   };
 }
 

@@ -34,7 +34,7 @@ reset role;
 select is((select cerrado_en from turnos where id = :turno), null, 'tras los rechazos el turno sigue abierto');
 
 -- Faltante: contó 19.600 de 20.100.
-select saldo as saldo_antes from caja_efectivo \gset
+select saldo_efectivo as saldo_antes from socios where id = :socio \gset
 select pg_temp.como(:'admin');
 select lives_ok(format('select cerrar_turno(%s, 19600, 0, %L)', :turno, 'Faltan 500'),
   'el admin cierra con el conteo');
@@ -47,8 +47,8 @@ select is(efectivo_en_caja, 19600.00::numeric, 'el efectivo devuelto es lo conta
 reset role;
 select is((select efectivo_cierre from turnos where id = :turno), 19600.00::numeric,
   'efectivo_cierre = lo contado');
-select is((select saldo from caja_efectivo), :saldo_antes + 19600.00,
-  'a la caja de cambio queda lo contado, no lo esperado');
+select is((select saldo_efectivo from socios where id = :socio), :saldo_antes + 19600.00,
+  'al efectivo del socio del turno va lo contado, no lo esperado');
 -- Migración 58: el cierre entra por lo esperado y el faltante sale como movimiento propio.
 select is((select array_agg(row(tipo, monto, nota)::text order by id) from movimientos_efectivo
            where turno_id = :turno and tipo in ('cierre_turno', 'faltante_cierre', 'sobrante_cierre')),
@@ -64,16 +64,16 @@ select is((select array_agg(row(origen, sentido, descripcion, monto)::text order
         row('faltante_cierre', 'egreso', 'Faltante de caja', -500.00)::text],
   'Fondos muestra el faltante de caja como egreso aparte');
 select is((select ingresos - egresos from resumen_fondos(fecha_local(now()), fecha_local(now()))
-           where cuenta = 'efectivo')
+           where cuenta = 'efectivo' and socio_id = :socio)
           - (select coalesce(sum(monto), 0) from v_movimientos_fondos
-             where cuenta = 'efectivo' and fecha_local = fecha_local(now())),
+             where cuenta = 'efectivo' and socio_id = :socio and fecha_local = fecha_local(now())),
   0.00::numeric, 'resumen_fondos suma el faltante (neto = suma del libro)');
 reset role;
 
 -- Sobrante: contó 150,50 de 100.
 select pg_temp.abrir_turno_para(:'admin', :'cajero', :caja, 100) as turno2 \gset
 reset role;
-select saldo as saldo_antes2 from caja_efectivo \gset
+select saldo_efectivo as saldo_antes2 from socios where id = :socio \gset
 select pg_temp.como(:'admin');
 select cerrar_turno(:turno2, 150.5, (select ventas_qr from v_turnos where id = :turno2));
 reset role;
@@ -82,7 +82,7 @@ select is((select array_agg(row(tipo, monto)::text order by id) from movimientos
            where turno_id = :turno2 and tipo in ('cierre_turno', 'faltante_cierre', 'sobrante_cierre')),
   array[row('cierre_turno', 100.00)::text, row('sobrante_cierre', 50.50)::text],
   'el sobrante entra como movimiento propio');
-select is((select saldo from caja_efectivo), :saldo_antes2 + 150.50, 'y la caja de cambio suma lo contado');
+select is((select saldo_efectivo from socios where id = :socio), :saldo_antes2 + 150.50, 'y el efectivo del socio suma lo contado');
 select pg_temp.como(:'admin');
 select is((select row(sentido, descripcion)::text from v_movimientos_fondos
            where cuenta = 'efectivo' and turno_id = :turno2 and origen = 'sobrante_cierre'),
@@ -101,10 +101,10 @@ select is((select array_agg(row(tipo, nota)::text) from movimientos_efectivo
   array[row('cierre_turno', format('Cierre del turno #%s', :turno3))::text],
   'sin diferencia, solo el cierre');
 
--- Cajón vacío: contó 0. Entra lo esperado y sale todo como faltante (la caja de cambio no cambia).
+-- Cajón vacío: contó 0. Entra lo esperado y sale todo como faltante (el efectivo del socio no cambia).
 select pg_temp.abrir_turno_para(:'admin', :'cajero', :caja, 100) as turno4 \gset
 reset role;
-select saldo as saldo_antes4 from caja_efectivo \gset
+select saldo_efectivo as saldo_antes4 from socios where id = :socio \gset
 select pg_temp.como(:'admin');
 select lives_ok(format('select cerrar_turno(%s, 0, 0)', :turno4), 'se puede cerrar con el cajón vacío');
 reset role;
@@ -113,7 +113,7 @@ select is((select array_agg(row(tipo, monto)::text order by id) from movimientos
            where turno_id = :turno4 and tipo in ('cierre_turno', 'faltante_cierre', 'sobrante_cierre')),
   array[row('cierre_turno', 100.00)::text, row('faltante_cierre', -100.00)::text],
   'con 0 contado: cierre por lo esperado y faltante por todo');
-select is((select saldo from caja_efectivo), :saldo_antes4, 'y la caja de cambio no cambia');
+select is((select saldo_efectivo from socios where id = :socio), :saldo_antes4, 'y el efectivo del socio no cambia');
 
 -- Integridad: un conteo solo existe en un turno cerrado y coincide con lo devuelto.
 select throws_ok(format('update turnos set efectivo_contado = 1 where id = %s', :turno4), '23514', null,

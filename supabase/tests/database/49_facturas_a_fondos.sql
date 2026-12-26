@@ -305,9 +305,10 @@ select is((select d -> 'ventas' from detalle_movimiento_fondos(
 select throws_ok($$select detalle_movimiento_fondos('no:existe')$$, '22023', 'El movimiento no existe', 'clave inexistente');
 select throws_ok($$select detalle_movimiento_fondos(' ')$$, '22023', 'Elegí el movimiento', 'clave vacía');
 select ok((select count(*) = count(distinct clave) from v_movimientos_fondos), 'la clave del libro sigue siendo única');
-select ok((select bool_and(r.saldo = coalesce((select sum(f.monto) from v_movimientos_fondos f where f.cuenta = r.cuenta), 0))
+select ok((select bool_and(r.saldo = coalesce((select sum(f.monto) from v_movimientos_fondos f
+                                                    where f.cuenta = r.cuenta and f.socio_id is not distinct from r.socio_id), 0))
            from resumen_fondos() r), 'los saldos son la suma del libro');
-select is((select array_agg(cuenta::text order by cuenta) from resumen_fondos()), array['efectivo', 'transferencia'],
+select is((select array_agg(cuenta::text order by cuenta) from resumen_fondos() where socio_id is null), array['efectivo', 'transferencia'],
   'resumen_fondos sigue con dos cuentas');
 reset role;
 

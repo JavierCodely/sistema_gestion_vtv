@@ -61,10 +61,13 @@ export type FacturaA = Pick<
   | "cobrado"
   | "pendiente"
   | "estado"
+  | "emision_id"
+  | "emision_cae"
+  | "emision_ambiente"
 >;
 
 const COLUMNAS_FACTURA =
-  "id, empresa_id, numero, fecha, nota, archivo_path, creada_en, depositada_en, depositada_por_nombre, comprobante_path, deposito_nota, depositada, cantidad_ventas, cantidad_anuladas, cantidad_pendientes, total, cobrado, pendiente, estado";
+  "id, empresa_id, numero, fecha, nota, archivo_path, creada_en, depositada_en, depositada_por_nombre, comprobante_path, deposito_nota, depositada, cantidad_ventas, cantidad_anuladas, cantidad_pendientes, total, cobrado, pendiente, estado, emision_id, emision_cae, emision_ambiente";
 
 /** Venta de empresa pendiente con 7 días o más sin cobrar (`ventas_empresa_vencidas`). */
 export type VentaVencida = Omit<

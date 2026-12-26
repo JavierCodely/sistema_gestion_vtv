@@ -53,9 +53,9 @@ select is((select array_agg(row(origen, sentido, descripcion, monto)::text order
   'Fondos: el cierre de QR por lo esperado y el faltante aparte');
 select is((select sum(monto) from v_movimientos_fondos where cuenta = 'transferencia' and turno_id = :turno),
   39000.00::numeric, 'juntos suman lo anotado');
-select is((select saldo from resumen_fondos() where cuenta = 'transferencia'), 39000.00::numeric,
-  'resumen_fondos: el saldo de transferencia es lo anotado');
-select is((select egresos from resumen_fondos() where cuenta = 'transferencia'), 1000.00::numeric,
+select is((select saldo from resumen_fondos() where cuenta = 'transferencia' and socio_id = :socio), 39000.00::numeric,
+  'resumen_fondos: el saldo de transferencia del socio del turno es lo anotado');
+select is((select egresos from resumen_fondos() where cuenta = 'transferencia' and socio_id = :socio), 1000.00::numeric,
   'resumen_fondos: el faltante es un egreso');
 select is((detalle_movimiento_fondos(format('diferencia_qr:%s', lpad(:turno::text, 19, '0'))) -> 'turno' ->> 'total_qr')::numeric,
   40000.00::numeric, 'el detalle del faltante trae el turno con lo esperado');

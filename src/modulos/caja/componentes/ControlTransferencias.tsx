@@ -1,3 +1,4 @@
+import { nombreFacturaA } from "@/compartido/lib/factura-a";
 import { ListChecks } from "lucide-react";
 import { useState } from "react";
 import { mensajeDeError } from "@/compartido/lib/errores";
@@ -48,10 +49,9 @@ function EstadoCobro({ fila }: { fila: VentaTransferenciaDeTurno }) {
 
 function FacturaA({ fila }: { fila: VentaTransferenciaDeTurno }) {
   if (fila.factura_a_id === null) return <span className="text-muted-foreground">—</span>;
-  const numero = fila.factura_numero ?? `#${String(fila.factura_a_id)}`;
   return (
     <span className="flex flex-col">
-      <span>Factura A {numero}</span>
+      <span>{nombreFacturaA(fila.factura_numero, fila.factura_a_id)}</span>
       <span className="text-xs text-muted-foreground">
         {fila.factura_depositada ? "Depositada" : "Sin depositar"}
       </span>

@@ -126,11 +126,15 @@ describe("abrir y cerrar turno: lo que vuelven a leer", () => {
   // para turno y el historial; ["efectivo"], la caja de cambio.
   const TURNOS_Y_EFECTIVO = [["caja"], ["turnos"], ["efectivo"]];
 
-  it("abrir manda caja y efectivo inicial (sin usuario) e invalida turnos, cajas y efectivo", async () => {
+  it("abrir manda caja, socio y efectivo inicial (sin usuario) e invalida turnos, cajas y efectivo", async () => {
     responderRpc("abrir_turno", { data: { id: 9 } });
     const { result, invalidadas } = conCliente(() => useAbrirTurno());
-    await act(() => result.current.mutateAsync({ cajaId: 2, efectivoInicial: 1000 }));
-    expect(argumentosRpc("abrir_turno")).toEqual({ p_caja_id: 2, p_efectivo_inicial: 1000 });
+    await act(() => result.current.mutateAsync({ cajaId: 2, socioId: 7, efectivoInicial: 1000 }));
+    expect(argumentosRpc("abrir_turno")).toEqual({
+      p_caja_id: 2,
+      p_socio_id: 7,
+      p_efectivo_inicial: 1000,
+    });
     expect(invalidadas()).toEqual(expect.arrayContaining(TURNOS_Y_EFECTIVO));
   });
 

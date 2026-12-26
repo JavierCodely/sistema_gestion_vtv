@@ -9,6 +9,7 @@ export function turnoDePrueba(cambios: Partial<Turno> = {}): Turno {
   return {
     id: 5,
     caja_nombre: "Caja 1",
+    socio_nombre: "Ana Pérez",
     abierto_por_nombre: "Ana Administradora",
     atendido_por: ["Ana Administradora", "Carlos Demo"],
     abierto_en: "2026-11-20T12:00:00Z",

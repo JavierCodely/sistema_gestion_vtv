@@ -85,9 +85,9 @@
         -- Los turnos anteriores a la migración 27 no sacaban ni devolvían efectivo de la caja de cambio
         -- (efectivo_inicial y efectivo_cierre vacíos): no hay nada que comparar. Desde la 57 vuelve lo
         -- contado (efectivo_cierre = efectivo_contado); antes, lo esperado.
-        ('salió de la caja de cambio', t.efectivo_inicial,
+        ('salió del efectivo del fondo (socio o caja de cambio)', t.efectivo_inicial,
           case when t.efectivo_inicial is not null then coalesce(cc.salio, 0) end),
-        ('volvió a la caja de cambio', t.efectivo_cierre,
+        ('volvió al efectivo del fondo (socio o caja de cambio)', t.efectivo_cierre,
           case when t.efectivo_inicial is not null then coalesce(cc.volvio, 0) end)
       ) as d (nombre, guardado, calculado)
       group by t.id, c.nombre, t.cerrado_en
@@ -99,10 +99,17 @@
       group by v.id, v.precio
       having v.precio is distinct from coalesce(sum(p.monto), 0)
     ),
+    -- Cada fondo tiene su libro de efectivo (migración 74): la caja de cambio (socio_id NULL) y el de
+    -- cada socio. El saldo resultante es el del fondo del movimiento.
     libro as (
       select monto, saldo_resultante,
-            lag(saldo_resultante) over (order by id) as saldo_anterior
+            lag(saldo_resultante) over (partition by socio_id order by id) as saldo_anterior
       from public.movimientos_efectivo
+    ),
+    socios_descuadrados as (
+      select s.nombre, s.saldo_efectivo,
+             coalesce((select sum(m.monto) from public.movimientos_efectivo m where m.socio_id = s.id), 0) as libro
+      from public.socios s
     )
     select control, detalle, ok
     from (
@@ -116,11 +123,20 @@
       from ventas_descuadradas
       union all
       select 'Caja de cambio: saldo = suma del libro',
-            'Saldo ' || ce.saldo || ', suma del libro ' || coalesce((select sum(monto) from public.movimientos_efectivo), 0),
-            ce.saldo = coalesce((select sum(monto) from public.movimientos_efectivo), 0), 1, 2
+            'Saldo ' || ce.saldo || ', suma del libro '
+              || coalesce((select sum(monto) from public.movimientos_efectivo where socio_id is null), 0),
+            ce.saldo = coalesce((select sum(monto) from public.movimientos_efectivo where socio_id is null), 0), 1, 2
       from public.caja_efectivo ce
       union all
-      select 'Caja de cambio: cada movimiento parte del saldo anterior',
+      select 'Socios: efectivo = suma de su libro',
+            case when count(*) filter (where saldo_efectivo <> libro) = 0
+                 then 'Todos cuadran (' || count(*) || ' socios)'
+                 else string_agg(nombre || ': saldo ' || saldo_efectivo || ', libro ' || libro, ' · ' order by nombre)
+                        filter (where saldo_efectivo <> libro) end,
+            count(*) filter (where saldo_efectivo <> libro) = 0, 1, 4
+      from socios_descuadrados
+      union all
+      select 'Efectivo de cada fondo: cada movimiento parte del saldo anterior',
             count(*) filter (where saldo_anterior is not null and saldo_anterior + monto <> saldo_resultante)
               || ' saltos · ' || count(*) filter (where saldo_resultante < 0) || ' saldos negativos',
             count(*) filter (where (saldo_anterior is not null and saldo_anterior + monto <> saldo_resultante)

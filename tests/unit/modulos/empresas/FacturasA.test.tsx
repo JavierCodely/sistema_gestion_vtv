@@ -84,6 +84,9 @@ function factura(cambios: Record<string, unknown>) {
     cobrado: 0,
     pendiente: 18000,
     estado: "pendiente",
+    emision_id: null,
+    emision_cae: null,
+    emision_ambiente: null,
     ...cambios,
   };
 }
@@ -660,6 +663,55 @@ describe("Detalle de una empresa", () => {
     expect(within(tarjeta).queryByRole("button", { name: "Depositado" })).toBeNull();
     expect(within(tarjeta).getByRole("button", { name: "Cambiar ventas" })).toBeInTheDocument();
     expect(within(tarjeta).getByRole("button", { name: "Eliminar" })).toBeInTheDocument();
+  });
+
+  it("una factura emitida en ARCA desde la facturación: su número, el CAE, sin cambiar ventas ni eliminar (migración 73)", async () => {
+    responder("v_facturas_a", "select", {
+      data: [
+        factura({
+          numero: "A 00003-00000001",
+          archivo_path: null,
+          emision_id: 40,
+          emision_cae: "75123456789012",
+          emision_ambiente: "homologacion",
+        }),
+      ],
+    });
+    responderRpc("actualizar_factura_a", { data: { id: 2 } });
+    renderRuta("/admin/facturas-a/empresas/3", admin);
+    const tarjeta = await screen.findByTestId("factura-a-2");
+    expect(normal(tarjeta.textContent)).toContain("Factura A 00003-00000001");
+    expect(normal(tarjeta.textContent)).not.toContain("Factura A Factura A");
+    expect(within(tarjeta).getByTestId("factura-arca-2")).toHaveTextContent("Emitida en ARCA");
+    expect(tarjeta).toHaveTextContent("De prueba (homologación)");
+    expect(tarjeta).toHaveTextContent("CAE 75123456789012");
+    expect(within(tarjeta).queryByRole("button", { name: "Cambiar ventas" })).toBeNull();
+    expect(within(tarjeta).queryByRole("button", { name: "Eliminar" })).toBeNull();
+    expect(within(tarjeta).getByRole("button", { name: "Depositado" })).toBeInTheDocument();
+
+    await userEvent.click(within(tarjeta).getByRole("button", { name: "Editar datos" }));
+    const dialogo = await screen.findByRole("dialog", { name: "Datos de la factura" });
+    expect(dialogo).toHaveTextContent("el número y la fecha no se cambian");
+    expect(within(dialogo).getByLabelText("Número (opcional)")).toHaveAttribute("readonly");
+    expect(within(dialogo).getByLabelText("Fecha de la factura")).toHaveAttribute("readonly");
+    await userEvent.type(within(dialogo).getByLabelText("Nota (opcional)"), "Se manda por mail");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Guardar" }));
+    await waitFor(() => {
+      expect(argumentosRpc("actualizar_factura_a")).toEqual({
+        p_factura_id: 2,
+        p_fecha: "2026-12-11",
+        p_numero: "A 00003-00000001",
+        p_nota: "Se manda por mail",
+      });
+    });
+  });
+
+  it("una factura cargada a mano sigue diciendo «Factura A <número>»", async () => {
+    renderRuta("/admin/facturas-a/empresas/3", admin);
+    const tarjeta = await screen.findByTestId("factura-a-2");
+    expect(normal(tarjeta.textContent)).toContain("Factura A 0003-12");
+    expect(within(tarjeta).queryByTestId("factura-arca-2")).toBeNull();
+    expect(within(tarjeta).getByRole("button", { name: "Cambiar ventas" })).toBeInTheDocument();
   });
 
   it("eliminar una factura sin depositar borra también su archivo", async () => {

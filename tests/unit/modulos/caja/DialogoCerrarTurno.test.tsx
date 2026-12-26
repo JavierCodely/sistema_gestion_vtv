@@ -24,12 +24,14 @@ vi.mock("@/compartido/lib/supabase", async () => ({
 const CAJA_1: TurnoAbiertoResumen = {
   id: 4,
   caja_nombre: "Caja 1",
+  socio_nombre: "Ana Pérez",
   abierto_en: "2026-11-21T11:00:00Z",
   atendido_por: ["Ana Administradora", "Carlos Demo"],
 };
 const CAJA_2: TurnoAbiertoResumen = {
   id: 7,
   caja_nombre: "Caja 2",
+  socio_nombre: null,
   abierto_en: "2026-11-21T12:30:00Z",
   atendido_por: [],
 };

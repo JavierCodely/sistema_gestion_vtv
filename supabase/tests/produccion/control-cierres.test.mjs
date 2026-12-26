@@ -94,7 +94,11 @@ test("un cierre correcto da ok, con anuladas antes y después del cierre, pago m
   });
   assert.equal(control(r, "Ventas: los pagos suman el precio").ok, "t");
   assert.equal(control(r, "Caja de cambio: saldo = suma del libro").ok, "t");
-  assert.equal(control(r, "Caja de cambio: cada movimiento parte del saldo anterior").ok, "t");
+  assert.equal(control(r, "Socios: efectivo = suma de su libro").ok, "t");
+  assert.equal(
+    control(r, "Efectivo de cada fondo: cada movimiento parte del saldo anterior").ok,
+    "t",
+  );
 });
 
 test("la foto guardada es la esperada (el control compara contra estos números)", () => {
@@ -129,14 +133,17 @@ test("detecta un efectivo esperado que no coincide con el cajón", () => {
   assert.equal(fila.detalle, "efectivo esperado: guardado 24000.00, calculado 24100.00");
 });
 
-test("detecta un efectivo devuelto que no coincide con lo que volvió a la caja de cambio", () => {
+test("detecta un efectivo devuelto que no coincide con lo que volvió al efectivo del fondo", () => {
   const r = controlar(String.raw`
     update public.turnos set efectivo_cierre = efectivo_cierre - 100, efectivo_contado = efectivo_contado - 100
     where id = :turno;
   `);
   const fila = delTurno(r);
   assert.equal(fila.ok, "f");
-  assert.equal(fila.detalle, "volvió a la caja de cambio: guardado 24000.00, calculado 24100.00");
+  assert.equal(
+    fila.detalle,
+    "volvió al efectivo del fondo (socio o caja de cambio): guardado 24000.00, calculado 24100.00",
+  );
 });
 
 // Turno en la otra caja con $ 300 de efectivo inicial y ninguna venta: se cierra contando `contado`.
@@ -174,7 +181,11 @@ test("un faltante en el conteo no es un error del sistema: queda lo contado y to
     "cierre_turno 300.00, faltante_cierre -50.00",
   );
   assert.equal(control(r, "Caja de cambio: saldo = suma del libro").ok, "t");
-  assert.equal(control(r, "Caja de cambio: cada movimiento parte del saldo anterior").ok, "t");
+  assert.equal(control(r, "Socios: efectivo = suma de su libro").ok, "t");
+  assert.equal(
+    control(r, "Efectivo de cada fondo: cada movimiento parte del saldo anterior").ok,
+    "t",
+  );
 });
 
 test("un sobrante en el conteo entra aparte y todo coincide", () => {
@@ -197,7 +208,7 @@ test("un sobrante en el conteo entra aparte y todo coincide", () => {
   assert.equal(fila.ok, "t");
 });
 
-test("detecta un faltante de caja que falta en la caja de cambio", () => {
+test("detecta un faltante de caja que falta en el libro de efectivo del fondo", () => {
   const r = controlar(String.raw`
     ${CIERRE_CONTADO(250)}
     update public.movimientos_efectivo set turno_id = null
@@ -209,17 +220,23 @@ test("detecta un faltante de caja que falta en la caja de cambio", () => {
   const turnoF = r.filas.find((f) => f.control === "turno_f").detalle;
   const fila = r.filas.find((f) => f.control.startsWith(`Turno ${turnoF} (`));
   assert.equal(fila.ok, "f");
-  assert.equal(fila.detalle, "volvió a la caja de cambio: guardado 250.00, calculado 300.00");
+  assert.equal(
+    fila.detalle,
+    "volvió al efectivo del fondo (socio o caja de cambio): guardado 250.00, calculado 300.00",
+  );
 });
 
-test("detecta un turno sin el movimiento de apertura en la caja de cambio", () => {
+test("detecta un turno sin el movimiento de apertura en el efectivo del fondo", () => {
   const r = controlar(String.raw`
     update public.movimientos_efectivo set turno_id = null
     where turno_id = :turno and tipo = 'apertura_turno';
   `);
   const fila = delTurno(r);
   assert.equal(fila.ok, "f");
-  assert.equal(fila.detalle, "salió de la caja de cambio: guardado 100.00, calculado 0");
+  assert.equal(
+    fila.detalle,
+    "salió del efectivo del fondo (socio o caja de cambio): guardado 100.00, calculado 0",
+  );
 });
 
 test("detecta una venta cuyos pagos no suman el precio", () => {
@@ -240,12 +257,22 @@ test("detecta un saldo de la caja de cambio distinto de su libro", () => {
   assert.equal(delTurno(r).ok, "t");
 });
 
-test("detecta un movimiento de la caja de cambio que no parte del saldo anterior", () => {
+test("detecta un socio cuyo efectivo no coincide con su libro (migración 74)", () => {
+  const r = controlar(
+    "update public.socios set saldo_efectivo = saldo_efectivo + 50 where nombre = 'Socio Test';",
+  );
+  const fila = control(r, "Socios: efectivo = suma de su libro");
+  assert.equal(fila.ok, "f");
+  assert.match(fila.detalle, /^Socio Test: saldo /);
+  assert.equal(control(r, "Caja de cambio: saldo = suma del libro").ok, "t");
+});
+
+test("detecta un movimiento de efectivo que no parte del saldo anterior de su fondo", () => {
   const r = controlar(String.raw`
     update public.movimientos_efectivo set saldo_resultante = saldo_resultante + 1
     where id = (select max(id) from public.movimientos_efectivo);
   `);
-  const fila = control(r, "Caja de cambio: cada movimiento parte del saldo anterior");
+  const fila = control(r, "Efectivo de cada fondo: cada movimiento parte del saldo anterior");
   assert.equal(fila.ok, "f");
   assert.equal(fila.detalle, "1 saltos · 0 saldos negativos");
 });
@@ -306,10 +333,14 @@ test("mixtas anuladas antes y después del cierre: la foto cuenta solo la anulad
   assert.equal(fila.ok, "t");
   assert.equal(control(r, "Ventas: los pagos suman el precio").ok, "t");
   assert.equal(control(r, "Caja de cambio: saldo = suma del libro").ok, "t");
-  assert.equal(control(r, "Caja de cambio: cada movimiento parte del saldo anterior").ok, "t");
+  assert.equal(control(r, "Socios: efectivo = suma de su libro").ok, "t");
+  assert.equal(
+    control(r, "Efectivo de cada fondo: cada movimiento parte del saldo anterior").ok,
+    "t",
+  );
 });
 
-test("mixta anulada después del cierre: sale solo el efectivo de la caja de cambio y el QR se revierte en Fondos", () => {
+test("mixta anulada después del cierre: sale solo el efectivo del socio y el QR se revierte en Fondos", () => {
   const r = controlar(String.raw`
     ${MIXTAS_ANULADAS}
     \o

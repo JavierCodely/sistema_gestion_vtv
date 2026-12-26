@@ -121,6 +121,12 @@ export const rutas: RouteObject[] = [
             }),
           },
           {
+            path: "socios",
+            lazy: async () => ({
+              Component: (await import("@/modulos/fondos/paginas/Socios")).Socios,
+            }),
+          },
+          {
             path: "facturas-a",
             lazy: async () => ({
               Component: (await import("@/modulos/empresas/paginas/FacturasA")).FacturasA,

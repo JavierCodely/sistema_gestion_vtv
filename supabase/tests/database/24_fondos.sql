@@ -1,6 +1,8 @@
 -- Migración 34: Fondos (efectivo, transferencia y ventas mixtas informativas). Sin tarjeta desde la 54.
 -- Desde la 64 el QR/Móvil (la transferencia de antes) entra a la cuenta transferencia con el cierre del
 -- turno (una fila por turno); las ventas QR con fecha pasada, una por venta.
+-- Desde la 74 el turno es de un socio: lo del turno va a su fondo y lo del admin sin turno, al general.
+-- Los saldos "de todas las cuentas" suman todos los fondos; los manuales y retiros son del general.
 begin;
 \ir _helpers.psql
 select plan(77);
@@ -12,12 +14,12 @@ insert into certificados (todos_servicios, nombre, hojas_por_unidad) values (tru
 
 -- Firmas y privilegios -------------------------------------------------------------------------------
 select ok(has_function_privilege('authenticated',
-  'public.movimiento_fondos(public.cuenta_fondos, public.tipo_mov_fondos, numeric, text)', 'execute')
+  'public.movimiento_fondos(public.cuenta_fondos, public.tipo_mov_fondos, numeric, text, bigint)', 'execute')
   and has_function_privilege('authenticated', 'public.resumen_fondos(date, date)', 'execute')
   and has_function_privilege('authenticated', 'public.resumen_ventas_mixtas(date, date)', 'execute'),
   'authenticated ejecuta las RPC de fondos (el control es _exigir_admin)');
 select ok(not has_function_privilege('anon',
-  'public.movimiento_fondos(public.cuenta_fondos, public.tipo_mov_fondos, numeric, text)', 'execute')
+  'public.movimiento_fondos(public.cuenta_fondos, public.tipo_mov_fondos, numeric, text, bigint)', 'execute')
   and not has_function_privilege('anon', 'public.resumen_fondos(date, date)', 'execute')
   and not has_function_privilege('anon', 'public.resumen_ventas_mixtas(date, date)', 'execute'),
   'anon no ejecuta las RPC de fondos');
@@ -39,7 +41,7 @@ select
   sum(ingresos) filter (where cuenta = 'transferencia') as h0_tr_ing,
   sum(egresos)  filter (where cuenta = 'transferencia') as h0_tr_egr
 from resumen_fondos(fecha_local(now()), fecha_local(now())) \gset
-select is((select array_agg(cuenta::text order by cuenta) from resumen_fondos()),
+select is((select array_agg(cuenta::text order by cuenta) from resumen_fondos() where socio_id is null),
   array['efectivo', 'transferencia'],
   'resumen_fondos devuelve las dos cuentas (sin tarjeta desde la migración 54; Mixto no es una cuenta)');
 reset role;
@@ -95,7 +97,7 @@ select is((select array_agg(e.enumlabel::text order by e.enumsortorder) from pg_
            where e.enumtypid = 'public.cuenta_fondos'::regtype),
   array['efectivo', 'transferencia'], 'cuenta_fondos no tiene tarjeta (migración 54)');
 
-select is((select row(saldo - :s0_tr)::text from resumen_fondos() where cuenta = 'transferencia'),
+select is((select row(sum(saldo) - :s0_tr)::text from resumen_fondos() where cuenta = 'transferencia'),
   row(10000.00)::text, 'saldo de transferencia: 15.000 (pasada) − 3.000 − 2.000 (el QR del turno abierto todavía no)');
 select is((select array_agg(e.enumlabel::text order by e.enumsortorder) from pg_enum e
            where e.enumtypid = 'public.medio_pago'::regtype),
@@ -137,8 +139,8 @@ select is((select row(cuenta::text, origen, monto, descripcion)::text from v_mov
 -- Efectivo en la vista unificada = movimientos_efectivo y caja_efectivo
 select is((select row(count(*), sum(monto))::text from v_movimientos_fondos where cuenta = 'efectivo'),
   (select row(count(*), sum(monto))::text from movimientos_efectivo), 'efectivo: el libro unificado es movimientos_efectivo');
-select is((select saldo from resumen_fondos() where cuenta = 'efectivo'),
-  (select saldo::numeric(14,2) from caja_efectivo), 'efectivo: el saldo es el de la caja de cambio');
+select is((select saldo from resumen_fondos() where cuenta = 'efectivo' and socio_id is null),
+  (select saldo::numeric(14,2) from caja_efectivo), 'efectivo del fondo general: el saldo es el de la caja de cambio');
 select ok((select bool_and(f.monto = m.monto and f.fecha = m.creado_en and f.tipo = m.tipo::text)
            from v_movimientos_fondos f join movimientos_efectivo m on f.movimiento_id = m.id
            where f.cuenta = 'efectivo'),
@@ -169,16 +171,16 @@ select is((select array_agg(row(origen, monto, compra_id)::text order by monto) 
 select is((select array_agg(row(cuenta::text, origen, monto)::text order by cuenta, monto) from v_movimientos_fondos where venta_id = :v_mx),
   array[row('efectivo', 'venta_anulada', -5000.00)::text,
         row('transferencia', 'venta_anulada', -15000.00)::text],
-  'venta mixta anulada (turno cerrado): cada parte se revierte en su cuenta; el efectivo sale de la caja de cambio');
+  'venta mixta anulada (turno cerrado): cada parte se revierte en su cuenta; el efectivo sale del socio del turno');
 select is((select row(anulada, anulada_motivo)::text from v_ventas_mixtas where id = :v_mx),
   row(true, 'Cliente arrepentido')::text, 'Mixto muestra la venta anulada');
 select is((select cantidad_ventas from resumen_ventas_mixtas()), 0::bigint,
   'resumen_ventas_mixtas no cuenta las anuladas');
-select is((select row(saldo - :s0_tr)::text from resumen_fondos() where cuenta = 'transferencia'),
+select is((select row(sum(saldo) - :s0_tr)::text from resumen_fondos() where cuenta = 'transferencia'),
   row(32000.00)::text, 'saldo de transferencia: 10.000 + 55.000 (cierre) − 20.000 + 3.000 + 2.000 − 3.000 − 15.000');
 select hasnt_column('public', 'v_ventas_mixtas', 'pago_tarjeta', 'v_ventas_mixtas no tiene tarjeta (migración 54)');
 -- En el día: ventas y sus anulaciones se compensan dentro de ingresos (no se cuentan dos veces).
-select is((select row(ingresos - :h0_tr_ing, egresos - :h0_tr_egr)::text
+select is((select row(sum(ingresos) - :h0_tr_ing, sum(egresos) - :h0_tr_egr)::text
            from resumen_fondos(fecha_local(now()), fecha_local(now())) where cuenta = 'transferencia'),
   row(20000.00, 3000.00)::text, 'hoy en transferencia: ingresos 55.000 (cierre) − 35.000 anulados; egresos 3.000 + 2.000 + 3.000 − 3.000 − 2.000');
 reset role;
@@ -193,22 +195,26 @@ select is((select row(cuenta::text, tipo, monto)::text from movimiento_fondos('t
   row('transferencia', 'ingreso', 500.00)::text, 'ingreso manual');
 select is((select row(cuenta::text, tipo, sentido, monto)::text from movimiento_fondos('transferencia', 'retiro', 100, 'Retiro a banco')),
   row('transferencia', 'retiro', 'egreso', -100.00)::text, 'retiro manual: resta');
-select is((select row(saldo - :s0_tr)::text from resumen_fondos() where cuenta = 'transferencia'),
+select is((select row(sum(saldo) - :s0_tr)::text from resumen_fondos() where cuenta = 'transferencia'),
   row(33400.00)::text, 'el saldo de transferencia suma los manuales: 32.000 + 1.000 + 500 − 100');
 reset role;
+-- Los manuales son del fondo general: lo del turno (QR del cierre y su anulación) está en el socio.
+select saldo as saldo_general_tr from resumen_fondos() where cuenta = 'transferencia' and socio_id is null \gset
 select format('No alcanza el saldo de transferencias: hay $ %s y el retiro es de $ 1.000.000,00',
-              public._pesos(:s0_tr + 33400)) as msg_retiro \gset
+              public._pesos(:saldo_general_tr)) as msg_retiro \gset
 select pg_temp.como(:'admin');
 select throws_ok($$select movimiento_fondos('transferencia', 'retiro', 1000000, 'Demasiado')$$, 'P0001', :'msg_retiro',
   'un retiro manual no puede dejar el saldo negativo');
-select lives_ok(format($$select movimiento_fondos('transferencia', 'retiro', %s, 'Todo')$$, :s0_tr + 33400),
+select lives_ok(format($$select movimiento_fondos('transferencia', 'retiro', %s, 'Todo')$$, :saldo_general_tr),
   'se puede retirar el saldo exacto');
-select is((select saldo from resumen_fondos() where cuenta = 'transferencia'), 0.00::numeric(14,2), 'la transferencia queda en cero');
+select is((select saldo from resumen_fondos() where cuenta = 'transferencia' and socio_id is null), 0.00::numeric(14,2),
+  'la transferencia del fondo general queda en cero');
 
 -- Un egreso automático nunca se rechaza: el saldo de transferencia puede quedar negativo
 select lives_ok(format($$select registrar_gasto(%s, 9000000, 'transferencia', 'Gasto grande')$$, :comida),
   'un gasto por transferencia mayor al saldo se registra igual');
-select ok((select saldo < 0 from resumen_fondos() where cuenta = 'transferencia'), 'el saldo de transferencia queda negativo');
+select ok((select saldo < 0 from resumen_fondos() where cuenta = 'transferencia' and socio_id is null),
+  'el saldo de transferencia del fondo general queda negativo');
 select throws_ok($$select movimiento_fondos('transferencia', 'retiro', 1, 'Con saldo negativo')$$, 'P0001', null,
   'con saldo negativo no se puede retirar');
 
@@ -240,19 +246,21 @@ reset role;
 -- Un ingreso manual de transferencia pasa al 10/10/2026 (hora AR).
 update movimientos_fondos set creado_en = '2026-10-10 12:00-03' where nota = 'Aporte';
 select pg_temp.como(:'admin');
-select is((select row(ingresos, egresos, neto, cantidad_movimientos)::text from resumen_fondos('2026-10-10', '2026-10-10') where cuenta = 'transferencia'),
+select is((select row(ingresos, egresos, neto, cantidad_movimientos)::text from resumen_fondos('2026-10-10', '2026-10-10') where cuenta = 'transferencia' and socio_id is null),
   row(500.00, 0.00, 500.00, 1::bigint)::text, 'resumen_fondos por rango (día de negocio)');
-select is((select row(ingresos, egresos, neto, cantidad_movimientos)::text from resumen_fondos('2026-11-01', '2026-11-01') where cuenta = 'transferencia'),
+select is((select row(ingresos, egresos, neto, cantidad_movimientos)::text from resumen_fondos('2026-11-01', '2026-11-01') where cuenta = 'transferencia' and socio_id is null),
   row(15000.00, 0.00, 15000.00, 1::bigint)::text, 'la venta pasada cuenta en su fecha');
 select is((select total_qr from resumen_diario('2026-11-01', '2026-11-01')),
-  (select ingresos from resumen_fondos('2026-11-01', '2026-11-01') where cuenta = 'transferencia'),
+  (select ingresos from resumen_fondos('2026-11-01', '2026-11-01') where cuenta = 'transferencia' and socio_id is null),
   'coincide con el QR de resumen_diario en un día sin anulaciones ni turnos');
 select ok((select bool_and(r.neto = coalesce((select sum(f.monto) from v_movimientos_fondos f
-                                               where f.cuenta = r.cuenta and f.fecha_local = fecha_local(now())), 0))
+                                               where f.cuenta = r.cuenta and f.socio_id is not distinct from r.socio_id
+                                                 and f.fecha_local = fecha_local(now())), 0))
            from resumen_fondos(fecha_local(now()), fecha_local(now())) r),
-  'el neto del día cuadra con el libro en cada cuenta');
+  'el neto del día cuadra con el libro en cada cuenta de cada fondo');
 select ok((select bool_and(r.neto = r.saldo and r.neto = r.ingresos - r.egresos
-                           and r.saldo = coalesce((select sum(f.monto) from v_movimientos_fondos f where f.cuenta = r.cuenta), 0))
+                           and r.saldo = coalesce((select sum(f.monto) from v_movimientos_fondos f
+                                                  where f.cuenta = r.cuenta and f.socio_id is not distinct from r.socio_id), 0))
            from resumen_fondos() r),
   'sin rango: neto = saldo = suma del libro = ingresos − egresos');
 select ok((select count(*) = count(distinct clave) from v_movimientos_fondos), 'la clave del libro es única');

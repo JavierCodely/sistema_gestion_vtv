@@ -70,7 +70,7 @@ reset role;
 
 -- Fondos e impuestos (admin) -----------------------------------------------------------------------------
 select pg_temp.como(:'admin');
-select is((select array_agg(cuenta::text order by cuenta) from resumen_fondos()), array['efectivo', 'transferencia'],
+select is((select array_agg(cuenta::text order by cuenta) from resumen_fondos() where socio_id is null), array['efectivo', 'transferencia'],
   'resumen_fondos: dos cuentas');
 select throws_ok($$select movimiento_fondos(null, 'ingreso', 10, 'x')$$, '22023',
   'Elegí la cuenta (efectivo o transferencia)', 'el mensaje de cuenta ya no nombra tarjeta');

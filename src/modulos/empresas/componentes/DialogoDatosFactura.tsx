@@ -26,12 +26,17 @@ import {
   type FormularioDatosFactura,
 } from "../lib/validaciones";
 
-/** Fecha, número y nota de una factura A (`actualizar_factura_a`; también si ya está depositada). */
+/**
+ * Fecha, número y nota de una factura A (`actualizar_factura_a`; también si ya está depositada).
+ * `soloNota`: emitida en ARCA (migración 73), el número y la fecha son los de ARCA y no se cambian.
+ */
 export function DialogoDatosFactura({
   factura,
+  soloNota = false,
   onCerrar,
 }: {
   factura: Pick<FacturaA, "id" | "fecha" | "numero" | "nota">;
+  soloNota?: boolean;
   onCerrar: () => void;
 }) {
   const actualizar = useActualizarFacturaA();
@@ -46,7 +51,12 @@ export function DialogoDatosFactura({
 
   async function enviar(evento: SubmitEvent<HTMLFormElement>) {
     evento.preventDefault();
-    const resultado = validarDatosFactura(formulario);
+    // La fecha de ARCA puede ser unos días posterior a hoy (dentro de los 10 que permite): no se cambia.
+    const hoy = hoyEnArgentina();
+    const resultado = validarDatosFactura(
+      formulario,
+      soloNota && factura.fecha > hoy ? factura.fecha : hoy,
+    );
     setErrores(resultado.errores ?? {});
     if (!resultado.datos) return;
     setErrorServidor(null);
@@ -69,7 +79,11 @@ export function DialogoDatosFactura({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Datos de la factura</DialogTitle>
-          <DialogDescription>Fecha, número y nota de la factura A.</DialogDescription>
+          <DialogDescription>
+            {soloNota
+              ? "Emitida en ARCA desde la facturación: el número y la fecha no se cambian, la nota sí."
+              : "Fecha, número y nota de la factura A."}
+          </DialogDescription>
         </DialogHeader>
         <form
           className="flex flex-col gap-4"
@@ -86,6 +100,7 @@ export function DialogoDatosFactura({
               min={FECHA_MINIMA_FACTURA}
               max={hoyEnArgentina()}
               value={formulario.fecha}
+              readOnly={soloNota}
               onChange={(e) => {
                 setFormulario((f) => ({ ...f, fecha: e.target.value }));
               }}
@@ -98,6 +113,7 @@ export function DialogoDatosFactura({
               autoComplete="off"
               maxLength={LARGO_MAXIMO_NUMERO_FACTURA}
               value={formulario.numero}
+              readOnly={soloNota}
               onChange={(e) => {
                 setFormulario((f) => ({ ...f, numero: e.target.value }));
               }}

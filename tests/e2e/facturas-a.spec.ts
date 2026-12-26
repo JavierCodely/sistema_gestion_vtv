@@ -8,6 +8,7 @@ import {
   escribirPatente,
   ingresar,
   ingresarEfectivo,
+  irAlFondoDelSocio,
   trabajarEnCaja,
   unico,
   venderEnCaja,
@@ -160,8 +161,9 @@ test("facturas A: el cajero vende por transferencia a una empresa con el teclado
   await expect(filasControl.first()).toContainText("Pendiente");
   await expect(filasControl.first()).toContainText("Carlos Demo");
 
-  // --- Fondos: una sola fila de cierre de QR de esta caja, con su detalle
-  await page.goto("/admin/fondos?pestana=transferencia");
+  // --- Fondos › transferencia del socio del turno (migración 74): una sola fila de cierre de QR de
+  // esta caja, con su detalle
+  await irAlFondoDelSocio(page, "transferencia");
   const libro = page.getByRole("region", { name: "Movimientos de Transferencia" });
   const cierresQr = libro
     .getByRole("row")
@@ -207,8 +209,10 @@ test("facturas A: el cajero vende por transferencia a una empresa con el teclado
   ).toBeVisible();
   await expect(factura).toContainText("Depositada");
 
-  // --- Fondos: el depósito, y su detalle con la empresa, la factura y las ventas
+  // --- Fondos › fondo general: el depósito (las transferencias de empresas siempre van al general),
+  // y su detalle con la empresa, la factura y las ventas
   await page.goto("/admin/fondos?pestana=transferencia");
+  await expect(page.getByTestId("fondo-elegido")).toHaveText("Fondo general");
   const deposito = libro
     .getByRole("row")
     .filter({ hasText: "Depósito de factura A" })

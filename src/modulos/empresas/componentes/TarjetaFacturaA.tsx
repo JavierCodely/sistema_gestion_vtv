@@ -2,6 +2,7 @@ import { useState } from "react";
 import { BotonArchivo } from "@/compartido/componentes/BotonArchivo";
 import { Cargando } from "@/compartido/componentes/Cargando";
 import { mensajeDeError } from "@/compartido/lib/errores";
+import { nombreFacturaA } from "@/compartido/lib/factura-a";
 import {
   formatearDia,
   formatearFechaHora,
@@ -41,7 +42,9 @@ function VentasDeLaFactura({ facturaId }: { facturaId: number }) {
  * el archivo y el comprobante (ver o descargar) y sus acciones. Sin depositar: cambiar las ventas,
  * "Depositado" y eliminar; depositada: adjuntar el comprobante. Sin depositar y con todas sus ventas
  * anuladas (`estado = 'sin_ventas'`, migración 69) no hay nada que depositar: "Sin ventas (todas
- * anuladas)" y sin "Depositado" (se le pueden cambiar las ventas o eliminarla).
+ * anuladas)" y sin "Depositado" (se le pueden cambiar las ventas o eliminarla). Emitida en ARCA desde
+ * la app `Facturacion/` (`emision_id`, migración 73): "Emitida en ARCA" con el CAE ("De prueba" en
+ * homologación), sin cambiar ventas ni eliminar, y de sus datos solo la nota.
  */
 export function TarjetaFacturaA({
   factura,
@@ -52,7 +55,9 @@ export function TarjetaFacturaA({
 }) {
   const [dialogo, setDialogo] = useState<Dialogo>(null);
   const [verVentas, setVerVentas] = useState(false);
-  const nombre = factura.numero ?? `#${String(factura.id)}`;
+  const nombre = nombreFacturaA(factura.numero, factura.id);
+  const emitidaEnArca = typeof factura.emision_id === "number";
+  const numeroCorto = nombre.replace(/^Factura [AB] /, "");
   const depositada = factura.depositada === true;
   const sinVentas = !depositada && factura.estado === "sin_ventas";
   const cerrar = () => {
@@ -66,7 +71,17 @@ export function TarjetaFacturaA({
     >
       <CardHeader className="pb-2">
         <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-          Factura A {nombre}
+          {nombre}
+          {emitidaEnArca && (
+            <Badge variant="outline" data-testid={`factura-arca-${String(factura.id)}`}>
+              Emitida en ARCA
+            </Badge>
+          )}
+          {factura.emision_ambiente === "homologacion" && (
+            <Badge variant="outline" className="border-sky-500 text-sky-700 dark:text-sky-400">
+              De prueba (homologación)
+            </Badge>
+          )}
           {depositada ? (
             <Badge variant="secondary">Depositada</Badge>
           ) : sinVentas ? (
@@ -86,6 +101,12 @@ export function TarjetaFacturaA({
           Fecha {factura.fecha ? formatearDia(factura.fecha) : "—"}
           {factura.nota && ` · ${factura.nota}`}
         </p>
+        {emitidaEnArca && (
+          <p className="text-xs text-muted-foreground">
+            La emitió la facturación{factura.emision_cae && ` · CAE ${factura.emision_cae}`}. Sus
+            ventas no se cambian: para anularla, la nota de crédito se emite desde la facturación.
+          </p>
+        )}
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <dl className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4">
@@ -139,7 +160,7 @@ export function TarjetaFacturaA({
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-muted-foreground">Factura:</span>
             {factura.archivo_path ? (
-              <BotonArchivo path={factura.archivo_path} nombre={`la factura ${nombre}`} />
+              <BotonArchivo path={factura.archivo_path} nombre={`la factura ${numeroCorto}`} />
             ) : (
               <span>Sin archivo</span>
             )}
@@ -150,7 +171,7 @@ export function TarjetaFacturaA({
               {factura.comprobante_path ? (
                 <BotonArchivo
                   path={factura.comprobante_path}
-                  nombre={`el comprobante de la factura ${nombre}`}
+                  nombre={`el comprobante de la factura ${numeroCorto}`}
                 />
               ) : (
                 <span>Sin comprobante</span>
@@ -179,7 +200,7 @@ export function TarjetaFacturaA({
           >
             {verVentas ? "Ocultar ventas" : "Ver ventas"}
           </Button>
-          {!depositada && (
+          {!depositada && !emitidaEnArca && (
             <Button
               size="sm"
               variant="outline"
@@ -219,7 +240,7 @@ export function TarjetaFacturaA({
               {factura.comprobante_path ? "Reemplazar comprobante" : "Adjuntar comprobante"}
             </Button>
           )}
-          {!depositada && (
+          {!depositada && !emitidaEnArca && (
             <Button
               size="sm"
               variant="ghost"
@@ -245,6 +266,7 @@ export function TarjetaFacturaA({
             numero: factura.numero,
             nota: factura.nota,
           }}
+          soloNota={emitidaEnArca}
           onCerrar={cerrar}
         />
       )}

@@ -89,7 +89,8 @@ function EfectivoDeCaja({ turno }: { turno: Turno }) {
               ]}
             />
             <p className="text-xs text-muted-foreground">
-              Al cerrar el turno, el efectivo en caja vuelve a la caja de cambio.
+              Al cerrar el turno, el efectivo en caja vuelve{" "}
+              {turno.socio_nombre ? `al efectivo de ${turno.socio_nombre}` : "a la caja de cambio"}.
             </p>
           </>
         ) : (
@@ -133,9 +134,10 @@ function EfectivoDeCaja({ turno }: { turno: Turno }) {
               ]}
             />
             <p className="text-xs text-muted-foreground">
-              Al cerrar se contó el cajón: lo contado volvió a la caja de cambio y no cambia. Lo que
-              se anuló después del cierre salió de la caja de cambio: por eso los valores de hoy
-              pueden no coincidir con los del cierre.
+              Al cerrar se contó el cajón: lo contado volvió{" "}
+              {turno.socio_nombre ? `al efectivo de ${turno.socio_nombre}` : "a la caja de cambio"}{" "}
+              y no cambia. Lo que se anuló después del cierre salió de ahí: por eso los valores de
+              hoy pueden no coincidir con los del cierre.
             </p>
           </>
         )}
@@ -217,6 +219,11 @@ export function DetalleTurno() {
                     <Badge variant="secondary">Cerrado</Badge>
                   )}
                 </h1>
+                <p className="text-sm" data-testid="socio-turno">
+                  {turno.data.socio_nombre
+                    ? `La plata va a ${turno.data.socio_nombre}`
+                    : "Turno anterior a los socios: la plata fue al fondo general"}
+                </p>
                 <p className="text-sm text-muted-foreground">
                   Apertura {formatearFechaHora(turno.data.abierto_en)}
                   {turno.data.abierto_por_nombre && ` por ${turno.data.abierto_por_nombre}`}
@@ -267,7 +274,7 @@ export function DetalleTurno() {
             {cerrando && (
               <DialogoCerrarTurno
                 turnoId={turno.data.id}
-                descripcion={`${turno.data.caja_nombre}. Nadie va a poder registrar más ventas en este turno y el efectivo de la caja vuelve a la caja de cambio.`}
+                descripcion={`${turno.data.caja_nombre}. Nadie va a poder registrar más ventas en este turno y el efectivo de la caja vuelve ${turno.data.socio_nombre ? `al efectivo de ${turno.data.socio_nombre}` : "a la caja de cambio"}.`}
                 onCerrar={() => {
                   setCerrando(false);
                 }}

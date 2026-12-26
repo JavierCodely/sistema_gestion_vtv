@@ -2,7 +2,7 @@
 
 import { h, reemplazar, campo, idUnico } from "../lib/dom.js";
 import { consulta } from "../lib/api.js";
-import { pesos, fecha, fechaHora } from "../lib/formato.js";
+import { pesos, fecha, fechaHora, nombreFacturaA } from "../lib/formato.js";
 import { confirmar, notificar } from "../lib/dialogos.js";
 import {
   CONDICIONES_IVA,
@@ -57,6 +57,14 @@ export function ventaDeOtraEmpresa(ventas, cliente) {
   return `La venta N° ${otra.id} es de ${otra.empresa.razon_social} (CUIT ${formatearCuit(otra.empresa.cuit)}), no de ${cliente.nombre}: facturá cada empresa por separado.`;
 }
 
+/** Texto de la factura A del administrador donde ya está una venta (migración 73), o null. */
+export function textoFacturaA(facturaA) {
+  if (!facturaA) return null;
+  return `En la ${nombreFacturaA(facturaA.numero, facturaA.id)} del administrador${
+    facturaA.depositada ? " (depositada)" : ""
+  }: se facturan juntas.`;
+}
+
 /** Qué ventas quedaron facturadas y cuáles no, según las emisiones que devolvió la API. */
 export function resumirFacturacion(emisiones, elegidas) {
   const facturadas = new Set();
@@ -72,6 +80,10 @@ export function resumirFacturacion(emisiones, elegidas) {
 
 export async function montar(contenedor, ctx) {
   const { api } = ctx;
+  // Ventas de una sola empresa: se llega desde Empresas → "Facturar sus ventas" (#/ventas?empresa=N,
+  // migración 73). Se eligen todas y se propone una sola factura.
+  const empresaFiltro = Number(ctx.parametro?.("empresa")) || null;
+  let elegirTodasAlCargar = Boolean(empresaFiltro);
   const seleccion = new Map(); // id → venta
   let ventas = [];
   let siguiente = null;
@@ -254,14 +266,17 @@ export async function montar(contenedor, ctx) {
     resultados,
   );
 
+  const filtroEmpresa = h("p", { class: "filtro-empresa", role: "status" });
   contenedor.classList.add("ocupa-alto");
   reemplazar(
     contenedor,
-    h(
-      "p",
-      { class: "intro" },
-      "Acá están las ventas que todavía no tienen factura, de todos los vendedores. Elegí las que querés facturar.",
-    ),
+    empresaFiltro
+      ? filtroEmpresa
+      : h(
+          "p",
+          { class: "intro" },
+          "Acá están las ventas que todavía no tienen factura, de todos los vendedores. Elegí las que querés facturar.",
+        ),
     filtros,
     h(
       "div",
@@ -299,6 +314,7 @@ export async function montar(contenedor, ctx) {
           vendedor: vendedor.input.value,
           desde: desde.input.value,
           hasta: hasta.input.value,
+          empresa: empresaFiltro ?? "",
           cursor: desdeCero ? "" : siguiente,
         })}`,
       );
@@ -312,7 +328,31 @@ export async function montar(contenedor, ctx) {
     }
     verMas.hidden = !siguiente;
     verMas.disabled = false;
+    if (empresaFiltro) pintarFiltroEmpresa();
+    if (elegirTodasAlCargar) {
+      elegirTodasAlCargar = false;
+      for (const v of ventas) if (!v.emision_en_curso) seleccion.set(v.id, v);
+      pintarFilas();
+      cambioSeleccion();
+      if (seleccion.size > 1) radioAgrupar.checked = true;
+      return;
+    }
     pintarFilas();
+  }
+
+  function pintarFiltroEmpresa() {
+    const empresa = ventas.find((v) => v.empresa)?.empresa;
+    reemplazar(
+      filtroEmpresa,
+      empresa
+        ? [
+            "🏢 Ventas de ",
+            h("strong", {}, empresa.razon_social),
+            ` (CUIT ${formatearCuit(empresa.cuit)}). Al facturarlas, la factura queda en "Facturas A" del Sistema VTV para que el administrador marque el depósito. `,
+          ]
+        : "🏢 Ventas de la empresa elegida en Empresas. ",
+      h("a", { href: "#/ventas" }, "Ver todas las ventas"),
+    );
   }
 
   function pintarFilas() {
@@ -360,6 +400,9 @@ export async function montar(contenedor, ctx) {
                   { class: "empresa-de-venta", title: `CUIT ${formatearCuit(v.empresa.cuit)}` },
                   v.empresa.razon_social,
                 )
+              : null,
+            v.factura_a
+              ? h("span", { class: "factura-a-de-venta" }, textoFacturaA(v.factura_a))
               : null,
           ),
           h("td", { "data-label": "Precio", class: "numero" }, pesos(v.precio)),
@@ -673,6 +716,7 @@ export async function montar(contenedor, ctx) {
       return;
     }
     const agrupar = radioAgrupar.checked && seleccion.size > 1;
+    const deEmpresa = empresaDeSeleccion(seleccion.values()).estado === "una";
     const produccion = ctx.estado()?.ambiente === "produccion";
     const quien =
       cliente && radioCliente.checked
@@ -706,7 +750,7 @@ export async function montar(contenedor, ctx) {
         clase,
         agrupar,
       });
-      mostrarResultados(r.emisiones ?? [], r.error ?? null, [...seleccion.keys()]);
+      mostrarResultados(r.emisiones ?? [], r.error ?? null, [...seleccion.keys()], deEmpresa);
       for (const em of r.emisiones ?? []) {
         if (em.estado === "autorizada") await imprimirPorId(ctx, em.id);
       }
@@ -721,8 +765,18 @@ export async function montar(contenedor, ctx) {
     await cargar(true);
   }
 
-  function mostrarResultados(emisiones, error, elegidas) {
+  function mostrarResultados(emisiones, error, elegidas, deEmpresa = false) {
     const r = resumirFacturacion(emisiones, elegidas);
+    const enFacturasA =
+      deEmpresa && r.aprobadas > 0
+        ? h(
+            "p",
+            { class: "aviso aviso-factura-a" },
+            r.aprobadas === 1
+              ? '📄 La factura quedó guardada en "Facturas A" del Sistema VTV: el administrador marca el depósito cuando la empresa pague.'
+              : '📄 Las facturas quedaron guardadas en "Facturas A" del Sistema VTV: el administrador marca el depósito cuando la empresa pague.',
+          )
+        : null;
     reemplazar(
       resultados,
       h(
@@ -731,6 +785,7 @@ export async function montar(contenedor, ctx) {
         `Resultado: ${r.aprobadas} de ${emisiones.length} ${emisiones.length === 1 ? "factura aprobada" : "facturas aprobadas"}`,
       ),
       error ? h("p", { class: "error", role: "alert" }, error) : null,
+      enFacturasA,
       r.facturadas.length || r.sinFacturar.length
         ? h(
             "ul",

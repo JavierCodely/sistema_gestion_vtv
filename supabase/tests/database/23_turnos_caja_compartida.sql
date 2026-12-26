@@ -17,7 +17,7 @@ select is(
   (select array_agg(p.oid::regprocedure::text order by p.proname) from pg_proc p
    where p.pronamespace = 'public'::regnamespace
      and p.proname in ('abrir_turno', 'cerrar_turno', 'registrar_venta', 'registrar_gasto', 'cajas_para_turno')),
-  array['abrir_turno(bigint,numeric)', 'cajas_para_turno()', 'cerrar_turno(bigint,numeric,numeric,text)',
+  array['abrir_turno(bigint,bigint,numeric)', 'cajas_para_turno()', 'cerrar_turno(bigint,numeric,numeric,text)',
         'registrar_gasto(bigint,numeric,fuente_fondos,text,bigint)',
         'registrar_venta(bigint,bigint,medio_pago,text,jsonb,bigint,numeric,boolean,boolean,bigint,cliente_transferencia,bigint,boolean)'],
   'abrir_turno, cerrar_turno, registrar_venta, registrar_gasto y cajas_para_turno tienen una sola firma (la nueva)');
@@ -42,10 +42,10 @@ select is((select count(*)::int from pg_policies where schemaname = 'public' and
 
 -- Abrir: el turno es de la caja, sin usuario ---------------------------------------------------------
 select pg_temp.como(:'admin');
-select movimiento_efectivo('fondo_inicial', 10000, 'Fondo');
-select throws_ok('select abrir_turno(null, 100)', '22023', 'Elegí la caja que vas a abrir',
+select movimiento_fondos('efectivo', 'fondo_inicial', 10000, 'Fondo', :socio);
+select throws_ok(format('select abrir_turno(null, %s, 100)', :socio), '22023', 'Elegí la caja que vas a abrir',
   'hay que elegir la caja');
-select (abrir_turno(:caja, 1000)).id as turno \gset
+select (abrir_turno(:caja, :socio, 1000)).id as turno \gset
 reset role;
 select is((select row(caja_id, usuario_id, abierto_por, efectivo_inicial)::text from turnos where id = :turno),
   row(:caja::bigint, null::uuid, :'admin'::uuid, 1000.00)::text,
@@ -98,7 +98,7 @@ reset role;
 
 -- Otra caja abierta: el gasto va a la caja elegida (no a "la del usuario") ---------------------------
 select pg_temp.como(:'admin');
-select (abrir_turno(:caja2, 500)).id as turno2 \gset
+select (abrir_turno(:caja2, :socio, 500)).id as turno2 \gset
 reset role;
 select pg_temp.como(:'cajero');
 select (registrar_gasto(:comida, 200, 'efectivo', 'Gasto en la caja 2', :turno2)).id as g_caja2 \gset
@@ -111,6 +111,7 @@ select is(public._efectivo_en_caja(:turno), 11000.00::numeric, 'el cajón de la 
 
 -- El admin: gasto en una caja abierta (su cajón) o sin turno (caja de cambio) ------------------------
 select pg_temp.como(:'admin');
+select movimiento_efectivo('fondo_inicial', 1000, 'Caja de cambio (el admin sin turno paga de ahí)');
 select (registrar_gasto(:sueldos, 100, 'efectivo', 'Desde la caja 2', :turno2)).id as g_admin_turno \gset
 select (registrar_gasto(:sueldos, 100, 'efectivo', 'Desde la caja de cambio')).id as g_admin_general \gset
 reset role;
@@ -156,7 +157,7 @@ select throws_ok(format('select cerrar_turno(%s, 0, 0)', :turno2), '42501', null
 reset role;
 select is((select cerrado_en from turnos where id = :turno2), null, 'la caja sigue abierta');
 select pg_temp.como(:'admin');
-select saldo as saldo_antes from caja_efectivo \gset
+select saldo_efectivo as saldo_antes from socios where id = :socio \gset
 select lives_ok(format('select cerrar_turno(%s, efectivo_en_caja_de_turno(%s), 0, %L)', :turno2, :turno2, 'Fin de la caja 2'),
   'el admin cierra el turno');
 reset role;
@@ -165,8 +166,8 @@ select is((select row(observaciones, efectivo_cierre, total_gastos, cantidad_ven
 select ok((select cerrado_en from turnos where id = :turno2)
           > (select max(creado_en) from ventas where turno_id = :turno2),
   'cerrado_en es la hora real del cierre (clock_timestamp), posterior a la última venta');
-select is((select saldo from caja_efectivo), :saldo_antes::numeric + 200,
-  'el efectivo del cajón vuelve a la caja de cambio');
+select is((select saldo_efectivo from socios where id = :socio), :saldo_antes::numeric + 200,
+  'el efectivo del cajón vuelve al socio del turno');
 
 -- Turno cerrado: no se vende ni se gasta ahí, y el cajero ya no lo ve -------------------------------
 select pg_temp.como(:'cajero');

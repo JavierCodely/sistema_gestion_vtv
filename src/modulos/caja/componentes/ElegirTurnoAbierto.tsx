@@ -51,6 +51,9 @@ export function ElegirTurnoAbierto({
                   <span className="text-muted-foreground">
                     Desde {formatearFechaHora(t.abierto_en)}
                   </span>
+                  {t.socio_nombre && (
+                    <span className="text-muted-foreground">La plata va a {t.socio_nombre}</span>
+                  )}
                   <span className="text-muted-foreground">
                     {t.atendido_por && t.atendido_por.length > 0
                       ? `Atendieron: ${formatearLista(t.atendido_por)}`

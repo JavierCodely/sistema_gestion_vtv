@@ -31,7 +31,7 @@ function avisoEfectivo(venta: Venta): string | null {
   const desde =
     venta.turno_id === null
       ? "sale de la caja de cambio."
-      : "sale de la caja del turno si sigue abierto, o de la caja de cambio.";
+      : "sale de la caja del turno si sigue abierto o, si ya cerró, del efectivo del socio del turno.";
   if (venta.medio_pago === "efectivo") return ` Como fue en efectivo, el monto ${desde}`;
   const efectivo = venta.medio_pago === null ? parteEnEfectivo(venta) : 0;
   if (efectivo > 0) {

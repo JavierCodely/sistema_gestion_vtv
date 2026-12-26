@@ -1,7 +1,15 @@
-// Ventas (sin facturar, facturadas, NC pendiente), vendedores y total de la selección.
+// Ventas (sin facturar, facturadas, NC pendiente), vendedores, total de la selección y empresas.
 import { ErrorHttp } from "../errores-http.js";
 import * as mapear from "../mapeos.js";
-import { cuerpo, fechaOpcional, idOpcional, limite, listaIds, uuidOpcional } from "../validar.js";
+import {
+  cuerpo,
+  fechaOpcional,
+  idEntero,
+  idOpcional,
+  limite,
+  listaIds,
+  uuidOpcional,
+} from "../validar.js";
 
 const ESTADOS = ["sin_facturar", "facturadas", "nc_pendiente"];
 
@@ -28,8 +36,25 @@ export function rutasVentas(router, { rpc, exigir }) {
         p_vendedor: uuidOpcional(req.query.vendedor, "El vendedor elegido no es válido"),
         p_cursor: idOpcional(req.query.cursor, "El cursor no es válido"),
         p_limite: lim,
+        p_empresa_id: idOpcional(req.query.empresa, "La empresa elegida no es válida"),
       })) ?? [];
     res.json({ ventas: filas.map(mapear.venta), siguiente: mapear.siguiente(filas, lim) });
+  });
+
+  // Empresas con su estado (migración 73): ventas sin facturar, sin cobrar y sus facturas A.
+  router.get("/api/empresas", exigir, async (req, res) => {
+    const buscar = req.query.buscar ? String(req.query.buscar).trim() : "";
+    if (buscar.length > 200)
+      throw new ErrorHttp(400, "La búsqueda no puede superar los 200 caracteres");
+    const filas = (await rpc("_facturacion_empresas", { p_buscar: buscar || null })) ?? [];
+    res.json({ empresas: filas.map(mapear.empresa) });
+  });
+
+  router.get("/api/empresas/:id", exigir, async (req, res) => {
+    const id = idEntero(req.params.id, "La empresa elegida no es válida");
+    const filas = (await rpc("_facturacion_empresas", { p_empresa_id: id })) ?? [];
+    if (!filas.length) throw new ErrorHttp(404, "La empresa no existe");
+    res.json(mapear.empresa(filas[0]));
   });
 
   router.post("/api/ventas/total", exigir, async (req, res) => {

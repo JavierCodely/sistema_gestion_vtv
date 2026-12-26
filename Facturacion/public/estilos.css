@@ -230,6 +230,9 @@ a {
 .menu a[data-ruta="ventas"] {
   --icono: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z'/%3E%3Cpath d='M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8'/%3E%3Cpath d='M12 17.5v-11'/%3E%3C/svg%3E");
 }
+.menu a[data-ruta="empresas"] {
+  --icono: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z'/%3E%3Cpath d='M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2'/%3E%3Cpath d='M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2'/%3E%3Cpath d='M10 6h4'/%3E%3Cpath d='M10 10h4'/%3E%3Cpath d='M10 14h4'/%3E%3Cpath d='M10 18h4'/%3E%3C/svg%3E");
+}
 .menu a[data-ruta="clientes"] {
   --icono: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'/%3E%3Ccircle cx='9' cy='7' r='4'/%3E%3Cpath d='M22 21v-2a4 4 0 0 0-3-3.87'/%3E%3Cpath d='M16 3.13a4 4 0 0 1 0 7.75'/%3E%3C/svg%3E");
 }
@@ -1323,7 +1326,8 @@ main.pantalla-login {
     grid-template-rows: minmax(0, 1fr);
     align-items: stretch;
   }
-  body.app-completa .ocupa-alto .panel-facturar {
+  body.app-completa .ocupa-alto .panel-facturar,
+  body.app-completa .ocupa-alto .panel-empresa {
     position: static;
     overflow: auto;
     margin-bottom: 0;
@@ -1401,4 +1405,81 @@ main.pantalla-login {
 }
 .configurar-escritorio code {
   overflow-wrap: anywhere;
+}
+
+/* --- Empresas (migración 73) --------------------------------------------------------------- */
+.panel-empresa {
+  position: sticky;
+  top: 7rem;
+}
+.panel-empresa h2 {
+  margin-bottom: 0.2rem;
+}
+.panel-empresa .boton.grande {
+  width: 100%;
+  margin: 0.4rem 0 0.8rem;
+}
+.datos-empresa {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 0.8rem;
+  margin: 0.6rem 0;
+}
+.datos-empresa dt {
+  color: var(--suave);
+}
+.datos-empresa dd {
+  margin: 0;
+  font-weight: 600;
+}
+.facturas-empresa {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 0.8rem;
+  display: grid;
+  gap: 0.5rem;
+}
+.facturas-empresa li {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--borde-suave);
+  border-radius: var(--radio-chico);
+  background: var(--superficie-2);
+}
+.factura-empresa-titulo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.factura-empresa-titulo .insignia {
+  margin-left: auto;
+}
+.bloque {
+  display: block;
+}
+td.destacado {
+  color: var(--amarillo-texto);
+  font-weight: 600;
+}
+tr[data-empresa] {
+  cursor: pointer;
+}
+.filtro-empresa {
+  margin: 0 0 0.6rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid rgb(56 189 248 / 0.3);
+  border-radius: var(--radio-chico);
+  background: var(--azul-suave);
+}
+.factura-a-de-venta {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--amarillo-texto);
+}
+@media (max-width: 800px) {
+  .panel-empresa {
+    position: static;
+  }
 }

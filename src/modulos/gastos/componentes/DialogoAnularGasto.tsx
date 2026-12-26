@@ -18,7 +18,10 @@ import {
 import { Input } from "@/compartido/ui/input";
 import { useAnularGasto, type Gasto } from "../api/consultas";
 
-/** Anulación (solo admin, motivo obligatorio). En efectivo, vuelve al turno abierto o a la caja de cambio. */
+/**
+ * Anulación (solo admin, motivo obligatorio). En efectivo, vuelve al turno abierto, al efectivo del
+ * socio del turno si ya cerró (migración 74) o, sin turno, a la caja de cambio.
+ */
 export function DialogoAnularGasto({ gasto, onCerrar }: { gasto: Gasto; onCerrar: () => void }) {
   const anular = useAnularGasto();
   const [motivo, setMotivo] = useState("");
@@ -54,7 +57,9 @@ export function DialogoAnularGasto({ gasto, onCerrar }: { gasto: Gasto; onCerrar
           <DialogDescription>
             {gasto.concepto} · {monto}. Queda tachado en el historial
             {gasto.medio === "efectivo"
-              ? " y el dinero vuelve a la caja del turno si sigue abierto, o a la caja de cambio"
+              ? gasto.turno_id === null
+                ? " y el dinero vuelve a la caja de cambio"
+                : " y el dinero vuelve a la caja del turno si sigue abierto o, si ya cerró, al efectivo del socio del turno"
               : ""}
             .
           </DialogDescription>

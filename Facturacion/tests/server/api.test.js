@@ -39,6 +39,7 @@ let falso;
 let token;
 let admin; // cliente de Supabase del admin (para crear ventas y anularlas con las RPC del sistema)
 let turnoId;
+let socioId;
 let servicioId;
 let configOriginal;
 let usuarioInactivoId;
@@ -105,13 +106,29 @@ before(async () => {
     .select("id")
     .single();
   assert.ifError(e3);
-  await rpcOk(admin, "movimiento_efectivo", {
+  // El turno es de un socio (migración 74): el efectivo inicial sale de su efectivo.
+  const { data: socio, error: e4 } = await admin
+    .from("socios")
+    .insert({ nombre: `Socio Fact ${sufijo}` })
+    .select("id")
+    .single();
+  assert.ifError(e4);
+  socioId = socio.id;
+  await rpcOk(admin, "movimiento_fondos", {
+    p_cuenta: "efectivo",
     p_tipo: "ingreso",
     p_monto: 100,
     p_nota: "Tests de Facturacion",
+    p_socio_id: socio.id,
   });
   turnoId = Number(
-    (await rpcOk(admin, "abrir_turno", { p_caja_id: caja.id, p_efectivo_inicial: 100 })).id,
+    (
+      await rpcOk(admin, "abrir_turno", {
+        p_caja_id: caja.id,
+        p_socio_id: socio.id,
+        p_efectivo_inicial: 100,
+      })
+    ).id,
   );
 
   // Usuarios de prueba con la Edge Function admin-usuarios (como el admin en Usuarios). Uno
@@ -162,6 +179,12 @@ after(async () => {
         p_qr_contado: 0,
         p_observaciones: "Tests de Facturacion",
       });
+    }
+    // El socio de prueba queda desactivado: con dos socios activos, la apertura de caja de los E2E
+    // ya no lo elige sola (un socio no se borra: tiene historia).
+    if (socioId) {
+      const { error } = await admin.from("socios").update({ activo: false }).eq("id", socioId);
+      assert.ifError(error);
     }
     // Los usuarios de prueba se borran como postgres (solo local); si quedaron con registros que
     // los referencian, la FK lo impide y quedan (no afecta otras corridas: el email lleva sufijo).
@@ -1093,6 +1116,127 @@ describe("facturación con ARCA falso", () => {
       (await pedir("POST", "/api/notas-credito", { token, body: { venta_id: viva } })).status,
       409,
     );
+  });
+
+  test("empresa: estado, ventas filtradas y la factura queda en Facturas A para el depósito (migración 73)", async () => {
+    const cuitEmpresa = cuitAlAzar();
+    const empresa = await rpcOk(admin, "crear_empresa", {
+      p_razon_social: `Transportes ${sufijo} SA`,
+      p_cuit: cuitEmpresa,
+    });
+    const empresaId = Number((Array.isArray(empresa) ? empresa[0] : empresa).id);
+    const ventaDeEmpresa = async () =>
+      Number(
+        (
+          await rpcOk(admin, "registrar_venta", {
+            p_turno_id: turnoId,
+            p_servicio_id: servicioId,
+            p_medio_pago: "transferencia",
+            p_patente: `EM${String(Math.floor(Math.random() * 1e6)).padStart(6, "0")}`,
+            p_cliente_transferencia: "empresa",
+            p_empresa_id: empresaId,
+            p_transferencia_pagada: false,
+          })
+        ).id,
+      );
+    const [v1, v2] = [await ventaDeEmpresa(), await ventaDeEmpresa()];
+
+    // Estado de la empresa: dos ventas sin facturar y sin cobrar, todavía sin cliente ni facturas.
+    const lista = await pedir(
+      "GET",
+      `/api/empresas?buscar=${encodeURIComponent(`Transportes ${sufijo}`)}`,
+      {
+        token,
+      },
+    );
+    assert.equal(lista.status, 200, JSON.stringify(lista.body));
+    const fila = lista.body.empresas.find((e) => e.id === empresaId);
+    assert.deepEqual(
+      [fila.sin_facturar, fila.pendientes, fila.cliente_id, fila.facturas_cantidad, fila.facturas],
+      [{ cantidad: 2, total: 24200 }, { cantidad: 2, total: 24200 }, null, 0, null],
+    );
+    assert.equal((await pedir("GET", "/api/empresas/abc", { token })).status, 400);
+    assert.equal((await pedir("GET", "/api/empresas/999999999", { token })).status, 404);
+
+    // Ventas de esa empresa solamente.
+    const ventas = await pedir("GET", `/api/ventas?estado=sin_facturar&empresa=${empresaId}`, {
+      token,
+    });
+    assert.deepEqual(ventas.body.ventas.map((v) => v.id).sort(), [v1, v2].sort());
+    assert.ok(ventas.body.ventas.every((v) => v.empresa.id === empresaId && v.factura_a === null));
+
+    // A consumidor final no: la base lo rechaza.
+    const aCf = await facturar({
+      venta_ids: [v1, v2],
+      cliente_id: null,
+      clase: "B",
+      agrupar: true,
+    });
+    assert.equal(aCf.status, 409);
+    assert.match(aCf.body.error, /facturalas a esa empresa, con su CUIT/);
+
+    // Cliente con el CUIT de la empresa y Factura A agrupada.
+    const alta = await pedir("POST", "/api/clientes", {
+      token,
+      body: {
+        nombre: `Transportes ${sufijo} SA`,
+        doc_tipo: 80,
+        doc_nro: cuitEmpresa,
+        condicion_iva_id: 1,
+      },
+    });
+    assert.equal(alta.status, 201, JSON.stringify(alta.body));
+    const r = await facturar({
+      venta_ids: [v1, v2],
+      cliente_id: alta.body.id,
+      clase: "A",
+      agrupar: true,
+    });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const e = r.body.emisiones[0];
+    assert.equal(e.estado, "autorizada");
+
+    const detalle = await pedir("GET", `/api/empresas/${empresaId}`, { token });
+    assert.equal(detalle.status, 200, JSON.stringify(detalle.body));
+    assert.equal(detalle.body.sin_facturar.cantidad, 0);
+    assert.equal(detalle.body.cliente_id, alta.body.id);
+    assert.equal(detalle.body.facturas.length, 1);
+    const fa = detalle.body.facturas[0];
+    assert.deepEqual(
+      [
+        fa.numero,
+        fa.total,
+        fa.pendiente,
+        fa.cantidad_ventas,
+        fa.estado,
+        fa.emitida_en_arca,
+        fa.homologacion,
+      ],
+      [`A ${e.numero_formateado}`, 24200, 24200, 2, "pendiente", true, true],
+    );
+    const facturadas = await pedir("GET", `/api/ventas?estado=facturadas&empresa=${empresaId}`, {
+      token,
+    });
+    assert.ok(
+      facturadas.body.ventas.every(
+        (v) =>
+          v.factura_a?.id === fa.id && v.factura_a.numero === fa.numero && !v.factura_a.depositada,
+      ),
+    );
+
+    // El admin la ve en Facturas A y marca el depósito: la app la ve depositada.
+    const { data: enAdmin, error } = await admin
+      .from("v_facturas_a")
+      .select("id, emision_id, estado")
+      .eq("id", fa.id)
+      .single();
+    assert.ifError(error);
+    assert.deepEqual(enAdmin, { id: fa.id, emision_id: e.id, estado: "pendiente" });
+    await rpcOk(admin, "marcar_factura_a_depositada", { p_factura_id: fa.id });
+    const despues = await pedir("GET", `/api/empresas/${empresaId}`, { token });
+    assert.equal(despues.body.facturas[0].estado, "pagada");
+    assert.ok(despues.body.facturas[0].depositada_en);
+    assert.equal(despues.body.pendientes.cantidad, 0);
   });
 
   test("historial con filtro y cursor", async () => {

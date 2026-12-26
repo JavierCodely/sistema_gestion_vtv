@@ -86,13 +86,42 @@ export async function conFuncion(page: Page, nombre: string, accion: () => Promi
 /** Sufijo único por ejecución para no chocar con datos de corridas anteriores. */
 export const unico = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`;
 
+/** El socio del seed (migración 74): al abrir una caja ya queda elegido (es el único activo). */
+export const SOCIO_SEED = "Socio 1";
+
+/** Fondos › fondo del socio del seed, en la pestaña `pestana` (migración 74). */
+export async function irAlFondoDelSocio(
+  page: Page,
+  pestana: "efectivo" | "transferencia" | "mixto",
+) {
+  await page.goto(`/admin/fondos?pestana=${pestana}`);
+  await page
+    .getByTestId("fondos-tabla")
+    .getByRole("button", { name: SOCIO_SEED, exact: true })
+    .click();
+  await expect(page.getByTestId("fondo-elegido")).toHaveText(SOCIO_SEED);
+}
+
 /**
- * Ingreso en la caja de cambio (admin, Fondos › Efectivo), para tener de dónde sacar el efectivo
- * inicial de un turno.
+ * Ingreso en el efectivo del socio del seed (admin, Fondos › fondo del socio › Efectivo), para tener
+ * de dónde sacar el efectivo inicial de un turno (migración 74: sale del socio, no de la caja de cambio).
  */
 export async function ingresarEfectivo(page: Page, monto: string, nota: string) {
+  await irAlFondoDelSocio(page, "efectivo");
+  await page.getByRole("button", { name: "Ingreso", exact: true }).click();
+  const dialogo = page.getByRole("dialog", { name: `Ingreso · ${SOCIO_SEED}` });
+  await dialogo.getByLabel("Monto ($)").fill(monto);
+  await dialogo.getByLabel("Nota").fill(nota);
+  await dialogo.getByRole("button", { name: "Guardar" }).click();
+  await expect(
+    page.getByText(`Ingreso registrado en el efectivo de ${SOCIO_SEED}.`, { exact: true }),
+  ).toBeVisible();
+}
+
+/** Ingreso en la caja de cambio (el efectivo del fondo general). */
+export async function ingresarEnCajaDeCambio(page: Page, monto: string, nota: string) {
   await page.goto("/admin/fondos?pestana=efectivo");
-  await page.getByRole("button", { name: "Ingreso" }).click();
+  await page.getByRole("button", { name: "Ingreso", exact: true }).click();
   const dialogo = page.getByRole("dialog", { name: "Ingreso" });
   await dialogo.getByLabel("Monto ($)").fill(monto);
   await dialogo.getByLabel("Nota").fill(nota);
@@ -104,8 +133,9 @@ export async function ingresarEfectivo(page: Page, monto: string, nota: string) 
 export const escapar = (texto: string) => texto.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
- * El admin abre el turno de `caja` con el efectivo inicial (sale de la caja de cambio), con "Abrir
- * turno" de la barra fija. No se elige quién atiende: cualquier usuario activo vende en ella.
+ * El admin abre el turno de `caja` con el efectivo inicial (sale del efectivo del socio: con el único
+ * socio del seed ya queda elegido, migración 74), con "Abrir turno" de la barra fija. No se elige
+ * quién atiende: cualquier usuario activo vende en ella.
  */
 export async function abrirTurnoComoAdmin(
   page: Page,
@@ -119,7 +149,7 @@ export async function abrirTurnoComoAdmin(
   await dialogo.getByLabel("Efectivo inicial ($)").fill(efectivo);
   await dialogo.getByRole("button", { name: "Abrir turno" }).click();
   await expect(
-    page.getByText(new RegExp(`^Turno abierto en “${escapar(caja)}” con`)),
+    page.getByText(new RegExp(`^Turno abierto en “${escapar(caja)}” para `)),
   ).toBeVisible();
 }
 

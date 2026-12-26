@@ -120,9 +120,7 @@ describe("DetalleTurno (admin)", () => {
     expect(screen.getByRole("heading", { name: "Hoy, sin anuladas" })).toBeInTheDocument();
     expect(normal(screen.getByTestId("efectivo-ventas").textContent)).toBe("$ 30.000,00");
     expect(normal(screen.getByTestId("efectivo-gastos").textContent)).toBe("$ 5.000,00");
-    expect(
-      screen.getByText(/Lo que se anuló después del cierre salió de la caja de cambio/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Lo que se anuló después del cierre salió de ahí/)).toBeInTheDocument();
     // Cerrado: no se puede volver a cerrar
     expect(screen.queryByRole("button", { name: "Cerrar este turno" })).not.toBeInTheDocument();
 
@@ -449,7 +447,7 @@ describe("DetalleTurno (admin)", () => {
     await userEvent.click(within(mixta).getByRole("button", { name: "Anular venta N° 83" }));
     const dialogo = screen.getByRole("dialog", { name: "Anular venta N° 83" });
     expect(normal(dialogo.textContent)).toContain(
-      "Fue un pago mixto (Efectivo $ 5.000,00 + Transferencia $ 22.000,00): la parte en efectivo ($ 5.000,00) sale de la caja del turno si sigue abierto, o de la caja de cambio.",
+      "Fue un pago mixto (Efectivo $ 5.000,00 + Transferencia $ 22.000,00): la parte en efectivo ($ 5.000,00) sale de la caja del turno si sigue abierto o, si ya cerró, del efectivo del socio del turno.",
     );
   });
 

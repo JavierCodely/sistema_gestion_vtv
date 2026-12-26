@@ -24,19 +24,19 @@ select (registrar_venta(:turno, :servicio, 'efectivo', 'EFE001')).id as v_ef \gs
 reset role;
 
 -- Contrato y permisos ------------------------------------------------------------------------------------
-select ok(pg_get_function_result('public._facturacion_ventas(text, date, date, uuid, bigint, integer)'::regprocedure)
-    like '%emision_en_curso_estado text, cliente_transferencia text, empresa_id bigint, empresa_razon_social text, empresa_cuit text, empresa_cliente_id bigint)',
+select ok(pg_get_function_result('public._facturacion_ventas(text, date, date, uuid, bigint, integer, bigint)'::regprocedure)
+    like '%emision_en_curso_estado text, cliente_transferencia text, empresa_id bigint, empresa_razon_social text, empresa_cuit text, empresa_cliente_id bigint, %',
   'las columnas nuevas van al final, después de las de antes');
-select ok(has_function_privilege('facturacion_app', 'public._facturacion_ventas(text, date, date, uuid, bigint, integer)', 'execute'),
+select ok(has_function_privilege('facturacion_app', 'public._facturacion_ventas(text, date, date, uuid, bigint, integer, bigint)', 'execute'),
   'facturacion_app la ejecuta');
-select ok(not has_function_privilege('authenticated', 'public._facturacion_ventas(text, date, date, uuid, bigint, integer)', 'execute')
-      and not has_function_privilege('anon', 'public._facturacion_ventas(text, date, date, uuid, bigint, integer)', 'execute')
-      and not has_function_privilege('service_role', 'public._facturacion_ventas(text, date, date, uuid, bigint, integer)', 'execute'),
+select ok(not has_function_privilege('authenticated', 'public._facturacion_ventas(text, date, date, uuid, bigint, integer, bigint)', 'execute')
+      and not has_function_privilege('anon', 'public._facturacion_ventas(text, date, date, uuid, bigint, integer, bigint)', 'execute')
+      and not has_function_privilege('service_role', 'public._facturacion_ventas(text, date, date, uuid, bigint, integer, bigint)', 'execute'),
   'authenticated, anon y service_role no la ejecutan');
 select is(
   (select count(*)::int from pg_proc p where p.pronamespace = 'public'::regnamespace
      and p.proname like '\_facturacion\_%' and has_function_privilege('facturacion_app', p.oid, 'execute')),
-  25, 'siguen siendo 25 las RPC de la app');
+  26, 'son 26 las RPC de la app (la 73 suma _facturacion_empresas)');
 
 -- La empresa de la venta ---------------------------------------------------------------------------------
 set local role facturacion_app;

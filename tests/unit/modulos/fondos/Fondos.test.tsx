@@ -82,14 +82,43 @@ const LIBRO_TRANSFERENCIA = [
   }),
 ];
 
+const GENERAL = { socio_id: null, socio_nombre: "Fondo general", socio_activo: true };
+const ANA = { id: 7, nombre: "Ana Pérez", activo: true, saldo_efectivo: 3000 };
+const FILAS_ANA = [
+  {
+    socio_id: 7,
+    socio_nombre: "Ana Pérez",
+    socio_activo: true,
+    cuenta: "efectivo",
+    saldo: 3000,
+    ingresos: 3500,
+    egresos: 500,
+    neto: 3000,
+    cantidad_movimientos: 3,
+  },
+  {
+    socio_id: 7,
+    socio_nombre: "Ana Pérez",
+    socio_activo: true,
+    cuenta: "transferencia",
+    saldo: 40000,
+    ingresos: 40000,
+    egresos: 0,
+    neto: 40000,
+    cantidad_movimientos: 1,
+  },
+];
+
 beforeEach(() => {
   vi.clearAllMocks();
   reiniciarSupabaseFalso();
   localStorage.clear();
   responder("caja_efectivo", "select", { data: { saldo: 12500.5 } });
+  responder("socios", "select", { data: [ANA] });
   responderRpc("resumen_fondos", {
     data: [
       {
+        ...GENERAL,
         cuenta: "efectivo",
         saldo: 12500.5,
         ingresos: 14000.5,
@@ -98,6 +127,7 @@ beforeEach(() => {
         cantidad_movimientos: 2,
       },
       {
+        ...GENERAL,
         cuenta: "transferencia",
         saldo: -2500,
         ingresos: 23000,
@@ -105,6 +135,7 @@ beforeEach(() => {
         neto: -2500,
         cantidad_movimientos: 4,
       },
+      ...FILAS_ANA,
     ],
   });
   responder("v_movimientos_fondos", "select", {
@@ -463,6 +494,137 @@ describe("Fondos (admin)", () => {
       p_nota: "Depósito en banco",
     });
     expect(llamadas.some((l) => l.tabla === "rpc:movimiento_fondos")).toBe(false);
+  });
+
+  it("lista los saldos de cada fondo (el general primero) y elige el de un socio", async () => {
+    renderRuta("/admin/fondos?pestana=transferencia", admin);
+    const tabla = await screen.findByTestId("fondos-tabla");
+    const filas = within(tabla).getAllByRole("row").slice(1);
+    expect(filas.map((f) => normal(f.textContent))).toEqual([
+      "Fondo general$ 12.500,50-$ 2.500,00",
+      "Ana Pérez$ 3.000,00$ 40.000,00",
+    ]);
+    expect(screen.getByTestId("fondo-elegido")).toHaveTextContent("Fondo general");
+    expect(screen.getByTestId("fondo-general")).toHaveAttribute("aria-current", "true");
+
+    await userEvent.click(within(tabla).getByRole("button", { name: "Ana Pérez" }));
+    expect(screen.getByTestId("fondo-elegido")).toHaveTextContent("Ana Pérez");
+    expect(normal((await screen.findByTestId("resumen-transferencia-saldo")).textContent)).toBe(
+      "$ 40.000,00",
+    );
+    expect(normal(screen.getByTestId("resumen-efectivo-saldo").textContent)).toBe("$ 3.000,00");
+    // El libro pide solo los movimientos del socio.
+    await waitFor(() => {
+      expect(
+        llamadas.some(
+          (l) =>
+            l.tabla === "v_movimientos_fondos" &&
+            l.cadena.some(
+              (c) => c.metodo === "eq" && c.argumentos[0] === "socio_id" && c.argumentos[1] === 7,
+            ),
+        ),
+      ).toBe(true);
+    });
+    expect(screen.getByRole("button", { name: "Pasar al fondo general" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Recibir del fondo general" })).toBeInTheDocument();
+  });
+
+  it("el libro del fondo general pide los movimientos sin socio", async () => {
+    renderRuta("/admin/fondos?pestana=transferencia", admin);
+    await screen.findByTestId("fondos-tabla");
+    await waitFor(() => {
+      expect(
+        llamadas.some(
+          (l) =>
+            l.tabla === "v_movimientos_fondos" &&
+            l.cadena.some(
+              (c) =>
+                c.metodo === "is" && c.argumentos[0] === "socio_id" && c.argumentos[1] === null,
+            ),
+        ),
+      ).toBe(true);
+    });
+  });
+
+  it("en el efectivo de un socio, el ingreso va con movimiento_fondos y el socio", async () => {
+    responderRpc("movimiento_fondos", { data: movimiento({ origen: "manual", monto: 1000 }) });
+    renderRuta("/admin/fondos?pestana=efectivo&fondo=7", admin);
+    expect(await screen.findByTestId("fondo-elegido")).toHaveTextContent("Ana Pérez");
+    await userEvent.click(screen.getByRole("button", { name: "Ingreso" }));
+    const dialogo = await screen.findByRole("dialog", { name: "Ingreso · Ana Pérez" });
+    expect(dialogo).toHaveTextContent("Dinero que se agrega a el efectivo de Ana Pérez.");
+    await userEvent.type(within(dialogo).getByLabelText("Monto ($)"), "1.000");
+    await userEvent.type(within(dialogo).getByLabelText("Nota"), "Aporte");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Guardar" }));
+    await waitFor(() => {
+      expect(argumentosRpc("movimiento_fondos")).toEqual({
+        p_cuenta: "efectivo",
+        p_tipo: "ingreso",
+        p_monto: 1000,
+        p_nota: "Aporte",
+        p_socio_id: 7,
+      });
+    });
+    expect(llamadas.some((l) => l.tabla === "rpc:movimiento_efectivo")).toBe(false);
+    expect(vi.mocked(toast.success).mock.lastCall?.[0]).toBe(
+      "Ingreso registrado en el efectivo de Ana Pérez.",
+    );
+  });
+
+  it("un socio pasa transferencia al fondo general con traspaso_fondos", async () => {
+    responderRpc("traspaso_fondos", { data: { id: 1 } });
+    renderRuta("/admin/fondos?pestana=transferencia&fondo=7", admin);
+    await userEvent.click(await screen.findByRole("button", { name: "Pasar al fondo general" }));
+    const dialogo = await screen.findByRole("dialog", {
+      name: "Pasar al fondo general · Transferencia",
+    });
+    await userEvent.type(within(dialogo).getByLabelText("Monto ($)"), "10.000");
+    await userEvent.type(within(dialogo).getByLabelText("Nota"), "Para pagar la luz");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Pasar al fondo general" }));
+    await waitFor(() => {
+      expect(argumentosRpc("traspaso_fondos")).toEqual({
+        p_cuenta: "transferencia",
+        p_monto: 10000,
+        p_nota: "Para pagar la luz",
+        p_desde_socio_id: 7,
+      });
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+  });
+
+  it("desde el fondo general se elige el socio; si no alcanza, muestra el rechazo de la BD", async () => {
+    responderRpc("traspaso_fondos", {
+      error: {
+        code: "P0001",
+        message:
+          "No alcanza el efectivo de la caja de cambio: tiene $ 100,00 y se necesitan $ 500,00",
+      },
+    });
+    renderRuta("/admin/fondos?pestana=efectivo", admin);
+    await userEvent.click(await screen.findByRole("button", { name: "Pasar a un socio" }));
+    const dialogo = await screen.findByRole("dialog", { name: "Pasar a un socio · Efectivo" });
+    await userEvent.type(within(dialogo).getByLabelText("Monto ($)"), "500");
+    await userEvent.type(within(dialogo).getByLabelText("Nota"), "Cambio");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Pasar a un socio" }));
+    expect(within(dialogo).getByText("Elegí el socio.")).toBeInTheDocument();
+    expect(argumentosRpc("traspaso_fondos")).toBeUndefined();
+
+    await userEvent.click(within(dialogo).getByLabelText("Socio"));
+    await userEvent.click(await screen.findByRole("option", { name: "Ana Pérez" }));
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Pasar a un socio" }));
+    expect(
+      await within(dialogo).findByText(
+        "No alcanza el efectivo de la caja de cambio: tiene $ 100,00 y se necesitan $ 500,00",
+      ),
+    ).toBeInTheDocument();
+    expect(argumentosRpc("traspaso_fondos")).toEqual({
+      p_cuenta: "efectivo",
+      p_monto: 500,
+      p_nota: "Cambio",
+      p_hacia_socio_id: 7,
+    });
   });
 
   it("Mixto: avisa que ya está incluido, muestra los totales y las ventas con el reparto", async () => {
