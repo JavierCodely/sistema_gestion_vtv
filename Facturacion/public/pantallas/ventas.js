@@ -2,10 +2,15 @@
 
 import { h, reemplazar, campo, idUnico } from "../lib/dom.js";
 import { consulta } from "../lib/api.js";
-import { pesos, fecha, fechaHora } from "../lib/formato.js";
+import { pesos, fecha, fechaHora, nombreFacturaA } from "../lib/formato.js";
 import { confirmar, notificar } from "../lib/dialogos.js";
-import { claseParaCliente, motivoClaseNoPermitida, nombreCondicionIva } from "../lib/iva.js";
-import { textoDocumento } from "../lib/cuit.js";
+import {
+  CONDICIONES_IVA,
+  claseParaCliente,
+  motivoClaseNoPermitida,
+  nombreCondicionIva,
+} from "../lib/iva.js";
+import { formatearCuit, textoDocumento } from "../lib/cuit.js";
 import { vistaEmision, imprimirPorId, reintentar } from "../lib/emisiones.js";
 
 const MEDIOS = {
@@ -20,6 +25,44 @@ export function textoEnCurso(enCurso) {
   return enCurso?.estado === "a_confirmar"
     ? "Factura a confirmar: reintentala desde Historial."
     : "Tiene una factura en curso: esperá o revisala en Historial.";
+}
+
+/**
+ * La empresa de las ventas elegidas (transferencias de empresa, migración 72):
+ * - { estado: "ninguna" }: ninguna venta elegida es de una empresa;
+ * - { estado: "una", empresa }: todas son de la misma empresa;
+ * - { estado: "varias" }: hay ventas de distintas empresas o mezcladas con ventas sin empresa.
+ */
+export function empresaDeSeleccion(ventas) {
+  const lista = [...ventas];
+  const conEmpresa = lista.filter((v) => v.empresa);
+  if (conEmpresa.length === 0) return { estado: "ninguna" };
+  const ids = new Set(conEmpresa.map((v) => v.empresa.id));
+  if (ids.size === 1 && conEmpresa.length === lista.length)
+    return { estado: "una", empresa: conEmpresa[0].empresa };
+  return { estado: "varias" };
+}
+
+/**
+ * Ventas elegidas que son de una empresa con otro CUIT que el cliente: no se facturan a ese cliente.
+ * Devuelve el texto del problema o null.
+ */
+export function ventaDeOtraEmpresa(ventas, cliente) {
+  if (!cliente) return null;
+  const doc = String(cliente.doc_nro ?? "");
+  const otra = [...ventas].find(
+    (v) => v.empresa && (cliente.doc_tipo !== 80 || v.empresa.cuit !== doc),
+  );
+  if (!otra) return null;
+  return `La venta N° ${otra.id} es de ${otra.empresa.razon_social} (CUIT ${formatearCuit(otra.empresa.cuit)}), no de ${cliente.nombre}: facturá cada empresa por separado.`;
+}
+
+/** Texto de la factura A del administrador donde ya está una venta (migración 73), o null. */
+export function textoFacturaA(facturaA) {
+  if (!facturaA) return null;
+  return `En la ${nombreFacturaA(facturaA.numero, facturaA.id)} del administrador${
+    facturaA.depositada ? " (depositada)" : ""
+  }: se facturan juntas.`;
 }
 
 /** Qué ventas quedaron facturadas y cuáles no, según las emisiones que devolvió la API. */
@@ -37,6 +80,10 @@ export function resumirFacturacion(emisiones, elegidas) {
 
 export async function montar(contenedor, ctx) {
   const { api } = ctx;
+  // Ventas de una sola empresa: se llega desde Empresas → "Facturar sus ventas" (#/ventas?empresa=N,
+  // migración 73). Se eligen todas y se propone una sola factura.
+  const empresaFiltro = Number(ctx.parametro?.("empresa")) || null;
+  let elegirTodasAlCargar = Boolean(empresaFiltro);
   const seleccion = new Map(); // id → venta
   let ventas = [];
   let siguiente = null;
@@ -144,12 +191,20 @@ export async function montar(contenedor, ctx) {
   });
   for (const r of [radioCF, radioCliente]) {
     r.addEventListener("change", () => {
+      clienteDeEmpresa = false;
       zonaBuscador.hidden = !radioCliente.checked;
       if (radioCF.checked) elegirCliente(null);
       else buscador.input.focus();
       actualizarClase();
     });
   }
+
+  // --- Empresa de las ventas elegidas (migración 72) -----------------------------------------
+  // Si todas las ventas elegidas son transferencias de una misma empresa, se factura a esa empresa:
+  // su cliente de facturación (mismo CUIT) queda elegido o se carga con su razón social y su CUIT.
+  const zonaEmpresa = h("div", { class: "empresa-venta", hidden: true, "aria-live": "polite" });
+  let empresaActual = null; // id de la empresa ya propuesta para la selección actual
+  let clienteDeEmpresa = false; // el cliente lo puso la empresa (se saca si la selección cambia)
 
   // --- Clase y agrupación --------------------------------------------------------------------
   const nombreGrupoClase = idUnico("clase");
@@ -187,6 +242,7 @@ export async function montar(contenedor, ctx) {
       "fieldset",
       {},
       h("legend", {}, "¿A quién?"),
+      zonaEmpresa,
       h("label", { class: "opcion" }, radioCF, " Consumidor final (sin identificar)"),
       h("label", { class: "opcion" }, radioCliente, " Un cliente (con CUIT o DNI)"),
       zonaBuscador,
@@ -210,14 +266,17 @@ export async function montar(contenedor, ctx) {
     resultados,
   );
 
+  const filtroEmpresa = h("p", { class: "filtro-empresa", role: "status" });
   contenedor.classList.add("ocupa-alto");
   reemplazar(
     contenedor,
-    h(
-      "p",
-      { class: "intro" },
-      "Acá están las ventas que todavía no tienen factura, de todos los vendedores. Elegí las que querés facturar.",
-    ),
+    empresaFiltro
+      ? filtroEmpresa
+      : h(
+          "p",
+          { class: "intro" },
+          "Acá están las ventas que todavía no tienen factura, de todos los vendedores. Elegí las que querés facturar.",
+        ),
     filtros,
     h(
       "div",
@@ -255,6 +314,7 @@ export async function montar(contenedor, ctx) {
           vendedor: vendedor.input.value,
           desde: desde.input.value,
           hasta: hasta.input.value,
+          empresa: empresaFiltro ?? "",
           cursor: desdeCero ? "" : siguiente,
         })}`,
       );
@@ -268,7 +328,31 @@ export async function montar(contenedor, ctx) {
     }
     verMas.hidden = !siguiente;
     verMas.disabled = false;
+    if (empresaFiltro) pintarFiltroEmpresa();
+    if (elegirTodasAlCargar) {
+      elegirTodasAlCargar = false;
+      for (const v of ventas) if (!v.emision_en_curso) seleccion.set(v.id, v);
+      pintarFilas();
+      cambioSeleccion();
+      if (seleccion.size > 1) radioAgrupar.checked = true;
+      return;
+    }
     pintarFilas();
+  }
+
+  function pintarFiltroEmpresa() {
+    const empresa = ventas.find((v) => v.empresa)?.empresa;
+    reemplazar(
+      filtroEmpresa,
+      empresa
+        ? [
+            "🏢 Ventas de ",
+            h("strong", {}, empresa.razon_social),
+            ` (CUIT ${formatearCuit(empresa.cuit)}). Al facturarlas, la factura queda en "Facturas A" del Sistema VTV para que el administrador marque el depósito. `,
+          ]
+        : "🏢 Ventas de la empresa elegida en Empresas. ",
+      h("a", { href: "#/ventas" }, "Ver todas las ventas"),
+    );
   }
 
   function pintarFilas() {
@@ -306,7 +390,21 @@ export async function montar(contenedor, ctx) {
           h("td", { "data-label": "Caja" }, v.caja_nombre ?? "—"),
           h("td", { "data-label": "Servicio" }, v.servicio_nombre ?? "—"),
           h("td", { "data-label": "Patente" }, v.patente ?? "—"),
-          h("td", { "data-label": "Medio" }, MEDIOS[v.medio] ?? v.medio ?? "—"),
+          h(
+            "td",
+            { "data-label": "Medio" },
+            MEDIOS[v.medio] ?? v.medio ?? "—",
+            v.empresa
+              ? h(
+                  "span",
+                  { class: "empresa-de-venta", title: `CUIT ${formatearCuit(v.empresa.cuit)}` },
+                  v.empresa.razon_social,
+                )
+              : null,
+            v.factura_a
+              ? h("span", { class: "factura-a-de-venta" }, textoFacturaA(v.factura_a))
+              : null,
+          ),
           h("td", { "data-label": "Precio", class: "numero" }, pesos(v.precio)),
         );
         return fila;
@@ -316,7 +414,159 @@ export async function montar(contenedor, ctx) {
     todas.checked = elegibles.length > 0 && elegibles.every((v) => seleccion.has(v.id));
   }
 
+  function actualizarEmpresa() {
+    const r = empresaDeSeleccion(seleccion.values());
+    if (r.estado === "una") {
+      if (empresaActual === r.empresa.id) return;
+      empresaActual = r.empresa.id;
+      proponerEmpresa(r.empresa);
+      return;
+    }
+    empresaActual = null;
+    if (clienteDeEmpresa) {
+      clienteDeEmpresa = false;
+      radioCF.checked = true;
+      zonaBuscador.hidden = true;
+      elegirCliente(null);
+    }
+    if (r.estado === "varias") {
+      reemplazar(
+        zonaEmpresa,
+        h(
+          "p",
+          { class: "aviso" },
+          "Elegiste ventas de distintas empresas (o mezcladas con ventas sin empresa). Cada factura va a un solo cliente: elegí las ventas de una empresa por vez.",
+        ),
+      );
+      zonaEmpresa.hidden = false;
+    } else {
+      reemplazar(zonaEmpresa);
+      zonaEmpresa.hidden = true;
+    }
+  }
+
+  async function proponerEmpresa(empresa) {
+    const titulo = h(
+      "p",
+      { class: "empresa-titulo" },
+      "🏢 Empresa de la venta: ",
+      h("strong", {}, empresa.razon_social),
+      ` · CUIT ${formatearCuit(empresa.cuit)}`,
+    );
+    zonaEmpresa.hidden = false;
+    radioCliente.checked = true;
+    zonaBuscador.hidden = false;
+    clienteDeEmpresa = true;
+    if (!empresa.cliente_id) {
+      elegirCliente(null);
+      reemplazar(zonaEmpresa, titulo, formularioEmpresa(empresa, titulo));
+      return;
+    }
+    reemplazar(
+      zonaEmpresa,
+      titulo,
+      h("p", { class: "ayuda", role: "status" }, "Buscando el cliente…"),
+    );
+    try {
+      const r = await api.get(`/api/clientes${consulta({ buscar: empresa.cuit })}`);
+      if (empresaActual !== empresa.id) return; // cambió la selección mientras tanto
+      const c = (r.clientes ?? []).find((x) => x.id === empresa.cliente_id);
+      if (!c) throw new Error("no encontré el cliente con ese CUIT");
+      clienteDeEmpresa = true;
+      elegirCliente(c);
+      reemplazar(zonaEmpresa, titulo);
+    } catch (error) {
+      if (empresaActual !== empresa.id) return;
+      reemplazar(
+        zonaEmpresa,
+        titulo,
+        h(
+          "p",
+          { class: "error", role: "alert" },
+          `No se pudo traer el cliente de la empresa (${error.message}): buscalo abajo.`,
+        ),
+      );
+    }
+  }
+
+  /** Alta del cliente de facturación con la razón social y el CUIT de la empresa. */
+  function formularioEmpresa(empresa, titulo) {
+    const condicion = campo("Condición frente al IVA", {
+      etiqueta: "select",
+      opciones: [["", "Elegí la condición…"], ...CONDICIONES_IVA],
+    });
+    const domicilio = campo("Domicilio (opcional)", { maxlength: 300, autocomplete: "off" });
+    const estado = h("p", { class: "ayuda", role: "status" }, "Consultando sus datos en ARCA…");
+    const error = h("p", { class: "error", role: "alert" });
+    const guardar = h(
+      "button",
+      { type: "button", class: "boton primario", onclick: guardarCliente },
+      "Guardar como cliente",
+    );
+
+    // La condición frente al IVA no está en la empresa: se trae del padrón (si se puede).
+    (async () => {
+      try {
+        const r = await api.get(`/api/padron/${encodeURIComponent(empresa.cuit)}`);
+        if (r.domicilio && !domicilio.input.value) domicilio.input.value = r.domicilio;
+        if (r.condicion_iva_id && !condicion.input.value)
+          condicion.input.value = String(r.condicion_iva_id);
+        estado.textContent = r.condicion_iva_id
+          ? "Completé la condición y el domicilio con lo que dice ARCA: revisalos y guardá."
+          : "ARCA no dijo la condición frente al IVA: elegila vos.";
+      } catch (e) {
+        estado.textContent = `No se pudo consultar ARCA (${e.message}): elegí la condición a mano.`;
+      }
+    })();
+
+    async function guardarCliente() {
+      error.textContent = "";
+      if (!condicion.input.value) {
+        error.textContent = "Elegí la condición frente al IVA de la empresa.";
+        condicion.input.focus();
+        return;
+      }
+      guardar.disabled = true;
+      try {
+        const c = await api.post("/api/clientes", {
+          nombre: empresa.razon_social,
+          doc_tipo: 80,
+          doc_nro: empresa.cuit,
+          condicion_iva_id: Number(condicion.input.value),
+          domicilio: domicilio.input.value.trim() || null,
+        });
+        // Las demás ventas de la empresa ya tienen cliente: no se vuelve a pedir.
+        for (const v of [...ventas, ...seleccion.values()])
+          if (v.empresa?.id === empresa.id) v.empresa.cliente_id = c.id;
+        notificar(`${empresa.razon_social} quedó cargada como cliente.`);
+        if (empresaActual !== empresa.id) return;
+        clienteDeEmpresa = true;
+        elegirCliente(c);
+        reemplazar(zonaEmpresa, titulo);
+      } catch (e) {
+        error.textContent = e.message;
+        guardar.disabled = false;
+      }
+    }
+
+    return h(
+      "div",
+      { class: "empresa-nueva" },
+      h(
+        "p",
+        {},
+        "Todavía no es cliente de facturación: se carga con esta razón social y este CUIT.",
+      ),
+      condicion.fila,
+      domicilio.fila,
+      estado,
+      error,
+      guardar,
+    );
+  }
+
   function cambioSeleccion() {
+    actualizarEmpresa();
     const n = seleccion.size;
     botonFacturar.disabled = n === 0;
     botonFacturar.textContent =
@@ -396,7 +646,10 @@ export async function montar(contenedor, ctx) {
                   {
                     type: "button",
                     class: "boton opcion-cliente",
-                    onclick: () => elegirCliente(c),
+                    onclick: () => {
+                      clienteDeEmpresa = false;
+                      elegirCliente(c);
+                    },
                   },
                   `${c.nombre} · ${textoDocumento(c)} · ${nombreCondicionIva(c.condicion_iva_id)}`,
                 ),
@@ -454,7 +707,16 @@ export async function montar(contenedor, ctx) {
       notificar(motivo, "error");
       return;
     }
+    // Una venta de una empresa nunca se factura a otro cliente (otro CUIT).
+    const otraEmpresa = radioCliente.checked
+      ? ventaDeOtraEmpresa(seleccion.values(), cliente)
+      : null;
+    if (otraEmpresa) {
+      notificar(otraEmpresa, "error");
+      return;
+    }
     const agrupar = radioAgrupar.checked && seleccion.size > 1;
+    const deEmpresa = empresaDeSeleccion(seleccion.values()).estado === "una";
     const produccion = ctx.estado()?.ambiente === "produccion";
     const quien =
       cliente && radioCliente.checked
@@ -488,7 +750,7 @@ export async function montar(contenedor, ctx) {
         clase,
         agrupar,
       });
-      mostrarResultados(r.emisiones ?? [], r.error ?? null, [...seleccion.keys()]);
+      mostrarResultados(r.emisiones ?? [], r.error ?? null, [...seleccion.keys()], deEmpresa);
       for (const em of r.emisiones ?? []) {
         if (em.estado === "autorizada") await imprimirPorId(ctx, em.id);
       }
@@ -503,8 +765,18 @@ export async function montar(contenedor, ctx) {
     await cargar(true);
   }
 
-  function mostrarResultados(emisiones, error, elegidas) {
+  function mostrarResultados(emisiones, error, elegidas, deEmpresa = false) {
     const r = resumirFacturacion(emisiones, elegidas);
+    const enFacturasA =
+      deEmpresa && r.aprobadas > 0
+        ? h(
+            "p",
+            { class: "aviso aviso-factura-a" },
+            r.aprobadas === 1
+              ? '📄 La factura quedó guardada en "Facturas A" del Sistema VTV: el administrador marca el depósito cuando la empresa pague.'
+              : '📄 Las facturas quedaron guardadas en "Facturas A" del Sistema VTV: el administrador marca el depósito cuando la empresa pague.',
+          )
+        : null;
     reemplazar(
       resultados,
       h(
@@ -513,6 +785,7 @@ export async function montar(contenedor, ctx) {
         `Resultado: ${r.aprobadas} de ${emisiones.length} ${emisiones.length === 1 ? "factura aprobada" : "facturas aprobadas"}`,
       ),
       error ? h("p", { class: "error", role: "alert" }, error) : null,
+      enFacturasA,
       r.facturadas.length || r.sinFacturar.length
         ? h(
             "ul",

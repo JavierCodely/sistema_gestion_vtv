@@ -129,9 +129,9 @@ function avisoCierre(titulo: string, efectivo: number, qr: number) {
 /**
  * Cierra el turno de una caja (solo admin): uno dado o uno elegido de la lista de turnos abiertos.
  * Al elegirlo se ven sus totales en vivo y lo que el sistema espera. Hay dos conteos obligatorios:
- * el **efectivo** del cajón (migraciones 57 y 58: a la caja de cambio va lo contado) y lo que entró
- * por **QR/Móvil** (migración 71: en Fondos › Transferencia entra lo esperado y, aparte, el faltante
- * o sobrante). Mientras se escribe se ve en grande si cada uno cuadra, falta o sobra (vista previa).
+ * el **efectivo** del cajón (migraciones 57 y 58: al efectivo del socio del turno —migración 74— va
+ * lo contado) y lo que entró por **QR/Móvil** (migración 71: a la transferencia del socio entra lo
+ * esperado y, aparte, el faltante o sobrante). Mientras se escribe se ve en grande si cada uno cuadra, falta o sobra (vista previa).
  * La transferencia bancaria no se cuenta: se controla por cliente y depósito.
  */
 export function DialogoCerrarTurno({
@@ -259,7 +259,7 @@ export function DialogoCerrarTurno({
                   <BloqueConteo
                     id="cierre-efectivo-contado"
                     etiqueta="Efectivo contado en la caja ($)"
-                    ayuda="En la caja de cambio queda lo contado; el faltante o sobrante queda registrado aparte."
+                    ayuda="Al efectivo del socio del turno va lo contado; el faltante o sobrante queda registrado aparte."
                     valor={contado}
                     onCambiar={setContado}
                     error={errorContado}
@@ -274,7 +274,7 @@ export function DialogoCerrarTurno({
                       totales.data
                         ? `El sistema espera ${formatearMoneda(totales.data.ventas_qr)}`
                         : "Cargando lo que espera el sistema…"
-                    }: en Fondos › Transferencia entra lo esperado y, aparte, el faltante o sobrante.`}
+                    }: a la transferencia del socio entra lo esperado y, aparte, el faltante o sobrante.`}
                     valor={qrContado}
                     onCambiar={setQrContado}
                     error={errorQr}

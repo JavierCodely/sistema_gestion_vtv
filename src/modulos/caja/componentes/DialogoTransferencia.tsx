@@ -62,7 +62,8 @@ function OpcionPago({
  *    "¿Ya depositó?": **Pendiente de cobro** viene marcado (el caso de todos los días) y se cambia
  *    con Alt+P, con Tab + flechas (el foco pasa a la opción marcada) o con un clic. Elegir la
  *    empresa con Enter ya sigue a la confirmación, que muestra la empresa y si quedó pagada o
- *    pendiente en grande.
+ *    pendiente en grande. Con el foco en una opción de "¿Ya depositó?", Enter también sigue con la
+ *    empresa elegida (o avisa que falta elegirla).
  * Si la patente ya pagó por transferencia con una empresa (`empresa_de_patente`), la ventana abre
  * en "Factura A" con esa empresa elegida ("Última empresa de esta patente"): con el buscador vacío,
  * Enter sigue con ella; escribir busca otra, y con algo escrito Enter solo elige la marcada.
@@ -270,7 +271,13 @@ export function DialogoTransferencia({
                 aria-labelledby="transferencia-pago"
                 className="flex flex-col gap-2 sm:flex-row"
                 onKeyDown={(e) => {
-                  if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
+                  if (e.key === "Enter") {
+                    // Con el foco en una opción (tocada con el clic, o con Tab), Enter sigue con la
+                    // empresa elegida, igual que desde el buscador; sin empresa, avisa que falta.
+                    // Espacio sigue marcando la opción.
+                    e.preventDefault();
+                    confirmarEmpresa(empresa);
+                  } else if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
                     e.preventDefault();
                     // Radio accesible: la flecha marca la otra opción y el foco va con ella.
                     const siguiente = !pagada;
@@ -297,7 +304,7 @@ export function DialogoTransferencia({
                 />
               </div>
               <p className="text-base text-muted-foreground">
-                Alt+P cambia entre pendiente y pagado · Esc para volver
+                Alt+P cambia entre pendiente y pagado · Enter para seguir · Esc para volver
               </p>
             </div>
           </div>

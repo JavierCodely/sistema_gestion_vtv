@@ -10,6 +10,8 @@ select pg_temp.como(:'admin');
 insert into empresas (razon_social, cuit) values ('Transportes del Sur SA', '30712345671') returning id as emp \gset
 insert into empresas (razon_social, cuit) values ('Logística Norte', '30500000003') returning id as emp2 \gset
 select movimiento_efectivo('ingreso', 100000, 'Fondo para las anulaciones del test');
+-- Las anulaciones después del cierre salen del efectivo del socio del turno (migración 74).
+select movimiento_fondos('efectivo', 'ingreso', 100000, 'Fondo del socio para las anulaciones del test', :socio);
 select (registrar_gasto(:categoria_gasto, 50, 'efectivo', 'Gasto sin anular')).id as g_vivo \gset
 reset role;
 

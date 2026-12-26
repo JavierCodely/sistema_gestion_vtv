@@ -73,7 +73,7 @@ test("barra fija: el admin abre una caja (ya elegida, sin 'Atiende') y la cierra
   await page.getByRole("option", { name: caja, exact: true }).click();
   await apertura.getByLabel("Efectivo inicial ($)").fill("8.000");
   await apertura.getByRole("button", { name: "Abrir turno" }).click();
-  await expect(page.getByText(new RegExp(`^Turno abierto en “${caja}” con`))).toBeVisible();
+  await expect(page.getByText(new RegExp(`^Turno abierto en “${caja}” para `))).toBeVisible();
   // Después de abrir el admin se queda donde estaba, y la barra ofrece ir a la caja
   await expect(page).toHaveURL("/admin/fondos");
   await expect(barra.getByRole("link", { name: "Ir a la caja" })).toBeVisible();

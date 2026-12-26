@@ -1,16 +1,14 @@
 // Agente de impresión ESC/POS (opción B): http://localhost:9100 → impresora térmica (EPSON/ESC-POS)
 // de Windows por nombre o de red por tcp://IP:9100. La app lo llama desde el navegador; si no
-// responde, la app imprime con el navegador (opción A).
+// responde, la app imprime con el navegador (opción A). La app de escritorio no lo necesita: lo
+// trae adentro (ver servicio.js).
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { CharacterSet, PrinterTypes, ThermalPrinter } from "node-thermal-printer";
-import { CONFIG_POR_DEFECTO, crearAgente } from "./agente.js";
-import { anchoDePapel, armarTicket, armarTicketPrueba, limpiarTexto } from "./ticket.js";
-import { crearWindows } from "./windows-raw.js";
+import { CONFIG_POR_DEFECTO } from "./agente.js";
+import { crearServidorAgente } from "./servicio.js";
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
-const windows = crearWindows();
 
 function leerConfig() {
   const archivo = path.join(AQUI, "config.json");
@@ -23,51 +21,7 @@ function leerConfig() {
   }
 }
 
-function crearImpresora(interfaz, papelMm) {
-  return new ThermalPrinter({
-    type: PrinterTypes.EPSON,
-    interface: interfaz,
-    width: anchoDePapel(papelMm),
-    characterSet: CharacterSet.PC858_EURO,
-    removeSpecialCharacters: false,
-    driver: interfaz.startsWith("printer:") ? windows.driver : undefined,
-    options: { timeout: 5000 },
-  });
-}
-
-const config = leerConfig();
-const servidor = crearAgente({
-  config,
-  log: (t) => console.error(t),
-  async listar() {
-    return (await windows.listarImpresoras()).map((p) => ({
-      nombre: p.name,
-      desconectada: p.desconectada,
-    }));
-  },
-  async imprimir({ tipo, emision, emisor, interfaz, papel_mm: papel }) {
-    const impresora = crearImpresora(interfaz, papel);
-    const ancho = anchoDePapel(papel);
-    if (tipo === "prueba") armarTicketPrueba(impresora, emisor, { ancho });
-    else armarTicket(impresora, emision, { ancho });
-    const documento =
-      tipo === "prueba" ? "Ticket de prueba" : `Comprobante ${emision.numero_formateado ?? ""}`;
-    await impresora.execute({ docname: limpiarTexto(documento).slice(0, 60) });
-  },
-  async estado(interfaz) {
-    try {
-      if (interfaz.startsWith("printer:"))
-        return await windows.estado(interfaz.slice("printer:".length));
-      const ok = await crearImpresora(interfaz, config.papel_mm).isPrinterConnected();
-      return ok ? { ok: true } : { ok: false, error: "La impresora de red no responde" };
-    } catch (error) {
-      return {
-        ok: false,
-        error: error?.message || "La impresora no está conectada o no existe con ese nombre",
-      };
-    }
-  },
-});
+const { servidor, config } = crearServidorAgente(leerConfig(), { log: (t) => console.error(t) });
 
 servidor.listen(config.puerto, config.host, () => {
   console.log(

@@ -107,7 +107,7 @@ test("cada faltante de /api/estado lleva a un paso que existe", () => {
 test("las ayudas '?' de cada pantalla apuntan a pasos que existen", () => {
   const app = leer("../../public/app.js");
   const ayudas = [...app.matchAll(/ayuda: "([\w-]+)"/g)].map((m) => m[1]);
-  assert.equal(ayudas.length, 8);
+  assert.equal(ayudas.length, 9);
   for (const id of ayudas) assert.ok(indiceDe(id) >= 0, id);
 });
 

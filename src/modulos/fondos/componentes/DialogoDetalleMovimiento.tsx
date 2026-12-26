@@ -1,3 +1,4 @@
+import { nombreFacturaA } from "@/compartido/lib/factura-a";
 import type { ReactNode } from "react";
 import { BotonArchivo } from "@/compartido/componentes/BotonArchivo";
 import { Cargando } from "@/compartido/componentes/Cargando";
@@ -207,7 +208,7 @@ function Contenido({ detalle }: { detalle: DetalleMovimiento }) {
       {factura && (
         <section aria-labelledby="titulo-factura-movimiento" className="flex flex-col gap-3">
           <h3 id="titulo-factura-movimiento" className="font-semibold">
-            Factura A {factura.numero ?? `#${String(factura.id)}`} · {factura.empresa_razon_social}
+            {nombreFacturaA(factura.numero, factura.id)} · {factura.empresa_razon_social}
           </h3>
           <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
             <Dato etiqueta="Empresa">{factura.empresa_razon_social}</Dato>

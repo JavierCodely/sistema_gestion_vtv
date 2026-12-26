@@ -61,6 +61,9 @@ beforeEach(() => {
 
 function prepararApertura() {
   responder("v_turnos", "select", { data: [] });
+  responder("socios", "select", {
+    data: [{ id: 7, nombre: "Ana Pérez", activo: true, saldo_efectivo: 100000 }],
+  });
   responderRpc("cajas_para_turno", {
     data: [
       { id: 1, nombre: "Caja 1", ocupada: true, turno_id: 3, abierto_en: "2026-11-20T11:00:00Z" },
@@ -87,7 +90,11 @@ describe("Ventas (admin)", () => {
     await userEvent.type(within(dialogo).getByLabelText("Efectivo inicial ($)"), "30.000");
     await userEvent.click(within(dialogo).getByRole("button", { name: "Abrir turno" }));
     await waitFor(() => {
-      expect(argumentosRpc("abrir_turno")).toEqual({ p_caja_id: 2, p_efectivo_inicial: 30000 });
+      expect(argumentosRpc("abrir_turno")).toEqual({
+        p_caja_id: 2,
+        p_socio_id: 7,
+        p_efectivo_inicial: 30000,
+      });
     });
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -130,7 +137,7 @@ describe("Ventas (admin)", () => {
     // 23:30 UTC = 20:30 en Argentina
     expect(normal(screen.getByTestId("cierre-4").textContent)).toContain("20:30");
     expect(celdas).toEqual(
-      expect.arrayContaining(["Caja 1", "$ 35.000,00", "$ 20.000,00", "$ 5.000,00"]),
+      expect.arrayContaining(["Caja 1Ana Pérez", "$ 35.000,00", "$ 20.000,00", "$ 5.000,00"]),
     );
     // Conteo del cierre: abierto "—"; cerrado antes del conteo obligatorio, "Sin conteo".
     expect(screen.getByRole("columnheader", { name: "Conteo" })).toBeInTheDocument();

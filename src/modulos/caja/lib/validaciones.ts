@@ -102,17 +102,23 @@ export function validarQrContado(
 
 export interface FormularioAperturaTurno {
   cajaId: string;
+  /** Socio al que va la plata del turno (migración 74). */
+  socioId: string;
   efectivoInicial: string;
 }
 
 export interface DatosAperturaTurno {
   cajaId: number;
+  socioId: number;
   efectivoInicial: number;
 }
 
 export type ErroresAperturaTurno = Errores<keyof FormularioAperturaTurno>;
 
-/** Mismas reglas que `abrir_turno`: caja y efectivo inicial mayor a cero (`_validar_monto`). */
+/**
+ * Mismas reglas que `abrir_turno`: caja, socio (migración 74) y efectivo inicial mayor a cero
+ * (`_validar_monto`). Si el socio no tiene el efectivo, lo dice la BD.
+ */
 export function validarAperturaTurno(formulario: FormularioAperturaTurno): {
   datos?: DatosAperturaTurno;
   errores?: ErroresAperturaTurno;
@@ -121,11 +127,14 @@ export function validarAperturaTurno(formulario: FormularioAperturaTurno): {
   const cajaId = Number(formulario.cajaId);
   if (!formulario.cajaId || !Number.isInteger(cajaId) || cajaId <= 0)
     errores.cajaId = "Elegí una caja.";
+  const socioId = Number(formulario.socioId);
+  if (!formulario.socioId || !Number.isInteger(socioId) || socioId <= 0)
+    errores.socioId = "Elegí el socio al que va la plata de esta caja.";
   const efectivo = parsearMonto(formulario.efectivoInicial);
   if (efectivo.error !== undefined) {
     errores.efectivoInicial =
       formulario.efectivoInicial.trim() === "" ? "Ingresá el efectivo inicial." : efectivo.error;
   }
   if (efectivo.valor === undefined || Object.keys(errores).length > 0) return { errores };
-  return { datos: { cajaId, efectivoInicial: efectivo.valor } };
+  return { datos: { cajaId, socioId, efectivoInicial: efectivo.valor } };
 }

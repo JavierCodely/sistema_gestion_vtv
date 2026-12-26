@@ -139,7 +139,7 @@ export function crearAgente({ config, imprimir, estado, listar, log = () => {} }
               ok: false,
               impresora: null,
               error:
-                "El agente está funcionando pero no tiene una impresora en config.json: cargá su nombre ahí",
+                'El agente está funcionando pero no tiene una impresora por defecto: elegila en Configuración → Impresora ("Buscar impresoras") o cargala en config.json del agente',
             },
             cors,
           );

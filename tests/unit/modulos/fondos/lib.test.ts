@@ -2,8 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   descripcionMovimiento,
   esReverso,
+  fondoDeParametro,
+  fraseCuenta,
   nombreMovimiento,
   nombreOrigen,
+  parametroDeFondo,
+  tituloTraspaso,
 } from "@/modulos/fondos/lib/fondos";
 import {
   CLAVE_PESTANA,
@@ -94,5 +98,34 @@ describe("validarMovimiento", () => {
 
   it("rechaza una nota de más de 500 caracteres", () => {
     expect(validarMovimiento({ monto: "10", nota: "a".repeat(501) }).errores?.nota).toBeTruthy();
+  });
+});
+
+describe("fondos por socio (migración 74)", () => {
+  it("lee y escribe el fondo de la URL: sin parámetro o inválido = el general", () => {
+    expect(fondoDeParametro(null)).toBeNull();
+    expect(fondoDeParametro("general")).toBeNull();
+    expect(fondoDeParametro("abc")).toBeNull();
+    expect(fondoDeParametro("0")).toBeNull();
+    expect(fondoDeParametro("7")).toBe(7);
+    expect(parametroDeFondo(null)).toBe("general");
+    expect(parametroDeFondo(7)).toBe("7");
+  });
+
+  it("nombra la cuenta del general o del socio", () => {
+    expect(fraseCuenta("efectivo")).toBe("la caja de cambio");
+    expect(fraseCuenta("efectivo", "Ana")).toBe("el efectivo de Ana");
+    expect(fraseCuenta("transferencia", "Ana")).toBe("las transferencias de Ana");
+    expect(descripcionMovimiento("transferencia", "retiro", "Ana")).toBe(
+      "Dinero que se saca de las transferencias de Ana (no puede quedar en negativo).",
+    );
+  });
+
+  it("títulos de los traspasos desde el general o desde un socio", () => {
+    expect(tituloTraspaso(null, "enviar")).toBe("Pasar a un socio");
+    expect(tituloTraspaso(null, "recibir")).toBe("Recibir de un socio");
+    expect(tituloTraspaso(7, "enviar")).toBe("Pasar al fondo general");
+    expect(tituloTraspaso(7, "recibir")).toBe("Recibir del fondo general");
+    expect(nombreOrigen("traspaso", "manual:1")).toBe("Traspaso");
   });
 });

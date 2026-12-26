@@ -60,6 +60,7 @@ function gasto(cambios: Partial<Gasto> = {}): Gasto {
     id: 9,
     fecha: "2026-11-20T13:45:00Z",
     turno_id: 5,
+    socio_nombre: "Ana Pérez",
     caja_nombre: "Caja 1",
     usuario_nombre: "Carlos Demo",
     concepto: "Mantenimiento",

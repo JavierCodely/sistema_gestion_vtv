@@ -30,6 +30,7 @@ export type Gasto = { id: number } & Pick<
   | "fecha"
   | "turno_id"
   | "caja_nombre"
+  | "socio_nombre"
   | "usuario_nombre"
   | "concepto"
   | "detalle"
@@ -69,7 +70,7 @@ export const claves = {
 };
 
 const COLUMNAS_GASTO =
-  "id, fecha, turno_id, caja_nombre, usuario_nombre, concepto, detalle, medio, monto, nota, anulada, motivo_anulacion, categoria_gasto_id, reemplazado_por, corrige_a";
+  "id, fecha, turno_id, caja_nombre, socio_nombre, usuario_nombre, concepto, detalle, medio, monto, nota, anulada, motivo_anulacion, categoria_gasto_id, reemplazado_por, corrige_a";
 const COLUMNAS_CATEGORIA = "id, nombre, padre_id, habilitada_caja, activa, sistema";
 
 /** Todas las categorías (rubros y subcategorías). Las leen todos los usuarios activos. */

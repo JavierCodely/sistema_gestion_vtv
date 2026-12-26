@@ -46,12 +46,12 @@ select is(
        '_facturacion_preparar_prueba', '_facturacion_tomar', '_facturacion_registrar_numero',
        '_facturacion_autorizar', '_facturacion_rechazar', '_facturacion_sin_respuesta',
        '_facturacion_descartar_numero', '_facturacion_tutorial_leer', '_facturacion_tutorial_guardar',
-       '_facturacion_estado_base')),
+       '_facturacion_estado_base', '_facturacion_empresas')),
   '', 'facturacion_app no ejecuta ninguna otra función de public');
 select is(
   (select count(*)::int from pg_proc p where p.pronamespace = 'public'::regnamespace
      and p.proname like '\_facturacion\_%' and has_function_privilege('facturacion_app', p.oid, 'execute')),
-  25, 'y ejecuta las 25 del contrato');
+  26, 'y ejecuta las 26 del contrato (la 73 suma _facturacion_empresas)');
 select is(
   (select count(*)::int from pg_proc p where p.pronamespace = 'public'::regnamespace
      and p.proname like '\_facturacion\_%' and has_function_privilege('service_role', p.oid, 'execute')),

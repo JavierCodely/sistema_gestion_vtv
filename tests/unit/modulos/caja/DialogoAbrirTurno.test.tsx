@@ -7,6 +7,7 @@ import {
   argumentosRpc,
   llamadas,
   reiniciarSupabaseFalso,
+  responder,
   responderRpc,
 } from "@tests/soporte/supabase-falso";
 
@@ -20,9 +21,14 @@ const CAJAS = [
   { id: 3, nombre: "Caja 3", ocupada: false, turno_id: null, abierto_en: null },
 ];
 
+const ANA = { id: 7, nombre: "Ana Pérez", activo: true, saldo_efectivo: 50000 };
+const BETO = { id: 8, nombre: "Beto Gómez", activo: true, saldo_efectivo: 1000 };
+const INACTIVO = { id: 9, nombre: "Carla Ruiz", activo: false, saldo_efectivo: 0 };
+
 beforeEach(() => {
   reiniciarSupabaseFalso();
   responderRpc("cajas_para_turno", { data: CAJAS });
+  responder("socios", "select", { data: [ANA, INACTIVO] });
   responderRpc("abrir_turno", { data: { id: 9, caja_id: 3 } });
 });
 
@@ -48,13 +54,65 @@ describe("DialogoAbrirTurno", () => {
     await userEvent.type(within(dialogo).getByLabelText("Efectivo inicial ($)"), "20.000");
     await userEvent.click(within(dialogo).getByRole("button", { name: "Abrir turno" }));
     await waitFor(() => {
-      expect(argumentosRpc("abrir_turno")).toEqual({ p_caja_id: 3, p_efectivo_inicial: 20000 });
+      expect(argumentosRpc("abrir_turno")).toEqual({
+        p_caja_id: 3,
+        p_socio_id: 7,
+        p_efectivo_inicial: 20000,
+      });
     });
     await waitFor(() => {
       expect(onCerrar).toHaveBeenCalled();
     });
     // No consulta usuarios ni turnos por persona.
     expect(llamadas.some((l) => l.tabla === "perfiles" || l.tabla === "turnos")).toBe(false);
+  });
+
+  it("con un solo socio activo ya queda elegido y muestra su efectivo", async () => {
+    abrir();
+    const dialogo = await screen.findByRole("dialog", { name: "Abrir turno" });
+    expect(await within(dialogo).findByLabelText("Socio (a quién va la plata)")).toHaveTextContent(
+      "Ana Pérez",
+    );
+    expect(within(dialogo).getByTestId("efectivo-socio")).toHaveTextContent(
+      "Efectivo de Ana Pérez: $ 50.000,00",
+    );
+  });
+
+  it("con varios socios hay que elegir uno (los desactivados no se ofrecen)", async () => {
+    responder("socios", "select", { data: [ANA, BETO, INACTIVO] });
+    abrir();
+    const dialogo = await screen.findByRole("dialog", { name: "Abrir turno" });
+    const socio = await within(dialogo).findByLabelText("Socio (a quién va la plata)");
+    await userEvent.type(within(dialogo).getByLabelText("Efectivo inicial ($)"), "500");
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Abrir turno" }));
+    expect(
+      within(dialogo).getByText("Elegí el socio al que va la plata de esta caja."),
+    ).toBeInTheDocument();
+    expect(argumentosRpc("abrir_turno")).toBeUndefined();
+
+    await userEvent.click(socio);
+    expect(screen.queryByRole("option", { name: "Carla Ruiz" })).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("option", { name: "Beto Gómez" }));
+    await userEvent.click(within(dialogo).getByRole("button", { name: "Abrir turno" }));
+    await waitFor(() => {
+      expect(argumentosRpc("abrir_turno")).toEqual({
+        p_caja_id: 2,
+        p_socio_id: 8,
+        p_efectivo_inicial: 500,
+      });
+    });
+  });
+
+  it("sin socios activos lo explica y no deja enviar", async () => {
+    responder("socios", "select", { data: [INACTIVO] });
+    abrir();
+    const dialogo = await screen.findByRole("dialog", { name: "Abrir turno" });
+    expect(
+      await within(dialogo).findByText(
+        "No hay socios activos: creá uno en Socios y cargale el efectivo en Fondos.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialogo).getByRole("button", { name: "Abrir turno" })).toBeDisabled();
   });
 
   it("pide el efectivo inicial antes de enviar", async () => {

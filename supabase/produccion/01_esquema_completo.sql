@@ -79,10 +79,13 @@
 --   69. 20261216000069_auditoria_seguridad_2.sql
 --   70. 20261221000070_crear_empresa_caja.sql
 --   71. 20261221000071_conteo_qr_cierre.sql
+--   72. 20261223000072_facturacion_empresa_de_venta.sql
+--   73. 20261224000073_facturacion_facturas_a.sql
+--   74. 20261226000074_socios_fondos.sql
 --
 -- Después de ejecutarlo, registrá las migraciones como aplicadas para que
 -- `supabase db push` no intente aplicarlas de nuevo:
---   npx supabase migration repair --status applied 20261119000001 20261119000002 20261119000003 20261119000004 20261119000005 20261119000006 20261119000007 20261119000008 20261119000009 20261119000010 20261119000011 20261119000012 20261119000013 20261120000014 20261120000015 20261120000016 20261120000017 20261120000018 20261120000019 20261120000020 20261120000021 20261120000022 20261120000023 20261120000024 20261120000025 20261121000026 20261121000027 20261121000028 20261121000029 20261122000030 20261122000031 20261122000032 20261122000033 20261122000034 20261123000035 20261123000036 20261123000037 20261123000038 20261123000039 20261123000040 20261123000041 20261123000042 20261124000043 20261124000044 20261124000045 20261124000046 20261124000047 20261124000048 20261125000049 20261125000050 20261125000051 20261127000052 20261127000053 20261127000054 20261127000055 20261130000056 20261202000057 20261203000058 20261209000059 20261209000060 20261210000061 20261213000062 20261214000063 20261215000064 20261215000065 20261216000066 20261216000067 20261216000068 20261216000069 20261221000070 20261221000071
+--   npx supabase migration repair --status applied 20261119000001 20261119000002 20261119000003 20261119000004 20261119000005 20261119000006 20261119000007 20261119000008 20261119000009 20261119000010 20261119000011 20261119000012 20261119000013 20261120000014 20261120000015 20261120000016 20261120000017 20261120000018 20261120000019 20261120000020 20261120000021 20261120000022 20261120000023 20261120000024 20261120000025 20261121000026 20261121000027 20261121000028 20261121000029 20261122000030 20261122000031 20261122000032 20261122000033 20261122000034 20261123000035 20261123000036 20261123000037 20261123000038 20261123000039 20261123000040 20261123000041 20261123000042 20261124000043 20261124000044 20261124000045 20261124000046 20261124000047 20261124000048 20261125000049 20261125000050 20261125000051 20261127000052 20261127000053 20261127000054 20261127000055 20261130000056 20261202000057 20261203000058 20261209000059 20261209000060 20261210000061 20261213000062 20261214000063 20261215000064 20261215000065 20261216000066 20261216000067 20261216000068 20261216000069 20261221000070 20261221000071 20261223000072 20261224000073 20261226000074
 -- =====================================================================
 
 begin;
@@ -23034,5 +23037,2075 @@ left join public.cajas cj on cj.id = l.caja_id
 where (select public.es_admin());
 
 grant select on public.v_movimientos_fondos to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 20261223000072_facturacion_empresa_de_venta.sql
+-- ---------------------------------------------------------------------
+-- =====================================================================================================
+-- 72 · La empresa de la venta en la facturación (decisión 2026-12-23)
+--
+-- Una venta por transferencia de una EMPRESA (migración 64; la empresa la elige o la crea el cajero
+-- con `crear_empresa`, migración 70) ya tiene la razón social y el CUIT. La app `Facturacion/` no los
+-- veía: el facturador tenía que cargar a mano un cliente con los mismos datos para la Factura A.
+--
+-- Cambio de contrato de `_facturacion_ventas` (misma firma, columnas nuevas AL FINAL):
+--   cliente_transferencia text   'consumidor_final' | 'empresa' | NULL (otro medio)
+--   empresa_id            bigint  la empresa de la venta (NULL si no es transferencia de empresa)
+--   empresa_razon_social  text    razón social actual de la empresa
+--   empresa_cuit          text    CUIT (11 dígitos)
+--   empresa_cliente_id    bigint  el cliente de facturación ACTIVO con ese CUIT (doc_tipo 80), si existe:
+--                                  con él la app propone el cliente y la clase (A) sin cargar nada.
+-- Si la empresa todavía no es cliente, la app lo da de alta con `_facturacion_guardar_cliente` (la
+-- condición frente al IVA no está en `empresas`: la trae del padrón de ARCA o la elige el facturador).
+--
+-- El cliente y la empresa se relacionan por el CUIT (los dos son únicos por CUIT), sin FK: un cliente
+-- de facturación también puede no ser una empresa del Sistema VTV y una empresa puede no facturarse.
+-- Sigue siendo una de las 25 RPC del contrato, solo para el rol `facturacion_app`.
+-- Copia para el SQL Editor: Facturacion/sql/06_facturacion_empresa_de_venta.sql
+-- =====================================================================================================
+
+drop function public._facturacion_ventas(text, date, date, uuid, bigint, integer);
+
+create function public._facturacion_ventas(
+  p_estado text,
+  p_desde date default null,
+  p_hasta date default null,
+  p_vendedor uuid default null,
+  p_cursor bigint default null,
+  p_limite integer default 50
+)
+returns table (
+  id bigint, creado_en timestamptz, fecha date, usuario_id uuid, vendedor text, caja_id bigint,
+  caja_nombre text, servicio_nombre text, patente text, medio text, precio numeric, anulada boolean,
+  anulada_en timestamptz, anulada_motivo text,
+  factura_tipo smallint, factura_clase text, factura_pto_vta integer, factura_numero bigint,
+  factura_numero_texto text, factura_cae text, factura_cae_vto date, factura_fecha date,
+  factura_cliente_id bigint, factura_neto numeric, factura_iva numeric, facturado_at timestamptz,
+  factura_emision_id bigint,
+  nc_tipo smallint, nc_pto_vta integer, nc_numero bigint, nc_numero_texto text, nc_cae text,
+  nc_cae_vto date, nc_fecha date, nc_neto numeric, nc_iva numeric, nc_at timestamptz,
+  nc_emision_id bigint,
+  emision_en_curso_id bigint, emision_en_curso_estado text,
+  cliente_transferencia text, empresa_id bigint, empresa_razon_social text, empresa_cuit text,
+  empresa_cliente_id bigint
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+#variable_conflict use_column
+begin
+  if p_estado is null or p_estado not in ('sin_facturar', 'facturadas', 'nc_pendiente') then
+    raise exception 'Elegí qué ventas ver: sin facturar, facturadas o con nota de crédito pendiente'
+      using errcode = '22023';
+  end if;
+  if p_desde is not null and p_hasta is not null and p_desde > p_hasta then
+    raise exception 'La fecha "desde" no puede ser posterior a "hasta"' using errcode = '22023';
+  end if;
+  if p_limite is null or p_limite not between 1 and 500 then
+    raise exception 'La cantidad por página tiene que estar entre 1 y 500' using errcode = '22023';
+  end if;
+
+  return query
+    select
+      v.id, v.creado_en, public.fecha_local(v.creado_en), v.usuario_id, pf.nombre_completo, v.caja_id,
+      c.nombre, v.servicio_nombre, v.patente, coalesce(v.medio_pago::text, 'mixto'), v.precio,
+      v.anulada, v.anulada_en, v.anulada_motivo,
+      v.factura_tipo, public._facturacion_clase(v.factura_tipo), v.factura_pto_vta, v.factura_numero,
+      public._facturacion_numero_texto(v.factura_pto_vta, v.factura_numero), v.factura_cae,
+      v.factura_cae_vto, v.factura_fecha, v.factura_cliente_id, v.factura_neto, v.factura_iva,
+      v.facturado_at, v.factura_emision_id,
+      v.nc_tipo, v.nc_pto_vta, v.nc_numero, public._facturacion_numero_texto(v.nc_pto_vta, v.nc_numero),
+      v.nc_cae, v.nc_cae_vto, v.nc_fecha, v.nc_neto, v.nc_iva, v.nc_at, v.nc_emision_id,
+      ec.id, ec.estado,
+      v.cliente_transferencia::text, em.id, em.razon_social, em.cuit, fc.id
+    from public.ventas v
+    left join public.perfiles pf on pf.id = v.usuario_id
+    left join public.cajas c on c.id = v.caja_id
+    left join public.empresas em on em.id = v.empresa_id
+    left join public.facturacion_clientes fc
+      on em.id is not null and fc.doc_tipo = 80 and fc.doc_nro = em.cuit::bigint and fc.activo
+    left join lateral (
+      select e.id, e.estado from public.facturacion_emisiones e
+      where e.estado in ('enviando', 'a_confirmar') and e.venta_ids @> array[v.id]
+        and e.tipo = case when p_estado = 'nc_pendiente' then 'nota_credito' else 'factura' end
+      order by e.id limit 1
+    ) ec on true
+    where case p_estado
+            when 'sin_facturar' then
+              v.factura_cae is null and not v.anulada and v.turno_id is not null and v.precio > 0
+            when 'facturadas' then v.factura_cae is not null
+            else v.anulada and v.factura_cae is not null and v.nc_cae is null
+          end
+      and (p_desde is null or public.fecha_local(v.creado_en) >= p_desde)
+      and (p_hasta is null or public.fecha_local(v.creado_en) <= p_hasta)
+      and (p_vendedor is null or v.usuario_id = p_vendedor)
+      and (p_cursor is null or v.id < p_cursor)
+    order by v.id desc
+    limit p_limite;
+end;
+$$;
+
+-- Mismos permisos que antes (migración 62): solo el rol de la app.
+revoke all on function public._facturacion_ventas(text, date, date, uuid, bigint, integer)
+  from public, anon, authenticated, service_role;
+grant execute on function public._facturacion_ventas(text, date, date, uuid, bigint, integer)
+  to facturacion_app;
+
+-- ---------------------------------------------------------------------
+-- 20261224000073_facturacion_facturas_a.sql
+-- ---------------------------------------------------------------------
+-- =====================================================================================================
+-- 73 · La factura de ARCA de una empresa queda en "Facturas A" (decisión 2026-12-24)
+--
+-- La app `Facturacion/` ya factura a la empresa de la venta (migración 72). Ahora, cuando ARCA autoriza
+-- una factura de ventas por transferencia de UNA empresa, la base la guarda sola en `facturas_a` (la
+-- sección "Facturas A" del admin, migración 65): número de ARCA ("A 00003-00000012"; las pantallas y
+-- el libro de Fondos le anteponen "Factura"), fecha, la empresa y sus ventas, sin depositar. El admin
+-- marca el depósito ("Depositado") como siempre.
+--
+-- * `facturas_a.emision_id` (única, la emisión de ARCA), `emision_cae` y `emision_ambiente`
+--   (homologación = de prueba): las tres juntas; NULL en las que carga el admin a mano. Al final de
+--   `v_facturas_a`.
+-- * `_facturacion_autorizar` (misma firma): después de escribir la factura en las ventas, llama a la
+--   interna `_facturacion_factura_a_de_emision`: si ninguna venta está en una factura A, la crea; si
+--   todas están en la MISMA factura A cargada a mano (sin emisión) y la emisión tiene todas sus ventas
+--   sin anular, la completa (número de ARCA, CAE). Nunca falla por esto (ARCA ya autorizó).
+-- * `_facturacion_preparar` (misma firma): una factura con ventas de empresa lleva solo ventas de esa
+--   empresa, va a un cliente con su CUIT (doc 80) y no parte una factura A (todas sus ventas sin anular
+--   juntas, o ninguna en factura A). Antes lo controlaba solo la pantalla.
+-- * Una factura A emitida en ARCA no cambia sus ventas ni se elimina (`fijar_ventas_factura_a`,
+--   `eliminar_factura_a`: P0001) y su número y fecha no se editan (`actualizar_factura_a`; la nota sí).
+-- * `_facturacion_cambiar_ambiente`: al pasar a producción, las facturas A de homologación sin depositar
+--   se borran (sus ventas quedan libres) y las depositadas quedan como cargadas a mano, sin número.
+-- * `_facturacion_ventas(…, p_empresa_id bigint = null)`: filtra por empresa y devuelve al final
+--   `factura_a_id`, `factura_a_numero`, `factura_a_depositada`.
+-- * RPC nueva del contrato (son 26): `_facturacion_empresas(p_buscar text = null, p_empresa_id bigint =
+--   null)` → (id, razon_social, cuit, activa, cliente_id, sin_facturar_cantidad, sin_facturar_total,
+--   pendientes_cantidad, pendientes_total, facturas_cantidad, ultima_venta, facturas jsonb): el estado
+--   de cada empresa para la pantalla "Empresas" de la app. Sin p_empresa_id: las activas y las que
+--   tienen algo sin facturar o sin cobrar, hasta 200, primero las que tienen ventas sin facturar;
+--   `facturas` NULL. Con p_empresa_id: esa empresa y `facturas` = sus últimas 50 facturas A
+--   [{id, numero, fecha, total, pendiente, cantidad_ventas, estado ('pendiente'|'pagada'|'sin_ventas'),
+--   depositada_en, emision_id, emision_ambiente}].
+-- * Relleno: las facturas autorizadas antes de esta migración se pasan a `facturas_a` con la misma regla.
+-- Orden de bloqueo: configuración → facturas_a → ventas → emisiones.
+-- Copia para el SQL Editor: Facturacion/sql/07_facturacion_facturas_a.sql
+-- =====================================================================================================
+
+-- 1. facturas_a: la emisión de ARCA ------------------------------------------------------------------
+alter table public.facturas_a
+  add column emision_id       bigint references public.facturacion_emisiones (id),
+  add column emision_cae      text,
+  add column emision_ambiente text,
+  add constraint facturas_a_emision_unica unique (emision_id),
+  add constraint facturas_a_emision_coherente check (
+    (emision_id is null) = (emision_cae is null) and (emision_id is null) = (emision_ambiente is null)
+    and (emision_cae is null or emision_cae ~ '^\d{14}$')
+    and (emision_ambiente is null or emision_ambiente in ('homologacion', 'produccion')));
+
+comment on column public.facturas_a.emision_id is
+  'La factura de ARCA que emitió la app Facturacion/ (migración 73); NULL si la cargó el admin a mano.';
+
+-- CUIT con guiones, para los mensajes. Uso interno.
+create function public._facturacion_cuit_texto(p_cuit text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select case when p_cuit ~ '^\d{11}$'
+              then substr(p_cuit, 1, 2) || '-' || substr(p_cuit, 3, 8) || '-' || substr(p_cuit, 11, 1)
+              else p_cuit end
+$$;
+
+revoke all on function public._facturacion_cuit_texto(text) from public, anon, authenticated, service_role;
+
+-- 2. La factura A de una emisión autorizada. Uso interno (lo llama _facturacion_autorizar con las
+-- ventas y sus facturas A ya bloqueadas). Devuelve la factura A, o NULL si no corresponde.
+create function public._facturacion_factura_a_de_emision(p_emision_id bigint)
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  e            public.facturacion_emisiones;
+  v_empresas   integer;
+  v_sin        integer;
+  v_empresa_id bigint;
+  v_con_esta   integer;
+  v_fas        integer;
+  v_sin_fa     integer;
+  v_fa_id      bigint;
+  v_fa         public.facturas_a;
+  v_numero     text;
+begin
+  select * into e from public.facturacion_emisiones where id = p_emision_id;
+  if e.id is null or e.estado <> 'autorizada' or e.tipo <> 'factura' or e.prueba then
+    return null;
+  end if;
+  select f.id into v_fa_id from public.facturas_a f where f.emision_id = e.id;
+  if v_fa_id is not null then
+    return v_fa_id;
+  end if;
+
+  select count(distinct v.empresa_id) filter (where v.cliente_transferencia = 'empresa'),
+         count(*) filter (where v.cliente_transferencia is distinct from 'empresa'),
+         min(v.empresa_id) filter (where v.cliente_transferencia = 'empresa'),
+         count(*) filter (where v.factura_emision_id = e.id),
+         count(distinct v.factura_a_id), count(*) filter (where v.factura_a_id is null),
+         min(v.factura_a_id)
+  into v_empresas, v_sin, v_empresa_id, v_con_esta, v_fas, v_sin_fa, v_fa_id
+  from public.ventas v where v.id = any (e.venta_ids);
+  -- Solo ventas de una empresa que todavía tienen esta factura.
+  if v_empresas <> 1 or v_sin > 0 or v_con_esta <> cardinality(e.venta_ids) then
+    return null;
+  end if;
+
+  v_numero := public._facturacion_clase(e.cbte_tipo) || ' '
+              || public._facturacion_numero_texto(e.pto_vta, e.numero);
+
+  if v_fas = 0 then
+    insert into public.facturas_a (empresa_id, numero, fecha, creada_por, emision_id, emision_cae,
+                                   emision_ambiente)
+    values (v_empresa_id, v_numero, e.fecha, e.usuario_id, e.id, e.cae, e.ambiente)
+    returning id into v_fa_id;
+    update public.ventas set factura_a_id = v_fa_id where id = any (e.venta_ids);
+    return v_fa_id;
+  end if;
+
+  -- Todas en la misma factura A cargada a mano, sin otras ventas sin anular: se completa.
+  if v_fas = 1 and v_sin_fa = 0 then
+    select * into v_fa from public.facturas_a where id = v_fa_id;
+    if v_fa.emision_id is null and v_fa.empresa_id = v_empresa_id
+       and not exists (select 1 from public.ventas v
+                       where v.factura_a_id = v_fa.id and not v.anulada and v.id <> all (e.venta_ids)) then
+      update public.facturas_a
+      set emision_id = e.id, emision_cae = e.cae, emision_ambiente = e.ambiente, numero = v_numero
+      where id = v_fa.id;
+      return v_fa.id;
+    end if;
+  end if;
+  return null;
+end;
+$$;
+
+revoke all on function public._facturacion_factura_a_de_emision(bigint)
+  from public, anon, authenticated, service_role;
+
+-- 3. _facturacion_preparar (misma firma): ventas de empresa --------------------------------------------
+create or replace function public._facturacion_preparar(
+  p_venta_ids bigint[], p_cliente_id bigint, p_clase text, p_usuario_id uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_config    public.facturacion_configuracion;
+  v_ids       bigint[];
+  v_venta     public.ventas;
+  v_cliente   public.facturacion_clientes;
+  v_clase     text;
+  v_cbte      smallint;
+  v_total     numeric(12,2) := 0;
+  v_neto      numeric(12,2);
+  v_mayor     numeric(12,2);
+  v_suma_neto numeric(12,2);
+  v_desde     date;
+  v_hasta     date;
+  v_en_curso  bigint;
+  v_id        bigint;
+  v_empresas    integer;
+  v_sin_empresa integer;
+  v_empresa     public.empresas;
+  v_facturas_a  integer;
+  v_sin_fa      integer;
+  v_factura_a   public.facturas_a;
+begin
+  perform public._facturacion_usuario(p_usuario_id);
+  v_config := public._facturacion_config_lista();
+
+  v_ids := array(select distinct x from unnest(coalesce(p_venta_ids, '{}')) x where x is not null order by x);
+  if cardinality(v_ids) = 0 then
+    raise exception 'Elegí al menos una venta para facturar' using errcode = '22023';
+  end if;
+  if cardinality(v_ids) > 50 then
+    raise exception 'Una factura agrupa hasta 50 ventas: elegiste %', cardinality(v_ids)
+      using errcode = '22023';
+  end if;
+  if p_clase is not null and upper(btrim(p_clase)) not in ('A', 'B') then
+    raise exception 'La factura tiene que ser A o B' using errcode = '22023';
+  end if;
+
+  -- Ventas bloqueadas (en orden de id: sin abrazos mortales con otra preparación).
+  for v_id in select x from unnest(v_ids) x order by x loop
+    select * into v_venta from public.ventas where id = v_id for update;
+    if v_venta.id is null then
+      raise exception 'La venta N° % no existe', v_id using errcode = '22023';
+    end if;
+    if v_venta.factura_cae is not null then
+      raise exception 'La venta N° % ya está facturada (Factura % %)', v_venta.id,
+        public._facturacion_clase(v_venta.factura_tipo),
+        public._facturacion_numero_texto(v_venta.factura_pto_vta, v_venta.factura_numero)
+        using errcode = 'P0001';
+    end if;
+    if v_venta.anulada then
+      raise exception 'La venta N° % está anulada: no se factura', v_venta.id using errcode = 'P0001';
+    end if;
+    if v_venta.turno_id is null then
+      raise exception 'La venta N° % se cargó con fecha pasada: esas ventas no se facturan', v_venta.id
+        using errcode = 'P0001';
+    end if;
+    if v_venta.precio <= 0 then
+      raise exception 'La venta N° % es de $ 0: no se factura', v_venta.id using errcode = 'P0001';
+    end if;
+    v_en_curso := public._facturacion_en_curso_de_venta(v_venta.id, 'factura', null);
+    if v_en_curso is not null then
+      raise exception 'La venta N° % ya se está facturando en la emisión N° %: esperá que termine o reconciliala',
+        v_venta.id, v_en_curso using errcode = 'P0001';
+    end if;
+    v_total := v_total + v_venta.precio;
+    v_desde := least(v_desde, public.fecha_local(v_venta.creado_en));
+    v_hasta := greatest(v_hasta, public.fecha_local(v_venta.creado_en));
+  end loop;
+
+  -- Clase según el cliente.
+  if p_cliente_id is null then
+    if upper(btrim(p_clase)) = 'A' then
+      raise exception 'La Factura A necesita un cliente con CUIT que sea Responsable Inscripto o Monotributista: elegí el cliente'
+        using errcode = 'P0001';
+    end if;
+    if v_total >= v_config.tope_identificacion then
+      raise exception 'Desde $ % hay que identificar al consumidor final: elegí un cliente con CUIT o DNI',
+        public._pesos(v_config.tope_identificacion) using errcode = 'P0001';
+    end if;
+    v_clase := 'B';
+  else
+    select * into v_cliente from public.facturacion_clientes where id = p_cliente_id;
+    if v_cliente.id is null then
+      raise exception 'El cliente no existe' using errcode = '22023';
+    end if;
+    if not v_cliente.activo then
+      raise exception 'El cliente «%» está desactivado: activalo para facturarle', v_cliente.nombre
+        using errcode = 'P0001';
+    end if;
+    v_clase := case when v_cliente.condicion_iva_id in (1, 6, 13, 16) then 'A' else 'B' end;
+    if p_clase is not null and upper(btrim(p_clase)) <> v_clase then
+      if v_clase = 'A' then
+        raise exception '«%» es %: le corresponde Factura A, no B', v_cliente.nombre,
+          public._facturacion_condicion_nombre(v_cliente.condicion_iva_id) using errcode = 'P0001';
+      else
+        raise exception '«%» es %: le corresponde Factura B. La Factura A es solo para clientes con CUIT que sean Responsables Inscriptos o Monotributistas',
+          v_cliente.nombre, public._facturacion_condicion_nombre(v_cliente.condicion_iva_id)
+          using errcode = 'P0001';
+      end if;
+    end if;
+  end if;
+  -- Ventas de una empresa (migración 73): una sola empresa por factura, a su CUIT, y sin partir una
+  -- factura A que ya cargó el administrador (al autorizarse, la factura queda en "Facturas A").
+  select count(distinct v.empresa_id) filter (where v.cliente_transferencia = 'empresa'),
+         count(*) filter (where v.cliente_transferencia is distinct from 'empresa'),
+         min(v.empresa_id) filter (where v.cliente_transferencia = 'empresa'),
+         count(distinct v.factura_a_id), count(*) filter (where v.factura_a_id is null),
+         min(v.factura_a_id)
+  into v_empresas, v_sin_empresa, v_empresa.id, v_facturas_a, v_sin_fa, v_factura_a.id
+  from public.ventas v where v.id = any (v_ids);
+  if v_empresas > 0 then
+    if v_empresas > 1 or v_sin_empresa > 0 then
+      raise exception 'Elegiste ventas de distintas empresas (o mezcladas con ventas sin empresa): cada factura va a un solo cliente, facturá una empresa por vez'
+        using errcode = 'P0001';
+    end if;
+    select * into v_empresa from public.empresas where id = v_empresa.id;
+    if v_cliente.id is null or v_cliente.doc_tipo <> 80
+       or lpad(v_cliente.doc_nro::text, 11, '0') <> v_empresa.cuit then
+      raise exception 'Estas ventas son de % (CUIT %): facturalas a esa empresa, con su CUIT',
+        v_empresa.razon_social, public._facturacion_cuit_texto(v_empresa.cuit) using errcode = 'P0001';
+    end if;
+    if v_facturas_a > 0 then
+      select * into v_factura_a from public.facturas_a where id = v_factura_a.id;
+      if v_facturas_a > 1 or v_sin_fa > 0 then
+        raise exception 'Algunas de estas ventas ya están en una factura A del administrador y otras no: facturá juntas las ventas de cada factura A'
+          using errcode = 'P0001';
+      end if;
+      if v_factura_a.emision_id is not null then
+        raise exception 'Estas ventas ya están en la factura % de %', v_factura_a.numero, v_empresa.razon_social
+          using errcode = 'P0001';
+      end if;
+      if exists (select 1 from public.ventas v
+                 where v.factura_a_id = v_factura_a.id and not v.anulada and v.id <> all (v_ids)) then
+        raise exception 'La factura A N° % de % (cargada por el administrador) tiene más ventas: elegilas todas y facturalas en una sola factura',
+          v_factura_a.id, v_empresa.razon_social using errcode = 'P0001';
+      end if;
+    end if;
+  end if;
+
+  v_cbte := case v_clase when 'A' then 1 else 6 end;
+
+  v_neto := round(v_total / 1.21, 2);
+
+  -- Agrupada: cada venta su parte; la de mayor precio absorbe el redondeo y tiene que quedar con
+  -- neto > 0 e IVA ≥ 0 (solo puede fallar con importes de centavos).
+  if cardinality(v_ids) > 1 then
+    select sum(round(v.precio / 1.21, 2)) filter (where rn < cardinality(v_ids)),
+           max(v.precio) filter (where rn = cardinality(v_ids))
+    into v_suma_neto, v_mayor
+    from (select v.*, row_number() over (order by v.precio, v.id) as rn
+          from public.ventas v where v.id = any (v_ids)) v;
+    if v_neto - v_suma_neto <= 0 or v_neto - v_suma_neto > v_mayor then
+      raise exception 'Estas ventas no se pueden agrupar en una factura (importes demasiado chicos): facturalas por separado'
+        using errcode = 'P0001';
+    end if;
+  end if;
+
+  -- Las preparadas viejas de estas ventas quedan reemplazadas.
+  update public.facturacion_emisiones
+  set estado = 'cancelada', mensaje = 'Reemplazada por una factura preparada después',
+      actualizado_en = now(), actualizado_por = p_usuario_id
+  where estado = 'preparada' and tipo = 'factura' and venta_ids && v_ids;
+
+  insert into public.facturacion_emisiones (
+    tipo, cbte_tipo, ambiente, cuit_emisor, pto_vta, venta_ids, cliente_id, doc_tipo, doc_nro,
+    receptor_nombre, receptor_domicilio, condicion_iva_id, neto, iva, total, fecha_serv_desde,
+    fecha_serv_hasta, usuario_id)
+  values (
+    'factura', v_cbte, v_config.ambiente, v_config.cuit, v_config.punto_venta, v_ids, v_cliente.id,
+    coalesce(v_cliente.doc_tipo, 99), coalesce(v_cliente.doc_nro, 0), v_cliente.nombre,
+    v_cliente.domicilio, coalesce(v_cliente.condicion_iva_id, 5), v_neto, v_total - v_neto, v_total,
+    v_desde, v_hasta, p_usuario_id)
+  returning id into v_id;
+  return public._facturacion_emision(v_id);
+end;
+$$;
+
+-- 4. _facturacion_autorizar (misma firma): la factura A de la empresa -----------------------------------
+create or replace function public._facturacion_autorizar(
+  p_id bigint, p_numero bigint, p_fecha date, p_cae text, p_cae_vto date,
+  p_observaciones jsonb default '[]'
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  e           public.facturacion_emisiones;
+  v_venta_ids bigint[];
+  v_venta     public.ventas;
+  v_n         integer;
+  v_i         integer := 0;
+  v_acum      numeric(12,2) := 0;
+  v_neto      numeric(12,2);
+begin
+  -- Orden de bloqueo (el de _facturacion_tomar): 2) ventas por id, 3) la emisión. Las ventas de una
+  -- emisión no cambian después de prepararla, así que se pueden leer antes de bloquearla.
+  select x.venta_ids into v_venta_ids from public.facturacion_emisiones x where x.id = p_id;
+  -- Migración 73: las facturas A de esas ventas se bloquean antes que las ventas (orden de
+  -- fijar_ventas_factura_a: factura → ventas).
+  perform 1 from public.facturas_a f
+  where f.id in (select v.factura_a_id from public.ventas v where v.id = any (coalesce(v_venta_ids, '{}')))
+  order by f.id for update;
+  perform 1 from public.ventas where id = any (coalesce(v_venta_ids, '{}')) order by id for update;
+  e := public._facturacion_enviando(p_id);
+
+  if e.numero is null then
+    raise exception 'Registrá el número de la emisión N° % antes de autorizarla', e.id using errcode = 'P0001';
+  end if;
+  if p_numero is distinct from e.numero then
+    raise exception 'El número autorizado (%) no es el registrado (%) para la emisión N° %',
+      p_numero, e.numero, e.id using errcode = 'P0001';
+  end if;
+  if p_fecha is null then
+    raise exception 'Falta la fecha del comprobante' using errcode = '22023';
+  end if;
+  if p_cae is null or p_cae !~ '^\d{14}$' then
+    raise exception 'El CAE tiene que tener 14 números' using errcode = '22023';
+  end if;
+  if p_cae_vto is null then
+    raise exception 'Falta el vencimiento del CAE' using errcode = '22023';
+  end if;
+  if p_observaciones is not null and jsonb_typeof(p_observaciones) <> 'array' then
+    raise exception 'Las observaciones de ARCA tienen que ser una lista' using errcode = '22023';
+  end if;
+
+  if e.tipo = 'factura' and not e.prueba then
+    -- Cada venta guarda su parte; la última (mayor precio, a igual precio mayor número) absorbe el
+    -- redondeo: las partes suman exacto el neto y el IVA de la factura. Una venta anulada mientras
+    -- se enviaba queda facturada igual (ARCA ya la autorizó) y pasa a "NC pendiente".
+    v_n := cardinality(e.venta_ids);
+    for v_venta in
+      select * from public.ventas where id = any (e.venta_ids) order by precio, id for update
+    loop
+      v_i := v_i + 1;
+      if v_venta.factura_cae is not null then
+        raise exception 'La venta N° % ya tiene otra factura (CAE %)', v_venta.id, v_venta.factura_cae
+          using errcode = 'P0001';
+      end if;
+      v_neto := case when v_i = v_n then e.neto - v_acum else round(v_venta.precio / 1.21, 2) end;
+      v_acum := v_acum + v_neto;
+      update public.ventas set
+        factura_tipo = e.cbte_tipo, factura_pto_vta = e.pto_vta, factura_numero = p_numero,
+        factura_cae = p_cae, factura_cae_vto = p_cae_vto, factura_fecha = p_fecha,
+        factura_cliente_id = e.cliente_id, factura_neto = v_neto, factura_iva = v_venta.precio - v_neto,
+        facturado_at = now(), factura_emision_id = e.id
+      where id = v_venta.id;
+    end loop;
+    if v_i <> v_n then
+      raise exception 'Faltan ventas de la emisión N° %', e.id using errcode = 'P0001';
+    end if;
+  elsif e.tipo = 'nota_credito' then
+    select * into v_venta from public.ventas where id = e.venta_ids[1] for update;
+    if v_venta.nc_cae is not null then
+      raise exception 'La venta N° % ya tiene otra nota de crédito (CAE %)', v_venta.id, v_venta.nc_cae
+        using errcode = 'P0001';
+    end if;
+    update public.ventas set
+      nc_tipo = e.cbte_tipo, nc_pto_vta = e.pto_vta, nc_numero = p_numero, nc_cae = p_cae,
+      nc_cae_vto = p_cae_vto, nc_fecha = p_fecha, nc_neto = e.neto, nc_iva = e.iva, nc_at = now(),
+      nc_emision_id = e.id
+    where id = v_venta.id;
+  end if;
+
+  update public.facturacion_emisiones set
+    estado = 'autorizada', fecha = p_fecha, cae = p_cae, cae_vto = p_cae_vto,
+    observaciones = coalesce(p_observaciones, '[]'), errores = '[]', mensaje = null,
+    enviando_desde = null, actualizado_en = now()
+  where id = e.id;
+
+  -- Migración 73: la factura de ventas de una empresa queda en "Facturas A" (sin depositar).
+  perform public._facturacion_factura_a_de_emision(e.id);
+  return public._facturacion_emision(e.id);
+end;
+$$;
+
+-- 5. _facturacion_cambiar_ambiente (misma firma): las facturas A de homologación ---------------------
+create or replace function public._facturacion_cambiar_ambiente(p_ambiente text, p_confirmacion text, p_usuario_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_c        public.facturacion_configuracion;
+  v_en_curso bigint;
+begin
+  perform public._facturacion_exigir_admin(p_usuario_id);
+  if p_ambiente is null or p_ambiente not in ('homologacion', 'produccion') then
+    raise exception 'Elegí el ambiente: homologación (pruebas) o producción' using errcode = '22023';
+  end if;
+  -- Orden de bloqueo: 1) configuración, 2) ventas por id, 3) emisiones (el de _facturacion_tomar).
+  select * into v_c from public.facturacion_configuracion where id for update;
+  if v_c.ambiente = p_ambiente then
+    return public._facturacion_config();
+  end if;
+
+  if p_ambiente = 'produccion' then
+    if p_confirmacion is distinct from 'Las facturas tendrán validez fiscal' then
+      raise exception 'Para pasar a producción confirmá escribiendo exactamente: Las facturas tendrán validez fiscal'
+        using errcode = 'P0001';
+    end if;
+    if cardinality(public._facturacion_config_faltan(v_c)) > 0 then
+      raise exception 'Completá la configuración del emisor antes de pasar a producción: falta %',
+        array_to_string(public._facturacion_config_faltan(v_c), ', ') using errcode = 'P0001';
+    end if;
+    -- Migración 73: las facturas A de homologación, antes que las ventas.
+    perform 1 from public.facturas_a f where f.emision_ambiente = 'homologacion' order by f.id for update;
+    -- Las ventas facturadas en homologación (se limpian abajo), antes que las emisiones.
+    perform 1 from public.ventas v
+    where v.factura_emision_id in (
+      select e.id from public.facturacion_emisiones e where e.ambiente = 'homologacion')
+    order by v.id
+    for update of v;
+  end if;
+
+  select e.id into v_en_curso from public.facturacion_emisiones e
+  where e.estado in ('enviando', 'a_confirmar') order by e.id limit 1 for update;
+  if v_en_curso is not null then
+    raise exception 'La emisión N° % está en curso: terminala o reconciliala antes de cambiar de ambiente',
+      v_en_curso using errcode = 'P0001';
+  end if;
+
+  -- Lo preparado se arma de nuevo en el ambiente nuevo.
+  update public.facturacion_emisiones
+  set estado = 'cancelada', mensaje = 'Se cambió el ambiente de facturación: prepará la factura de nuevo',
+      actualizado_en = now(), actualizado_por = p_usuario_id
+  where estado = 'preparada';
+
+  -- Al pasar a producción, lo facturado en homologación (sin validez fiscal) vuelve a quedar sin
+  -- facturar. Las emisiones de homologación quedan en el historial.
+  if p_ambiente = 'produccion' then
+    -- Migración 73: las facturas A de homologación sin depositar se borran (sus ventas quedan libres
+    -- para facturarlas de verdad); las depositadas quedan como cargadas a mano, sin número.
+    update public.ventas v set factura_a_id = null
+    where v.factura_a_id in (select f.id from public.facturas_a f
+                             where f.emision_ambiente = 'homologacion' and f.depositada_en is null);
+    delete from public.facturas_a f where f.emision_ambiente = 'homologacion' and f.depositada_en is null;
+    update public.facturas_a f
+    set emision_id = null, emision_cae = null, emision_ambiente = null, numero = null
+    where f.emision_ambiente = 'homologacion';
+    update public.ventas v set
+      factura_tipo = null, factura_pto_vta = null, factura_numero = null, factura_cae = null,
+      factura_cae_vto = null, factura_fecha = null, factura_cliente_id = null, factura_neto = null,
+      factura_iva = null, facturado_at = null, factura_emision_id = null,
+      nc_tipo = null, nc_pto_vta = null, nc_numero = null, nc_cae = null, nc_cae_vto = null,
+      nc_fecha = null, nc_neto = null, nc_iva = null, nc_at = null, nc_emision_id = null
+    where v.factura_emision_id in (
+      select e.id from public.facturacion_emisiones e where e.ambiente = 'homologacion');
+  end if;
+
+  update public.facturacion_configuracion
+  set ambiente = p_ambiente, actualizado_en = now(), actualizado_por = p_usuario_id
+  where id;
+
+  insert into public.facturacion_auditoria (usuario_id, accion, ambiente)
+  values (p_usuario_id, 'cambiar_ambiente', p_ambiente);
+  return public._facturacion_config();
+end;
+$$;
+
+-- 6. _facturacion_ventas: filtro por empresa y la factura A de cada venta ------------------------------
+drop function public._facturacion_ventas(text, date, date, uuid, bigint, integer);
+
+create function public._facturacion_ventas(
+  p_estado text,
+  p_desde date default null,
+  p_hasta date default null,
+  p_vendedor uuid default null,
+  p_cursor bigint default null,
+  p_limite integer default 50,
+  p_empresa_id bigint default null
+)
+returns table (
+  id bigint, creado_en timestamptz, fecha date, usuario_id uuid, vendedor text, caja_id bigint,
+  caja_nombre text, servicio_nombre text, patente text, medio text, precio numeric, anulada boolean,
+  anulada_en timestamptz, anulada_motivo text,
+  factura_tipo smallint, factura_clase text, factura_pto_vta integer, factura_numero bigint,
+  factura_numero_texto text, factura_cae text, factura_cae_vto date, factura_fecha date,
+  factura_cliente_id bigint, factura_neto numeric, factura_iva numeric, facturado_at timestamptz,
+  factura_emision_id bigint,
+  nc_tipo smallint, nc_pto_vta integer, nc_numero bigint, nc_numero_texto text, nc_cae text,
+  nc_cae_vto date, nc_fecha date, nc_neto numeric, nc_iva numeric, nc_at timestamptz,
+  nc_emision_id bigint,
+  emision_en_curso_id bigint, emision_en_curso_estado text,
+  cliente_transferencia text, empresa_id bigint, empresa_razon_social text, empresa_cuit text,
+  empresa_cliente_id bigint,
+  factura_a_id bigint, factura_a_numero text, factura_a_depositada boolean
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+#variable_conflict use_column
+begin
+  if p_estado is null or p_estado not in ('sin_facturar', 'facturadas', 'nc_pendiente') then
+    raise exception 'Elegí qué ventas ver: sin facturar, facturadas o con nota de crédito pendiente'
+      using errcode = '22023';
+  end if;
+  if p_desde is not null and p_hasta is not null and p_desde > p_hasta then
+    raise exception 'La fecha "desde" no puede ser posterior a "hasta"' using errcode = '22023';
+  end if;
+  if p_limite is null or p_limite not between 1 and 500 then
+    raise exception 'La cantidad por página tiene que estar entre 1 y 500' using errcode = '22023';
+  end if;
+
+  return query
+    select
+      v.id, v.creado_en, public.fecha_local(v.creado_en), v.usuario_id, pf.nombre_completo, v.caja_id,
+      c.nombre, v.servicio_nombre, v.patente, coalesce(v.medio_pago::text, 'mixto'), v.precio,
+      v.anulada, v.anulada_en, v.anulada_motivo,
+      v.factura_tipo, public._facturacion_clase(v.factura_tipo), v.factura_pto_vta, v.factura_numero,
+      public._facturacion_numero_texto(v.factura_pto_vta, v.factura_numero), v.factura_cae,
+      v.factura_cae_vto, v.factura_fecha, v.factura_cliente_id, v.factura_neto, v.factura_iva,
+      v.facturado_at, v.factura_emision_id,
+      v.nc_tipo, v.nc_pto_vta, v.nc_numero, public._facturacion_numero_texto(v.nc_pto_vta, v.nc_numero),
+      v.nc_cae, v.nc_cae_vto, v.nc_fecha, v.nc_neto, v.nc_iva, v.nc_at, v.nc_emision_id,
+      ec.id, ec.estado,
+      v.cliente_transferencia::text, em.id, em.razon_social, em.cuit, fc.id,
+      fa.id, fa.numero, fa.depositada_en is not null
+    from public.ventas v
+    left join public.perfiles pf on pf.id = v.usuario_id
+    left join public.cajas c on c.id = v.caja_id
+    left join public.empresas em on em.id = v.empresa_id
+    left join public.facturacion_clientes fc
+      on em.id is not null and fc.doc_tipo = 80 and fc.doc_nro = em.cuit::bigint and fc.activo
+    left join public.facturas_a fa on fa.id = v.factura_a_id
+    left join lateral (
+      select e.id, e.estado from public.facturacion_emisiones e
+      where e.estado in ('enviando', 'a_confirmar') and e.venta_ids @> array[v.id]
+        and e.tipo = case when p_estado = 'nc_pendiente' then 'nota_credito' else 'factura' end
+      order by e.id limit 1
+    ) ec on true
+    where case p_estado
+            when 'sin_facturar' then
+              v.factura_cae is null and not v.anulada and v.turno_id is not null and v.precio > 0
+            when 'facturadas' then v.factura_cae is not null
+            else v.anulada and v.factura_cae is not null and v.nc_cae is null
+          end
+      and (p_desde is null or public.fecha_local(v.creado_en) >= p_desde)
+      and (p_hasta is null or public.fecha_local(v.creado_en) <= p_hasta)
+      and (p_vendedor is null or v.usuario_id = p_vendedor)
+      and (p_empresa_id is null or (v.cliente_transferencia = 'empresa' and v.empresa_id = p_empresa_id))
+      and (p_cursor is null or v.id < p_cursor)
+    order by v.id desc
+    limit p_limite;
+end;
+$$;
+
+-- 7. _facturacion_empresas: estado de facturación y cobro de cada empresa ------------------------------
+create function public._facturacion_empresas(p_buscar text default null, p_empresa_id bigint default null)
+returns table (
+  id bigint, razon_social text, cuit text, activa boolean, cliente_id bigint,
+  sin_facturar_cantidad integer, sin_facturar_total numeric, pendientes_cantidad integer,
+  pendientes_total numeric, facturas_cantidad integer, ultima_venta timestamptz, facturas jsonb
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+#variable_conflict use_column
+declare
+  v_texto   text := public._texto_busqueda(btrim(coalesce(p_buscar, '')));
+  v_digitos text := regexp_replace(coalesce(p_buscar, ''), '[^0-9]', '', 'g');
+begin
+  if char_length(btrim(coalesce(p_buscar, ''))) > 200 then
+    raise exception 'La búsqueda no puede superar los 200 caracteres' using errcode = '22023';
+  end if;
+
+  return query
+    select e.id, e.razon_social, e.cuit, e.activa, fc.id,
+           coalesce(s.sin_facturar, 0)::integer, coalesce(s.sin_facturar_total, 0)::numeric(14,2),
+           coalesce(s.pendientes, 0)::integer, coalesce(s.pendientes_total, 0)::numeric(14,2),
+           (select count(*)::integer from public.facturas_a f where f.empresa_id = e.id),
+           s.ultima_venta,
+           case when p_empresa_id is null then null else (
+             select coalesce(jsonb_agg(jsonb_build_object(
+                      'id', f.id, 'numero', f.numero, 'fecha', f.fecha, 'total', coalesce(t.total, 0),
+                      'pendiente', coalesce(t.pendiente, 0), 'cantidad_ventas', coalesce(t.cantidad, 0),
+                      'estado', case
+                                  when coalesce(t.pendientes, 0) > 0 then 'pendiente'
+                                  when f.depositada_en is not null or coalesce(t.cantidad, 0) > 0
+                                    then 'pagada'
+                                  else 'sin_ventas' end,
+                      'depositada_en', f.depositada_en, 'emision_id', f.emision_id,
+                      'emision_ambiente', f.emision_ambiente)
+                    order by f.depositada_en is not null, f.fecha desc, f.id desc), '[]'::jsonb)
+             from (select * from public.facturas_a f0 where f0.empresa_id = e.id
+                   order by f0.depositada_en is not null, f0.fecha desc, f0.id desc limit 50) f
+             left join lateral (
+               select count(*) filter (where not v.anulada)                                  as cantidad,
+                      sum(v.precio) filter (where not v.anulada)                             as total,
+                      sum(v.precio) filter (where not v.anulada and v.cobrada_en is null)    as pendiente,
+                      count(*) filter (where not v.anulada and v.cobrada_en is null)         as pendientes
+               from public.ventas v where v.factura_a_id = f.id
+             ) t on true) end
+    from public.empresas e
+    left join public.facturacion_clientes fc
+      on fc.doc_tipo = 80 and fc.doc_nro = e.cuit::bigint and fc.activo
+    left join lateral (
+      select count(*) filter (where v.factura_cae is null and not v.anulada and v.turno_id is not null
+                                    and v.precio > 0)                                 as sin_facturar,
+             sum(v.precio) filter (where v.factura_cae is null and not v.anulada and v.turno_id is not null
+                                         and v.precio > 0)                            as sin_facturar_total,
+             count(*) filter (where not v.anulada and v.cobrada_en is null)          as pendientes,
+             sum(v.precio) filter (where not v.anulada and v.cobrada_en is null)     as pendientes_total,
+             max(v.creado_en) filter (where not v.anulada)                           as ultima_venta
+      from public.ventas v
+      where v.cliente_transferencia = 'empresa' and v.empresa_id = e.id
+    ) s on true
+    where (p_empresa_id is null or e.id = p_empresa_id)
+      and (v_texto = '' or strpos(public._texto_busqueda(e.razon_social), v_texto) > 0
+           or (char_length(v_digitos) >= 2 and strpos(e.cuit, v_digitos) > 0))
+      and (p_empresa_id is not null or e.activa or coalesce(s.sin_facturar, 0) > 0
+           or coalesce(s.pendientes, 0) > 0)
+    order by (coalesce(s.sin_facturar, 0) > 0) desc, (coalesce(s.pendientes, 0) > 0) desc,
+             lower(e.razon_social), e.id
+    limit 200;
+end;
+$$;
+
+-- 8. Facturas A emitidas en ARCA: ventas, número y fecha fijos -----------------------------------------
+create or replace function public.fijar_ventas_factura_a(p_factura_id bigint, p_venta_ids bigint[])
+returns public.facturas_a
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_factura public.facturas_a;
+  v_ids     bigint[];
+begin
+  perform public._exigir_admin();
+  v_factura := public._factura_a_para_cambiar(p_factura_id, true);
+  if v_factura.emision_id is not null then
+    raise exception 'La factura % se emitió en ARCA desde la facturación: sus ventas no se cambian', v_factura.numero
+      using errcode = 'P0001';
+  end if;
+  v_ids := public._ventas_para_factura_a(v_factura.empresa_id, p_venta_ids, v_factura.id);
+
+  update public.ventas set factura_a_id = null
+  where factura_a_id = v_factura.id and id <> all (v_ids);
+  update public.ventas set factura_a_id = v_factura.id
+  where id = any (v_ids) and factura_a_id is null;
+
+  return v_factura;
+end;
+$$;
+
+create or replace function public.eliminar_factura_a(p_factura_id bigint)
+returns public.facturas_a
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_factura public.facturas_a;
+begin
+  perform public._exigir_admin();
+  v_factura := public._factura_a_para_cambiar(p_factura_id, true);
+  if v_factura.emision_id is not null then
+    raise exception 'La factura % se emitió en ARCA desde la facturación: no se elimina (para anularla, la nota de crédito se emite desde la facturación)',
+      v_factura.numero using errcode = 'P0001';
+  end if;
+
+  update public.ventas set factura_a_id = null where factura_a_id = v_factura.id;
+  delete from public.facturas_a where id = v_factura.id;
+  return v_factura;
+end;
+$$;
+
+create or replace function public.actualizar_factura_a(p_factura_id bigint, p_fecha date, p_numero text DEFAULT NULL::text, p_nota text DEFAULT NULL::text)
+ RETURNS facturas_a
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_factura public.facturas_a;
+  v_numero  text;
+  v_nota    text;
+  v_fecha   date;
+begin
+  perform public._exigir_admin();
+  v_numero := public._texto_libre(p_numero, 50, 'El número de la factura', false);
+  v_nota := public._texto_libre(p_nota, 500, 'La nota', true);
+  v_factura := public._factura_a_para_cambiar(p_factura_id, false);
+  if v_factura.emision_id is not null then
+    -- Emitida en ARCA: el número y la fecha son los de ARCA (la fecha puede ser posterior a hoy).
+    if v_numero is distinct from v_factura.numero or p_fecha is distinct from v_factura.fecha then
+      raise exception 'La factura % se emitió en ARCA desde la facturación: el número y la fecha no se cambian (la nota sí)',
+        v_factura.numero using errcode = 'P0001';
+    end if;
+    v_fecha := v_factura.fecha;
+  else
+    v_fecha := public._fecha_factura_a(p_fecha);
+  end if;
+
+  update public.facturas_a set numero = v_numero, fecha = v_fecha, nota = v_nota
+  where id = v_factura.id
+  returning * into v_factura;
+  return v_factura;
+end;
+$function$;
+
+-- 9. v_facturas_a: la emisión al final -------------------------------------------------------------------
+create or replace view public.v_facturas_a
+with (security_invoker = true) as
+select
+  f.id,
+  f.empresa_id,
+  e.razon_social                                       as empresa_razon_social,
+  e.cuit                                               as empresa_cuit,
+  f.numero,
+  f.fecha,
+  f.nota,
+  f.archivo_path,
+  f.creada_por,
+  cp.nombre_completo                                   as creada_por_nombre,
+  f.creada_en,
+  f.depositada_en,
+  f.depositada_por,
+  dp.nombre_completo                                   as depositada_por_nombre,
+  f.comprobante_path,
+  f.deposito_nota,
+  (f.depositada_en is not null)                        as depositada,
+  coalesce(t.cantidad, 0)::integer                     as cantidad_ventas,
+  coalesce(t.anuladas, 0)::integer                     as cantidad_anuladas,
+  coalesce(t.total, 0)::numeric(14,2)                  as total,
+  coalesce(t.cobrado, 0)::numeric(14,2)                as cobrado,
+  coalesce(t.pendiente, 0)::numeric(14,2)              as pendiente,
+  coalesce(t.pendientes, 0)::integer                   as cantidad_pendientes,
+  case
+    when coalesce(t.pendientes, 0) > 0 then 'pendiente'
+    when f.depositada_en is not null or coalesce(t.cantidad, 0) > 0 then 'pagada'
+    else 'sin_ventas'
+  end                                                  as estado,
+  f.emision_id,
+  f.emision_cae,
+  f.emision_ambiente
+from public.facturas_a f
+join public.empresas e on e.id = f.empresa_id
+left join public.perfiles cp on cp.id = f.creada_por
+left join public.perfiles dp on dp.id = f.depositada_por
+left join lateral (
+  select count(*) filter (where not v.anulada)                              as cantidad,
+         count(*) filter (where v.anulada)                                  as anuladas,
+         sum(v.precio) filter (where not v.anulada)                         as total,
+         sum(v.precio) filter (where not v.anulada and v.cobrada_en is not null) as cobrado,
+         sum(v.precio) filter (where not v.anulada and v.cobrada_en is null)     as pendiente,
+         count(*) filter (where not v.anulada and v.cobrada_en is null)          as pendientes
+  from public.ventas v
+  where v.factura_a_id = f.id
+) t on true
+where (select public.es_admin());
+
+comment on view public.v_facturas_a is
+  'Facturas A con total (ventas sin anular), cobrado, pendiente y estado: pendiente (alguna venta sin anular sin cobrar), pagada (depositada, o con ventas sin anular todas cobradas) o sin_ventas (sin depositar y sin ventas sin anular). emision_* = la factura de ARCA que emitió la app Facturacion/ (migración 73). Solo admin.';
+
+-- 10. Relleno: las facturas de empresas autorizadas antes de esta migración --------------------------
+do $$
+declare
+  v_id bigint;
+begin
+  for v_id in
+    select e.id from public.facturacion_emisiones e
+    where e.estado = 'autorizada' and e.tipo = 'factura' and not e.prueba
+    order by e.id
+  loop
+    perform public._facturacion_factura_a_de_emision(v_id);
+  end loop;
+end;
+$$;
+
+-- 11. Privilegios: las dos RPC del contrato, solo el rol de la app ---------------------------------
+revoke all on function public._facturacion_ventas(text, date, date, uuid, bigint, integer, bigint)
+  from public, anon, authenticated, service_role;
+grant execute on function public._facturacion_ventas(text, date, date, uuid, bigint, integer, bigint)
+  to facturacion_app;
+revoke all on function public._facturacion_empresas(text, bigint)
+  from public, anon, authenticated, service_role;
+grant execute on function public._facturacion_empresas(text, bigint) to facturacion_app;
+
+-- ---------------------------------------------------------------------
+-- 20261226000074_socios_fondos.sql
+-- ---------------------------------------------------------------------
+-- =====================================================================
+-- Migración 74: socios y fondos por socio (decisión del usuario, 2026-12-26).
+--
+-- El negocio tiene socios y la plata de cada caja va a uno de ellos. Fondos pasa a tener un **fondo
+-- general** (lo de siempre: la caja de cambio y la cuenta transferencia) y un fondo por socio, cada
+-- uno con su efectivo y su transferencia.
+--
+-- * `socios` (nombre ≤ 100 normalizado y único sin mayúsculas, `activo`, `saldo_efectivo` ≥ 0 que
+--   solo mueven las RPC). CRUD del admin con grants por columna (nombre, activo); no se borran: se
+--   desactivan. El cajero no los lee.
+-- * `abrir_turno(p_caja_id, p_socio_id, p_efectivo_inicial)`: el socio es obligatorio (22023 "Elegí
+--   el socio al que va la plata de esta caja") y activo (22023 "El socio no existe o está
+--   desactivado"); `turnos.socio_id` (NULL en los turnos anteriores: van al fondo general). El efectivo
+--   inicial **sale del efectivo del socio** (P0001 "No alcanza el efectivo de X: …"). Se borra la firma
+--   anterior.
+-- * Todo lo del turno va al socio: el cierre (efectivo contado —lo esperado + faltante/sobrante—, el QR
+--   anotado y su diferencia), las transferencias cobradas al vender y los gastos del turno (del cajón o
+--   por transferencia). Lo que se mueve después del cierre (anular una venta en efectivo, anular o
+--   corregir un gasto) sale del socio o vuelve a él. Para eso `_mover_efectivo` (misma firma) busca el
+--   socio del turno del movimiento (`p_turno_id`, el de la venta o el del gasto) y llama a la interna
+--   nueva `_mover_efectivo_en(p_socio_id, …)` (NULL = fondo general: bloquea `caja_efectivo`; un socio:
+--   bloquea su fila). `cerrar_turno`, `anular_venta`, `anular_gasto` y `corregir_gasto` no cambian.
+-- * Fondo general: los gastos y compras del admin sin turno, las ventas con fecha pasada, los depósitos
+--   de facturas A (las transferencias de empresas pendientes) y los turnos anteriores.
+-- * `movimientos_efectivo` y `movimientos_fondos` con `socio_id` (NULL = general) y `traspaso_id`.
+--   Tabla `traspasos_fondos` (cuenta, socio de origen o de destino —uno de los dos es el general—,
+--   monto > 0, nota). RPC `traspaso_fondos(p_cuenta, p_monto, p_nota, p_desde_socio_id,
+--   p_hacia_socio_id)`: socio → general o general → socio, en efectivo o transferencia; el origen no
+--   queda en negativo.
+-- * `movimiento_fondos(p_cuenta, p_tipo, p_monto, p_nota, p_socio_id = null)`: saldo inicial, ingreso
+--   y retiro también en el fondo de un socio (se borra la firma anterior).
+-- * `v_movimientos_fondos`: cada fila dice de qué fondo es (`socio_id`, `socio_nombre`, al final con
+--   `traspaso_id`; origen `traspaso`). `v_movimientos_efectivo`, `v_turnos` y `v_movimientos_caja`
+--   suman el socio al final.
+-- * `resumen_fondos` devuelve una fila por fondo y cuenta (`socio_id` NULL = general, `socio_nombre`,
+--   `socio_activo`): se borra la anterior.
+-- * `resumen_gastos_socios(p_desde, p_hasta)`: gastos sin anular por socio (el general aparte).
+-- =====================================================================
+
+-- 1. Socios ----------------------------------------------------------------------------------------
+create table public.socios (
+  id             bigint generated always as identity primary key,
+  nombre         text not null
+    constraint socios_nombre_valido check (btrim(nombre) <> '' and char_length(nombre) <= 100),
+  activo         boolean not null default true,
+  saldo_efectivo numeric(12,2) not null default 0
+    constraint socios_saldo_efectivo_valido check (saldo_efectivo <> 'NaN'::numeric and saldo_efectivo >= 0),
+  creado_en      timestamptz not null default now()
+);
+
+comment on table public.socios is
+  'Socios del negocio (migración 74): cada caja abierta es de un socio y su plata va al fondo del socio.';
+comment on column public.socios.saldo_efectivo is
+  'Efectivo del fondo del socio. Lo mueve solo _mover_efectivo_en (como caja_efectivo para el general).';
+
+create unique index socios_nombre_unico on public.socios (lower(nombre));
+
+create trigger socios_normalizar_nombre
+  before insert or update of nombre on public.socios
+  for each row execute function public.tg_normalizar_nombre();
+
+alter table public.socios enable row level security;
+create policy "admin lee socios" on public.socios
+  for select to authenticated using ((select public.es_admin()));
+create policy "admin crea socios" on public.socios
+  for insert to authenticated with check ((select public.es_admin()));
+create policy "admin edita socios" on public.socios
+  for update to authenticated using ((select public.es_admin())) with check ((select public.es_admin()));
+grant select on public.socios to authenticated;
+grant insert (nombre), update (nombre, activo) on public.socios to authenticated;
+
+-- 2. De qué socio es cada turno y cada movimiento ----------------------------------------------------
+alter table public.turnos add column socio_id bigint references public.socios (id);
+create index turnos_socio on public.turnos (socio_id);
+comment on column public.turnos.socio_id is
+  'Socio al que va la plata del turno (migración 74). NULL en los turnos anteriores: fondo general.';
+
+create table public.traspasos_fondos (
+  id             bigint generated always as identity primary key,
+  cuenta         public.cuenta_fondos not null,
+  desde_socio_id bigint references public.socios (id),
+  hacia_socio_id bigint references public.socios (id),
+  monto          numeric(12,2) not null
+    constraint traspasos_fondos_monto_valido check (monto <> 'NaN'::numeric and monto > 0),
+  nota           text not null
+    constraint traspasos_fondos_nota_largo check (char_length(btrim(nota)) between 1 and 500),
+  usuario_id     uuid not null references public.perfiles (id),
+  creado_en      timestamptz not null default now(),
+  -- Entre un socio y el fondo general (NULL), en cualquier sentido.
+  constraint traspasos_fondos_un_socio check ((desde_socio_id is null) <> (hacia_socio_id is null))
+);
+
+comment on table public.traspasos_fondos is
+  'Traspasos entre el fondo de un socio y el fondo general (migración 74). Cada uno deja dos filas en el libro.';
+
+alter table public.traspasos_fondos enable row level security;
+create policy "admin lee traspasos de fondos" on public.traspasos_fondos
+  for select to authenticated using ((select public.es_admin()));
+grant select on public.traspasos_fondos to authenticated;
+
+alter table public.movimientos_efectivo
+  add column socio_id    bigint references public.socios (id),
+  add column traspaso_id bigint references public.traspasos_fondos (id);
+alter table public.movimientos_fondos
+  add column socio_id    bigint references public.socios (id),
+  add column traspaso_id bigint references public.traspasos_fondos (id);
+
+create index movimientos_efectivo_socio on public.movimientos_efectivo (socio_id, id);
+create index movimientos_fondos_socio on public.movimientos_fondos (socio_id, cuenta);
+
+comment on column public.movimientos_efectivo.socio_id is
+  'Fondo del movimiento: NULL = general (la caja de cambio), si no el socio (migración 74). saldo_resultante es el de ese fondo.';
+
+-- 3. Mover efectivo de un fondo ------------------------------------------------------------------------
+create function public._mover_efectivo_en(
+  p_socio_id    bigint,
+  p_tipo        public.tipo_mov_efectivo,
+  p_monto       numeric,
+  p_nota        text default null,
+  p_turno_id    bigint default null,
+  p_venta_id    bigint default null,
+  p_gasto_id    bigint default null,
+  p_traspaso_id bigint default null
+)
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_saldo  numeric(12,2);
+  v_nombre text;
+  v_id     bigint;
+begin
+  perform public._validar_monto(abs(p_monto), 'El monto');
+
+  if p_socio_id is null then
+    -- Fondo general: la caja de cambio de siempre (mismos mensajes).
+    select saldo into v_saldo from public.caja_efectivo where id = 1 for update;
+
+    if v_saldo + p_monto < 0 then
+      if public.es_admin() then
+        raise exception 'No hay suficiente efectivo en la caja de cambio (disponible: $%, necesario: $%)',
+          translate(to_char(v_saldo, 'FM9,999,999,990.00'), ',.', '.,'),
+          translate(to_char(-p_monto, 'FM9,999,999,990.00'), ',.', '.,')
+          using errcode = 'P0001';
+      end if;
+      raise exception 'No hay suficiente efectivo en la caja de cambio para este gasto. Avisale al administrador'
+        using errcode = 'P0001';
+    end if;
+
+    v_saldo := v_saldo + p_monto;
+    update public.caja_efectivo set saldo = v_saldo, actualizado_en = now() where id = 1;
+  else
+    select s.saldo_efectivo, s.nombre into v_saldo, v_nombre
+    from public.socios s where s.id = p_socio_id for update;
+    if v_nombre is null then
+      raise exception 'El socio no existe' using errcode = '22023';
+    end if;
+
+    if v_saldo + p_monto < 0 then
+      if public.es_admin() then
+        raise exception 'No alcanza el efectivo de %: tiene $ % y se necesitan $ %',
+          v_nombre, public._pesos(v_saldo), public._pesos(-p_monto)
+          using errcode = 'P0001';
+      end if;
+      raise exception 'No hay suficiente efectivo para esta operación. Avisale al administrador'
+        using errcode = 'P0001';
+    end if;
+
+    v_saldo := v_saldo + p_monto;
+    update public.socios set saldo_efectivo = v_saldo where id = p_socio_id;
+  end if;
+
+  insert into public.movimientos_efectivo
+    (tipo, monto, saldo_resultante, nota, usuario_id, turno_id, venta_id, gasto_id, socio_id, traspaso_id)
+  values
+    (p_tipo, p_monto, v_saldo, p_nota, auth.uid(), p_turno_id, p_venta_id, p_gasto_id, p_socio_id, p_traspaso_id)
+  returning id into v_id;
+
+  return v_id;
+end;
+$$;
+
+revoke execute on function public._mover_efectivo_en(bigint, public.tipo_mov_efectivo, numeric, text, bigint,
+  bigint, bigint, bigint) from public, anon, authenticated;
+
+-- Misma firma de siempre: el fondo es el socio del turno del movimiento (el turno dado, el de la venta
+-- o el del gasto); sin turno, o de un turno anterior a esta migración, el general.
+create or replace function public._mover_efectivo(
+  p_tipo     public.tipo_mov_efectivo,
+  p_monto    numeric,
+  p_nota     text default null,
+  p_turno_id bigint default null,
+  p_venta_id bigint default null,
+  p_gasto_id bigint default null
+)
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_turno_id bigint;
+  v_socio_id bigint;
+begin
+  v_turno_id := coalesce(
+    p_turno_id,
+    (select v.turno_id from public.ventas v where v.id = p_venta_id),
+    (select g.turno_id from public.gastos g where g.id = p_gasto_id));
+  if v_turno_id is not null then
+    select t.socio_id into v_socio_id from public.turnos t where t.id = v_turno_id;
+  end if;
+  return public._mover_efectivo_en(v_socio_id, p_tipo, p_monto, p_nota, p_turno_id, p_venta_id, p_gasto_id);
+end;
+$$;
+
+revoke execute on function public._mover_efectivo(public.tipo_mov_efectivo, numeric, text, bigint, bigint, bigint)
+  from public, anon, authenticated;
+
+-- 4. Abrir turno con socio ---------------------------------------------------------------------------
+drop function public.abrir_turno(bigint, numeric);
+
+create function public.abrir_turno(
+  p_caja_id          bigint,
+  p_socio_id         bigint,
+  p_efectivo_inicial numeric
+)
+returns public.turnos
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_caja  public.cajas;
+  v_socio public.socios;
+  v_turno public.turnos;
+begin
+  perform public._exigir_admin();
+  perform public._validar_monto(p_efectivo_inicial, 'El efectivo inicial');
+
+  if p_caja_id is null then
+    raise exception 'Elegí la caja que vas a abrir' using errcode = '22023';
+  end if;
+  if p_socio_id is null then
+    raise exception 'Elegí el socio al que va la plata de esta caja' using errcode = '22023';
+  end if;
+  select * into v_caja from public.cajas where id = p_caja_id;
+  if v_caja.id is null or not v_caja.activa then
+    raise exception 'La caja no existe o está desactivada' using errcode = '22023';
+  end if;
+  select * into v_socio from public.socios where id = p_socio_id;
+  if v_socio.id is null or not v_socio.activo then
+    raise exception 'El socio no existe o está desactivado' using errcode = '22023';
+  end if;
+  if exists (select 1 from public.turnos where caja_id = p_caja_id and cerrado_en is null) then
+    raise exception 'La caja "%" ya tiene un turno abierto', v_caja.nombre using errcode = 'P0001';
+  end if;
+
+  begin
+    insert into public.turnos (caja_id, efectivo_inicial, abierto_por, socio_id)
+    values (p_caja_id, p_efectivo_inicial, auth.uid(), p_socio_id)
+    returning * into v_turno;
+  exception when unique_violation then
+    raise exception 'La caja "%" se acaba de abrir en otro turno', v_caja.nombre using errcode = 'P0001';
+  end;
+
+  -- Sale del efectivo del socio (si no alcanza, se rechaza y no se abre nada).
+  perform public._mover_efectivo('apertura_turno', -p_efectivo_inicial,
+    format('Efectivo inicial del turno #%s (%s)', v_turno.id, v_caja.nombre), v_turno.id);
+
+  return v_turno;
+end;
+$$;
+
+revoke execute on function public.abrir_turno(bigint, bigint, numeric) from public, anon;
+grant execute on function public.abrir_turno(bigint, bigint, numeric) to authenticated;
+
+-- 5. Vistas ----------------------------------------------------------------------------------------
+create or replace view public.v_movimientos_efectivo
+with (security_invoker = true) as
+select
+  m.id,
+  m.creado_en,
+  m.tipo,
+  m.monto,
+  m.saldo_resultante,
+  m.nota,
+  m.usuario_id,
+  p.nombre_completo as usuario_nombre,
+  m.turno_id,
+  m.venta_id,
+  m.gasto_id,
+  m.socio_id,
+  s.nombre          as socio_nombre,
+  m.traspaso_id
+from public.movimientos_efectivo m
+left join public.perfiles p on p.id = m.usuario_id
+left join public.socios s on s.id = m.socio_id;
+
+grant select on public.v_movimientos_efectivo to authenticated;
+
+-- v_turnos (la de la 71) + el socio al final.
+create or replace view public.v_turnos
+with (security_invoker = true) as
+select
+  t.id,
+  t.caja_id,
+  t.abierto_en,
+  t.cerrado_en,
+  t.observaciones,
+  t.cantidad_ventas,
+  t.total_efectivo,
+  t.total_qr,
+  t.total_transferencia,
+  t.total_gastos,
+  c.nombre                                                   as caja_nombre,
+  (t.cerrado_en is null)                                     as abierto,
+  coalesce(v.cantidad, 0)                                    as ventas_cantidad,
+  coalesce(vp.efectivo, 0)::numeric(14,2)                    as ventas_efectivo,
+  coalesce(vp.qr, 0)::numeric(14,2)                          as ventas_qr,
+  coalesce(vp.transferencia, 0)::numeric(14,2)               as ventas_transferencia,
+  coalesce(v.transferencia_pendiente, 0)::numeric(14,2)      as ventas_transferencia_pendiente,
+  coalesce(v.total, 0)::numeric(14,2)                        as ventas_total,
+  coalesce(g.total, 0)::numeric(14,2)                        as gastos_total,
+  (coalesce(v.total, 0) - coalesce(v.transferencia_pendiente, 0) - coalesce(g.total, 0))::numeric(14,2) as neto,
+  t.efectivo_inicial,
+  coalesce(g.efectivo, 0)::numeric(14,2)                     as gastos_efectivo,
+  (case when t.cerrado_en is null
+        then coalesce(t.efectivo_inicial, 0) + coalesce(vp.efectivo, 0) - coalesce(g.efectivo, 0)
+        else t.efectivo_cierre end)::numeric(14,2)           as efectivo_en_caja,
+  t.efectivo_cierre,
+  t.abierto_por,
+  ap.nombre_completo                                         as abierto_por_nombre,
+  coalesce(a.nombres, '{}'::text[])                          as atendido_por,
+  public.fecha_local(t.abierto_en)                           as fecha_apertura,
+  t.efectivo_esperado,
+  t.efectivo_contado,
+  t.diferencia_cierre,
+  t.cerrado_por,
+  cp.nombre_completo                                         as cerrado_por_nombre,
+  t.total_transferencia_pendiente,
+  t.qr_contado,
+  t.diferencia_qr,
+  t.socio_id,
+  so.nombre                                                  as socio_nombre
+from public.turnos t
+join public.cajas c on c.id = t.caja_id
+left join public.perfiles ap on ap.id = t.abierto_por
+left join public.perfiles cp on cp.id = t.cerrado_por
+left join public.socios so on so.id = t.socio_id
+left join lateral (
+  select count(*) as cantidad, sum(ventas.precio) as total,
+         sum(ventas.precio) filter (where ventas.medio_pago = 'transferencia' and ventas.cobrada_en is null)
+           as transferencia_pendiente
+  from public.ventas
+  where ventas.turno_id = t.id and not ventas.anulada
+) v on true
+left join lateral (
+  select sum(pg.monto) filter (where pg.medio = 'efectivo') as efectivo,
+         sum(pg.monto) filter (where pg.medio = 'qr') as qr,
+         sum(pg.monto) filter (where pg.medio = 'transferencia' and ventas.cobrada_en is not null) as transferencia
+  from public.ventas
+  join public.venta_pagos pg on pg.venta_id = ventas.id
+  where ventas.turno_id = t.id and not ventas.anulada
+) vp on true
+left join lateral (
+  select sum(gastos.monto) as total,
+         sum(gastos.monto) filter (where gastos.fuente = 'efectivo') as efectivo
+  from public.gastos
+  where gastos.turno_id = t.id and not gastos.anulado
+) g on true
+left join lateral (
+  select array_agg(pp.nombre_completo order by pp.nombre_completo) as nombres
+  from public.perfiles pp
+  where pp.id = t.usuario_id
+     or exists (select 1 from public.ventas vv where vv.turno_id = t.id and vv.usuario_id = pp.id)
+     or exists (select 1 from public.gastos gg where gg.turno_id = t.id and gg.usuario_id = pp.id)
+) a on true;
+
+grant select on public.v_turnos to authenticated;
+
+-- v_movimientos_caja (la de la 66) + el socio del turno al final (al cajero le llega NULL: no lee
+-- turnos ni socios).
+create or replace view public.v_movimientos_caja
+with (security_invoker = true) as
+ select 'venta'::text as tipo,
+    v.id,
+    v.creado_en as fecha,
+    public.fecha_local(v.creado_en) as fecha_local,
+    v.turno_id,
+    v.caja_id,
+    c.nombre as caja_nombre,
+    v.usuario_id,
+    coalesce(p.nombre_completo, public.nombre_usuario(v.usuario_id)) as usuario_nombre,
+    v.servicio_nombre as concepto,
+    cs.nombre as detalle,
+    coalesce(v.medio_pago::text, 'mixto'::text) as medio,
+    v.precio as monto,
+    v.patente,
+    v.sin_stock,
+    v.anulada,
+    v.anulada_motivo as motivo_anulacion,
+    null::text as nota,
+    v.servicio_id,
+    null::bigint as categoria_gasto_id,
+    (select jsonb_agg(jsonb_build_object('medio', vp.medio, 'monto', vp.monto) order by vp.medio)
+       from public.venta_pagos vp
+      where vp.venta_id = v.id) as pagos,
+    v.descuento_nombre,
+    v.monto_descuento,
+    v.precio_lista,
+    null::bigint as reemplazado_por,
+    null::bigint as corrige_a,
+    v.cliente_transferencia::text as cliente_transferencia,
+    v.empresa_id,
+    v.cobrada_en,
+    case when v.empresa_id is not null
+         then coalesce(e.razon_social, public.nombre_empresa(v.empresa_id)) end as empresa_razon_social,
+    t.socio_id,
+    so.nombre as socio_nombre
+   from public.ventas v
+     join public.cajas c on c.id = v.caja_id
+     left join public.perfiles p on p.id = v.usuario_id
+     left join public.categorias_servicio cs on cs.id = v.categoria_id
+     left join public.empresas e on e.id = v.empresa_id
+     left join public.turnos t on t.id = v.turno_id
+     left join public.socios so on so.id = t.socio_id
+union all
+ select 'gasto'::text as tipo,
+    g.id,
+    g.creado_en as fecha,
+    public.fecha_local(g.creado_en) as fecha_local,
+    g.turno_id,
+    g.caja_id,
+    c.nombre as caja_nombre,
+    g.usuario_id,
+    coalesce(p.nombre_completo, public.nombre_usuario(g.usuario_id)) as usuario_nombre,
+    sub.nombre as concepto,
+    rubro.nombre as detalle,
+    g.fuente::text as medio,
+    - g.monto as monto,
+    null::text as patente,
+    false as sin_stock,
+    g.anulado as anulada,
+    g.anulado_motivo as motivo_anulacion,
+    g.nota,
+    null::bigint as servicio_id,
+    g.categoria_id as categoria_gasto_id,
+    null::jsonb as pagos,
+    null::text as descuento_nombre,
+    null::numeric(12,2) as monto_descuento,
+    null::numeric(12,2) as precio_lista,
+    g.reemplazado_por,
+    g.corrige_a,
+    null::text as cliente_transferencia,
+    null::bigint as empresa_id,
+    null::timestamp with time zone as cobrada_en,
+    null::text as empresa_razon_social,
+    t.socio_id,
+    so.nombre as socio_nombre
+   from public.gastos g
+     left join public.cajas c on c.id = g.caja_id
+     left join public.perfiles p on p.id = g.usuario_id
+     join public.categorias_gasto sub on sub.id = g.categoria_id
+     left join public.categorias_gasto rubro on rubro.id = sub.padre_id
+     left join public.turnos t on t.id = g.turno_id
+     left join public.socios so on so.id = t.socio_id;
+
+grant select on public.v_movimientos_caja to authenticated;
+
+-- v_movimientos_fondos (la de la 71) + de qué fondo es cada fila y los traspasos. movimiento_fondos
+-- devuelve su tipo de fila: se borra antes y se vuelve a crear con el socio.
+drop function public.movimiento_fondos(public.cuenta_fondos, public.tipo_mov_fondos, numeric, text);
+
+create or replace view public.v_movimientos_fondos
+with (security_invoker = true) as
+with libro as (
+  -- QR: el cierre de cada turno, por el total en QR de la foto. Al socio del turno.
+  select
+    'transferencia'::public.cuenta_fondos                         as cuenta,
+    format('cierre_qr:%s', lpad(t.id::text, 19, '0'))  as clave,
+    t.cerrado_en                                       as fecha,
+    'cierre_turno'::text                               as origen,
+    'cierre_turno'::text                               as tipo,
+    'ingreso'::text                                    as sentido,
+    format('Cierre de caja %s (turno #%s) · QR/Móvil', c.nombre, t.id) as descripcion,
+    null::text                                         as nota,
+    t.total_qr                                         as monto,
+    t.cerrado_por                                      as usuario_id,
+    null::bigint                                       as venta_id,
+    null::bigint                                       as gasto_id,
+    null::bigint                                       as compra_id,
+    null::bigint                                       as movimiento_id,
+    t.id                                               as turno_id,
+    t.caja_id                                          as caja_id,
+    false                                              as pago_mixto,
+    false                                              as venta_pasada,
+    null::bigint                                       as factura_a_id,
+    null::bigint                                       as empresa_id,
+    t.socio_id                                         as socio_id,
+    null::bigint                                       as traspaso_id
+  from public.turnos t
+  join public.cajas c on c.id = t.caja_id
+  where t.cerrado_en is not null and t.total_qr > 0
+
+  union all
+  -- QR: lo que no cuadró al contar el QR/Móvil del cierre (migración 71).
+  select
+    'transferencia'::public.cuenta_fondos,
+    format('diferencia_qr:%s', lpad(t.id::text, 19, '0')),
+    t.cerrado_en,
+    case when t.diferencia_qr < 0 then 'faltante_cierre' else 'sobrante_cierre' end,
+    case when t.diferencia_qr < 0 then 'faltante_cierre' else 'sobrante_cierre' end,
+    case when t.diferencia_qr < 0 then 'egreso' else 'ingreso' end,
+    format('%s de QR/Móvil · caja %s (turno #%s)',
+           case when t.diferencia_qr < 0 then 'Faltante' else 'Sobrante' end, c.nombre, t.id),
+    null::text,
+    t.diferencia_qr,
+    t.cerrado_por,
+    null::bigint, null::bigint, null::bigint, null::bigint,
+    t.id, t.caja_id,
+    false, false,
+    null::bigint, null::bigint,
+    t.socio_id, null::bigint
+  from public.turnos t
+  join public.cajas c on c.id = t.caja_id
+  where t.cerrado_en is not null and t.diferencia_qr <> 0
+
+  union all
+  -- QR: ventas con fecha pasada (sin turno), una por venta en su fecha. Fondo general.
+  select
+    'transferencia'::public.cuenta_fondos,
+    format('venta:%s:qr', lpad(v.id::text, 19, '0')),
+    v.creado_en,
+    'venta', 'venta', 'ingreso',
+    'QR/Móvil · ' || v.servicio_nombre || coalesce(' — ' || v.patente, ''),
+    null::text,
+    p.monto,
+    v.usuario_id,
+    v.id, null, null, null,
+    null, v.caja_id,
+    false, true,
+    null, null,
+    null, null
+  from public.venta_pagos p
+  join public.ventas v on v.id = p.venta_id
+  where p.medio = 'qr' and p.monto > 0 and v.turno_id is null
+
+  union all
+  -- QR: reverso de una venta que ya estaba en el libro (fecha pasada, o anulada después del cierre).
+  -- Del mismo fondo donde entró: el socio del turno (o el general).
+  select
+    'transferencia'::public.cuenta_fondos,
+    format('venta_anulada:%s:qr', lpad(v.id::text, 19, '0')),
+    v.anulada_en,
+    'venta_anulada', 'venta_anulada', 'ingreso',
+    'Anulación de venta #' || v.id || ' · QR/Móvil: ' || v.servicio_nombre || coalesce(' — ' || v.patente, ''),
+    v.anulada_motivo,
+    -p.monto,
+    v.anulada_por,
+    v.id, null, null, null,
+    v.turno_id, v.caja_id,
+    (v.medio_pago is null), (v.turno_id is null),
+    null, null,
+    t.socio_id, null
+  from public.venta_pagos p
+  join public.ventas v on v.id = p.venta_id
+  left join public.turnos t on t.id = v.turno_id
+  where p.medio = 'qr' and p.monto > 0 and v.anulada
+    and (v.turno_id is null or v.anulada_tras_cierre)
+
+  union all
+  -- Transferencia: ventas cobradas al vender (consumidor final o empresa que pagó en el momento).
+  -- Al socio del turno.
+  select
+    'transferencia'::public.cuenta_fondos,
+    format('venta:%s:transferencia', lpad(v.id::text, 19, '0')),
+    v.creado_en,
+    'venta', 'venta', 'ingreso',
+    format('Venta #%s · %s · %s', v.id,
+           case when v.cliente_transferencia = 'empresa' then 'Empresa ' || e.razon_social
+                else 'Consumidor final' end,
+           v.servicio_nombre) || coalesce(' — ' || v.patente, ''),
+    null::text,
+    v.precio,
+    v.usuario_id,
+    v.id, null, null, null,
+    v.turno_id, v.caja_id,
+    false, false,
+    v.factura_a_id, v.empresa_id,
+    t.socio_id, null
+  from public.ventas v
+  left join public.empresas e on e.id = v.empresa_id
+  left join public.turnos t on t.id = v.turno_id
+  where v.medio_pago = 'transferencia' and v.cobrada_en is not null and v.cobro_factura_a_id is null
+
+  union all
+  -- Transferencia: el depósito de una factura A, por el total de las ventas que cobró. Fondo general
+  -- (las transferencias de empresas pendientes van siempre al general).
+  select
+    'transferencia'::public.cuenta_fondos,
+    format('deposito:%s', lpad(f.id::text, 19, '0')),
+    f.depositada_en,
+    'deposito', 'deposito', 'ingreso',
+    format('Depósito %s · Factura %s · %s', e.razon_social, coalesce(f.numero, '#' || f.id),
+           case when d.cantidad = 1 then '1 venta' else d.cantidad || ' ventas' end),
+    f.deposito_nota,
+    d.total,
+    f.depositada_por,
+    null, null, null, null,
+    null, null,
+    false, false,
+    f.id, f.empresa_id,
+    null, null
+  from public.facturas_a f
+  join public.empresas e on e.id = f.empresa_id
+  join lateral (
+    select count(*) as cantidad, sum(v.precio) as total
+    from public.ventas v
+    where v.cobro_factura_a_id = f.id
+  ) d on true
+  where f.depositada_en is not null and d.total > 0
+
+  union all
+  -- Transferencia: reverso de una venta cobrada que se anuló, en la fecha de la anulación. Del fondo
+  -- donde entró: el general si la cobró un depósito, si no el socio del turno.
+  select
+    'transferencia'::public.cuenta_fondos,
+    format('venta_anulada:%s:transferencia', lpad(v.id::text, 19, '0')),
+    v.anulada_en,
+    'venta_anulada', 'venta_anulada', 'ingreso',
+    format('Anulación de venta #%s · %s · %s', v.id,
+           case when v.cliente_transferencia = 'empresa' then 'Empresa ' || e.razon_social
+                else 'Consumidor final' end,
+           v.servicio_nombre) || coalesce(' — ' || v.patente, ''),
+    v.anulada_motivo,
+    -v.precio,
+    v.anulada_por,
+    v.id, null, null, null,
+    v.turno_id, v.caja_id,
+    false, false,
+    v.factura_a_id, v.empresa_id,
+    case when v.cobro_factura_a_id is null then t.socio_id end, null
+  from public.ventas v
+  left join public.empresas e on e.id = v.empresa_id
+  left join public.turnos t on t.id = v.turno_id
+  where v.medio_pago = 'transferencia' and v.anulada and v.cobrada_en is not null
+
+  union all
+  -- Gastos por transferencia (las compras de certificados, por su gasto automático). Del socio del
+  -- turno; sin turno, del general.
+  select
+    'transferencia'::public.cuenta_fondos,
+    format('gasto:%s', lpad(g.id::text, 19, '0')),
+    g.creado_en,
+    case when c.id is null then 'gasto' else 'compra' end,
+    case when c.id is null then 'gasto' else 'compra' end,
+    'egreso',
+    case when c.id is null then coalesce(rubro.nombre || ' › ', '') || sub.nombre
+         else 'Compra de certificados: ' || cert.nombre end,
+    g.nota,
+    -g.monto,
+    g.usuario_id,
+    null, g.id, c.id, null,
+    g.turno_id, g.caja_id,
+    false, false,
+    null, null,
+    t.socio_id, null
+  from public.gastos g
+  join public.categorias_gasto sub on sub.id = g.categoria_id
+  left join public.categorias_gasto rubro on rubro.id = sub.padre_id
+  left join public.compras_certificado c on c.gasto_id = g.id
+  left join public.certificados cert on cert.id = c.certificado_id
+  left join public.turnos t on t.id = g.turno_id
+  where g.fuente = 'transferencia'
+
+  union all
+  -- Reverso de un gasto anulado (o de la compra corregida), en la fecha de la anulación.
+  select
+    'transferencia'::public.cuenta_fondos,
+    format('gasto_anulado:%s', lpad(g.id::text, 19, '0')),
+    g.anulado_en,
+    case when c.id is null then 'gasto_anulado' else 'compra_anulada' end,
+    case when c.id is null then 'gasto_anulado' else 'compra_anulada' end,
+    'egreso',
+    case when c.id is null then 'Anulación de gasto: ' || coalesce(rubro.nombre || ' › ', '') || sub.nombre
+         else 'Corrección de compra de certificados: ' || cert.nombre end,
+    g.anulado_motivo,
+    g.monto,
+    g.anulado_por,
+    null, g.id, c.id, null,
+    g.turno_id, g.caja_id,
+    false, false,
+    null, null,
+    t.socio_id, null
+  from public.gastos g
+  join public.categorias_gasto sub on sub.id = g.categoria_id
+  left join public.categorias_gasto rubro on rubro.id = sub.padre_id
+  left join public.compras_certificado c on c.gasto_id = g.id
+  left join public.certificados cert on cert.id = c.certificado_id
+  left join public.turnos t on t.id = g.turno_id
+  where g.fuente = 'transferencia' and g.anulado
+
+  union all
+  -- Movimientos manuales de transferencia y traspasos (migración 74), del fondo de la fila.
+  select
+    m.cuenta,
+    format('manual:%s', lpad(m.id::text, 19, '0')),
+    m.creado_en,
+    case when m.traspaso_id is null then 'manual' else 'traspaso' end,
+    m.tipo::text,
+    case when m.tipo = 'retiro' then 'egreso' else 'ingreso' end,
+    case
+      when m.traspaso_id is not null and m.socio_id is null and m.monto < 0 then 'Pasado a ' || hs.nombre
+      when m.traspaso_id is not null and m.socio_id is null then 'Recibido de ' || ds.nombre
+      when m.traspaso_id is not null and m.monto < 0 then 'Pasado al fondo general'
+      when m.traspaso_id is not null then 'Recibido del fondo general'
+      when m.tipo = 'fondo_inicial' then 'Saldo inicial'
+      when m.tipo = 'ingreso' then 'Ingreso'
+      else 'Retiro'
+    end,
+    m.nota,
+    m.monto,
+    m.usuario_id,
+    null, null, null, m.id,
+    null, null,
+    false, false,
+    null, null,
+    m.socio_id, m.traspaso_id
+  from public.movimientos_fondos m
+  left join public.traspasos_fondos tr on tr.id = m.traspaso_id
+  left join public.socios ds on ds.id = tr.desde_socio_id
+  left join public.socios hs on hs.id = tr.hacia_socio_id
+
+  union all
+  -- Efectivo: el libro de cada fondo (la caja de cambio es el del general), tal cual.
+  select
+    'efectivo'::public.cuenta_fondos,
+    format('efectivo:%s', lpad(e.id::text, 19, '0')),
+    e.creado_en,
+    case
+      when e.traspaso_id is not null then 'traspaso'
+      when e.tipo in ('fondo_inicial', 'ingreso', 'retiro') then 'manual'
+      when e.tipo = 'venta' then 'venta'
+      when e.tipo = 'anulacion_venta' then 'venta_anulada'
+      when e.tipo = 'gasto' then case when c.id is null then 'gasto' else 'compra' end
+      when e.tipo = 'anulacion_gasto' then case when c.id is null then 'gasto_anulado' else 'compra_anulada' end
+      else e.tipo::text
+    end,
+    e.tipo::text,
+    case when e.tipo::text in ('fondo_inicial', 'ingreso', 'venta', 'anulacion_venta', 'cierre_turno',
+                               'sobrante_cierre')
+         then 'ingreso' else 'egreso' end,
+    case
+      when e.traspaso_id is not null and e.socio_id is null and e.monto < 0 then 'Pasado a ' || hs.nombre
+      when e.traspaso_id is not null and e.socio_id is null then 'Recibido de ' || ds.nombre
+      when e.traspaso_id is not null and e.monto < 0 then 'Pasado al fondo general'
+      when e.traspaso_id is not null then 'Recibido del fondo general'
+      when e.tipo = 'fondo_inicial' then 'Fondo inicial'
+      when e.tipo = 'ingreso' then 'Ingreso'
+      when e.tipo = 'retiro' then 'Retiro'
+      when e.tipo = 'venta' then v.servicio_nombre || coalesce(' — ' || v.patente, '')
+      when e.tipo = 'anulacion_venta'
+        then 'Anulación de venta #' || v.id || ': ' || v.servicio_nombre || coalesce(' — ' || v.patente, '')
+      when e.tipo = 'gasto' then
+        case when c.id is null then coalesce(rubro.nombre || ' › ', '') || sub.nombre
+             else 'Compra de certificados: ' || cert.nombre end
+      when e.tipo = 'anulacion_gasto' then
+        case when c.id is null then 'Anulación de gasto: ' || coalesce(rubro.nombre || ' › ', '') || sub.nombre
+             else 'Corrección de compra de certificados: ' || cert.nombre end
+      when e.tipo = 'apertura_turno' then 'Apertura de turno'
+      when e.tipo = 'cierre_turno' then 'Cierre de turno'
+      when e.tipo::text = 'faltante_cierre' then 'Faltante de caja'
+      when e.tipo::text = 'sobrante_cierre' then 'Sobrante de caja'
+      else e.tipo::text
+    end,
+    e.nota,
+    e.monto,
+    e.usuario_id,
+    e.venta_id, e.gasto_id, c.id, e.id,
+    coalesce(e.turno_id, v.turno_id, g.turno_id),
+    coalesce(t.caja_id, v.caja_id, g.caja_id),
+    coalesce(v.id is not null and v.medio_pago is null, false),
+    coalesce(v.id is not null and v.turno_id is null, false),
+    null, null,
+    e.socio_id, e.traspaso_id
+  from public.movimientos_efectivo e
+  left join public.ventas v on v.id = e.venta_id
+  left join public.gastos g on g.id = e.gasto_id
+  left join public.categorias_gasto sub on sub.id = g.categoria_id
+  left join public.categorias_gasto rubro on rubro.id = sub.padre_id
+  left join public.compras_certificado c on c.gasto_id = g.id
+  left join public.certificados cert on cert.id = c.certificado_id
+  left join public.turnos t on t.id = e.turno_id
+  left join public.traspasos_fondos tr on tr.id = e.traspaso_id
+  left join public.socios ds on ds.id = tr.desde_socio_id
+  left join public.socios hs on hs.id = tr.hacia_socio_id
+)
+select
+  l.cuenta,
+  l.clave,
+  l.fecha,
+  public.fecha_local(l.fecha)                        as fecha_local,
+  l.origen,
+  l.tipo,
+  l.sentido,
+  l.descripcion,
+  l.nota,
+  l.monto::numeric(12,2)                             as monto,
+  l.usuario_id,
+  u.nombre_completo                                  as usuario_nombre,
+  l.venta_id,
+  l.gasto_id,
+  l.compra_id,
+  l.movimiento_id,
+  l.turno_id,
+  l.caja_id,
+  cj.nombre                                          as caja_nombre,
+  l.pago_mixto,
+  l.venta_pasada,
+  l.factura_a_id,
+  l.empresa_id,
+  l.socio_id,
+  so.nombre                                          as socio_nombre,
+  l.traspaso_id
+from libro l
+left join public.perfiles u on u.id = l.usuario_id
+left join public.cajas cj on cj.id = l.caja_id
+left join public.socios so on so.id = l.socio_id
+where (select public.es_admin());
+
+grant select on public.v_movimientos_fondos to authenticated;
+
+-- 6. Movimientos manuales y traspasos ---------------------------------------------------------------
+create function public.movimiento_fondos(p_cuenta public.cuenta_fondos, p_tipo public.tipo_mov_fondos,
+                                         p_monto numeric, p_nota text, p_socio_id bigint default null)
+returns public.v_movimientos_fondos
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_nota   text;
+  v_saldo  numeric;
+  v_nombre text;
+  v_id     bigint;
+  v_clave  text;
+  v_fila   public.v_movimientos_fondos;
+begin
+  perform public._exigir_admin();
+
+  if p_cuenta is null then
+    raise exception 'Elegí la cuenta (efectivo o transferencia)' using errcode = '22023';
+  end if;
+  if p_tipo is null then
+    raise exception 'Elegí el tipo de movimiento' using errcode = '22023';
+  end if;
+  perform public._validar_monto(p_monto, 'El monto');
+  v_nota := public._texto_obligatorio(p_nota, 'La nota es obligatoria');
+  if char_length(v_nota) > 500 then
+    raise exception 'La nota no puede superar los 500 caracteres' using errcode = '22023';
+  end if;
+  if p_socio_id is not null and not exists (select 1 from public.socios where id = p_socio_id) then
+    raise exception 'El socio no existe' using errcode = '22023';
+  end if;
+
+  if p_cuenta = 'efectivo' and p_socio_id is null then
+    -- La caja de cambio de siempre: misma regla (sin saldo negativo) y mismo libro.
+    v_id := (public.movimiento_efectivo(p_tipo::text::public.tipo_mov_efectivo, p_monto, v_nota)).id;
+    v_clave := format('efectivo:%s', lpad(v_id::text, 19, '0'));
+  elsif p_cuenta = 'efectivo' then
+    -- El efectivo del socio: misma regla, bloquea su fila.
+    v_id := public._mover_efectivo_en(p_socio_id, p_tipo::text::public.tipo_mov_efectivo,
+      case when p_tipo = 'retiro' then -p_monto else p_monto end, v_nota);
+    v_clave := format('efectivo:%s', lpad(v_id::text, 19, '0'));
+  else
+    -- Serializa los movimientos manuales de la cuenta del fondo: el segundo retiro ve el primero.
+    if p_socio_id is null then
+      perform 1 from public.cuentas_fondos where cuenta = p_cuenta for update;
+    else
+      select nombre into v_nombre from public.socios where id = p_socio_id for update;
+    end if;
+
+    if p_tipo = 'retiro' then
+      select coalesce(sum(f.monto), 0) into v_saldo
+      from public.v_movimientos_fondos f
+      where f.cuenta = p_cuenta and f.socio_id is not distinct from p_socio_id;
+
+      if v_saldo - p_monto < 0 then
+        if p_socio_id is null then
+          raise exception 'No alcanza el saldo de transferencias: hay $ % y el retiro es de $ %',
+            public._pesos(v_saldo), public._pesos(p_monto)
+            using errcode = 'P0001';
+        end if;
+        raise exception 'No alcanza el saldo de transferencias de %: hay $ % y el retiro es de $ %',
+          v_nombre, public._pesos(v_saldo), public._pesos(p_monto)
+          using errcode = 'P0001';
+      end if;
+    end if;
+
+    insert into public.movimientos_fondos (cuenta, tipo, monto, nota, usuario_id, socio_id)
+    values (p_cuenta, p_tipo, case when p_tipo = 'retiro' then -p_monto else p_monto end, v_nota, auth.uid(),
+            p_socio_id)
+    returning id into v_id;
+    v_clave := format('manual:%s', lpad(v_id::text, 19, '0'));
+  end if;
+
+  select * into v_fila from public.v_movimientos_fondos f where f.clave = v_clave;
+  return v_fila;
+end;
+$$;
+
+revoke execute on function public.movimiento_fondos(public.cuenta_fondos, public.tipo_mov_fondos, numeric, text,
+  bigint) from public, anon;
+grant execute on function public.movimiento_fondos(public.cuenta_fondos, public.tipo_mov_fondos, numeric, text,
+  bigint) to authenticated;
+
+create function public.traspaso_fondos(p_cuenta public.cuenta_fondos, p_monto numeric, p_nota text,
+                                       p_desde_socio_id bigint default null,
+                                       p_hacia_socio_id bigint default null)
+returns public.traspasos_fondos
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_nota     text;
+  v_socio_id bigint := coalesce(p_desde_socio_id, p_hacia_socio_id);
+  v_nombre   text;
+  v_saldo    numeric;
+  v_traspaso public.traspasos_fondos;
+begin
+  perform public._exigir_admin();
+
+  if p_cuenta is null then
+    raise exception 'Elegí la cuenta (efectivo o transferencia)' using errcode = '22023';
+  end if;
+  if (p_desde_socio_id is null) = (p_hacia_socio_id is null) then
+    raise exception 'Un traspaso es entre un socio y el fondo general: elegí el socio' using errcode = '22023';
+  end if;
+  perform public._validar_monto(p_monto, 'El monto');
+  v_nota := public._texto_obligatorio(p_nota, 'La nota es obligatoria');
+  if char_length(v_nota) > 500 then
+    raise exception 'La nota no puede superar los 500 caracteres' using errcode = '22023';
+  end if;
+
+  -- Siempre el mismo orden de bloqueo: primero el general, después el socio.
+  if p_cuenta = 'efectivo' then
+    perform 1 from public.caja_efectivo where id = 1 for update;
+  else
+    perform 1 from public.cuentas_fondos where cuenta = p_cuenta for update;
+  end if;
+  select nombre into v_nombre from public.socios where id = v_socio_id for update;
+  if v_nombre is null then
+    raise exception 'El socio no existe' using errcode = '22023';
+  end if;
+
+  insert into public.traspasos_fondos (cuenta, desde_socio_id, hacia_socio_id, monto, nota, usuario_id)
+  values (p_cuenta, p_desde_socio_id, p_hacia_socio_id, p_monto, v_nota, auth.uid())
+  returning * into v_traspaso;
+
+  if p_cuenta = 'efectivo' then
+    -- Sale del origen (si no alcanza, se rechaza todo) y entra al destino.
+    perform public._mover_efectivo_en(p_desde_socio_id, 'retiro', -p_monto, v_nota,
+      null, null, null, v_traspaso.id);
+    perform public._mover_efectivo_en(p_hacia_socio_id, 'ingreso', p_monto, v_nota,
+      null, null, null, v_traspaso.id);
+  else
+    select coalesce(sum(f.monto), 0) into v_saldo
+    from public.v_movimientos_fondos f
+    where f.cuenta = p_cuenta and f.socio_id is not distinct from p_desde_socio_id;
+
+    if v_saldo - p_monto < 0 then
+      raise exception 'No alcanza el saldo de transferencias %: hay $ % y el traspaso es de $ %',
+        case when p_desde_socio_id is null then 'del fondo general' else 'de ' || v_nombre end,
+        public._pesos(v_saldo), public._pesos(p_monto)
+        using errcode = 'P0001';
+    end if;
+
+    insert into public.movimientos_fondos (cuenta, tipo, monto, nota, usuario_id, socio_id, traspaso_id)
+    values (p_cuenta, 'retiro', -p_monto, v_nota, auth.uid(), p_desde_socio_id, v_traspaso.id),
+           (p_cuenta, 'ingreso', p_monto, v_nota, auth.uid(), p_hacia_socio_id, v_traspaso.id);
+  end if;
+
+  return v_traspaso;
+end;
+$$;
+
+revoke execute on function public.traspaso_fondos(public.cuenta_fondos, numeric, text, bigint, bigint)
+  from public, anon;
+grant execute on function public.traspaso_fondos(public.cuenta_fondos, numeric, text, bigint, bigint)
+  to authenticated;
+
+-- 7. Resúmenes ----------------------------------------------------------------------------------------
+drop function public.resumen_fondos(date, date);
+
+create function public.resumen_fondos(p_desde date default null, p_hasta date default null)
+returns table (
+  socio_id             bigint,
+  socio_nombre         text,
+  socio_activo         boolean,
+  cuenta               public.cuenta_fondos,
+  saldo                numeric(14,2),
+  ingresos             numeric(14,2),
+  egresos              numeric(14,2),
+  neto                 numeric(14,2),
+  cantidad_movimientos bigint
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  perform public._exigir_admin();
+  if p_desde is not null and p_hasta is not null and p_desde > p_hasta then
+    raise exception 'La fecha "desde" no puede ser posterior a "hasta"' using errcode = '22023';
+  end if;
+
+  return query
+  with fondos as (
+    select null::bigint as id, 'Fondo general'::text as nombre, true as activo, 0 as orden
+    union all
+    select s.id, s.nombre, s.activo, 1 from public.socios s
+  ),
+  totales as (
+    select f.socio_id, f.cuenta,
+      sum(f.monto) as saldo,
+      sum(f.monto) filter (where en_rango and f.sentido = 'ingreso') as ingresos,
+      -sum(f.monto) filter (where en_rango and f.sentido = 'egreso') as egresos,
+      sum(f.monto) filter (where en_rango) as neto,
+      count(*) filter (where en_rango) as cantidad
+    from public.v_movimientos_fondos f
+    cross join lateral (
+      select (p_desde is null or f.fecha_local >= p_desde)
+         and (p_hasta is null or f.fecha_local <= p_hasta) as en_rango
+    ) r
+    group by f.socio_id, f.cuenta
+  )
+  select
+    fo.id,
+    fo.nombre,
+    fo.activo,
+    c.c,
+    coalesce(t.saldo, 0)::numeric(14,2),
+    coalesce(t.ingresos, 0)::numeric(14,2),
+    coalesce(t.egresos, 0)::numeric(14,2),
+    coalesce(t.neto, 0)::numeric(14,2),
+    coalesce(t.cantidad, 0)
+  from fondos fo
+  cross join unnest(enum_range(null::public.cuenta_fondos)) as c(c)
+  left join totales t on t.socio_id is not distinct from fo.id and t.cuenta = c.c
+  order by fo.orden, not fo.activo, lower(fo.nombre), c.c;
+end;
+$$;
+
+revoke execute on function public.resumen_fondos(date, date) from public, anon;
+grant execute on function public.resumen_fondos(date, date) to authenticated;
+
+-- Gastos sin anular por socio (el del turno del gasto) en el rango (día de negocio del gasto). El
+-- general: gastos y compras del admin sin turno y los de turnos anteriores a esta migración.
+create function public.resumen_gastos_socios(p_desde date default null, p_hasta date default null)
+returns table (
+  socio_id            bigint,
+  socio_nombre        text,
+  cantidad            bigint,
+  total               numeric(14,2),
+  total_efectivo      numeric(14,2),
+  total_transferencia numeric(14,2)
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  perform public._exigir_admin();
+  if p_desde is not null and p_hasta is not null and p_desde > p_hasta then
+    raise exception 'La fecha "desde" no puede ser posterior a "hasta"' using errcode = '22023';
+  end if;
+
+  return query
+  with fondos as (
+    select null::bigint as id, 'Fondo general'::text as nombre, true as activo, 0 as orden
+    union all
+    select s.id, s.nombre, s.activo, 1 from public.socios s
+  ),
+  gastos as (
+    select t.socio_id, g.monto, g.fuente
+    from public.gastos g
+    left join public.turnos t on t.id = g.turno_id
+    where not g.anulado
+      and (p_desde is null or public.fecha_local(g.creado_en) >= p_desde)
+      and (p_hasta is null or public.fecha_local(g.creado_en) <= p_hasta)
+  )
+  select
+    fo.id,
+    fo.nombre,
+    count(g.monto),
+    coalesce(sum(g.monto), 0)::numeric(14,2),
+    coalesce(sum(g.monto) filter (where g.fuente = 'efectivo'), 0)::numeric(14,2),
+    coalesce(sum(g.monto) filter (where g.fuente = 'transferencia'), 0)::numeric(14,2)
+  from fondos fo
+  left join gastos g on g.socio_id is not distinct from fo.id
+  -- Los socios desactivados solo si tienen gastos en el rango.
+  group by fo.id, fo.nombre, fo.activo, fo.orden
+  having fo.activo or count(g.monto) > 0
+  order by fo.orden, lower(fo.nombre);
+end;
+$$;
+
+revoke execute on function public.resumen_gastos_socios(date, date) from public, anon;
+grant execute on function public.resumen_gastos_socios(date, date) to authenticated;
 
 commit;

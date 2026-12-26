@@ -52,13 +52,19 @@ begin
   lock table public.gastos, public.movimientos_efectivo in share row exclusive mode;
   select saldo into v_saldo from public.caja_efectivo where id = 1 for update;
 
-  -- El libro de la caja de cambio tiene que estar sano antes de recalcularlo.
-  select coalesce(sum(monto), 0) into v_suma from public.movimientos_efectivo;
+  -- Los libros de efectivo (la caja de cambio y el de cada socio, migración 74) tienen que estar sanos
+  -- antes de recalcularlos.
+  perform 1 from public.socios for update;
+  select coalesce(sum(monto), 0) into v_suma from public.movimientos_efectivo where socio_id is null;
   if v_suma <> v_saldo or exists (
     select 1 from (
-      select saldo_resultante, sum(monto) over (order by id) as acumulado
+      select saldo_resultante, sum(monto) over (partition by socio_id order by id) as acumulado
       from public.movimientos_efectivo
     ) l where l.saldo_resultante <> l.acumulado
+  ) or exists (
+    select 1 from public.socios s
+    where s.saldo_efectivo <> coalesce((select sum(m.monto) from public.movimientos_efectivo m
+                                         where m.socio_id = s.id), 0)
   ) then
     raise exception 'El libro de la caja de cambio no cuadra con su saldo (saldo % y suma del libro %). No se borró nada: revisalo antes.', v_saldo, v_suma;
   end if;
@@ -77,15 +83,26 @@ begin
   where g.id in (select id from gastos_a_borrar);
   get diagnostics v_gastos = row_count;
 
-  -- Recalcular el saldo después de cada movimiento y el saldo actual (sacar egresos solo lo sube).
+  -- Recalcular el saldo después de cada movimiento y el saldo actual de cada fondo (sacar egresos
+  -- solo lo sube).
   update public.movimientos_efectivo m
   set saldo_resultante = l.acumulado
-  from (select id, sum(monto) over (order by id) as acumulado from public.movimientos_efectivo) l
+  from (select id, sum(monto) over (partition by socio_id order by id) as acumulado
+        from public.movimientos_efectivo) l
   where m.id = l.id and m.saldo_resultante <> l.acumulado;
 
   update public.caja_efectivo
-  set saldo = (select coalesce(sum(monto), 0) from public.movimientos_efectivo), actualizado_en = now()
+  set saldo = (select coalesce(sum(monto), 0) from public.movimientos_efectivo where socio_id is null),
+      actualizado_en = now()
   where id = 1;
+
+  update public.socios s
+  set saldo_efectivo = l.suma
+  from (select s2.id, coalesce(sum(m.monto), 0) as suma
+        from public.socios s2
+        left join public.movimientos_efectivo m on m.socio_id = s2.id
+        group by s2.id) l
+  where s.id = l.id and s.saldo_efectivo <> l.suma;
 
   if v_borrar_categorias then
     -- Primero subcategorías, después rubros (sin hijos). Queda la del sistema y su rubro.

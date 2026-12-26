@@ -46,6 +46,6 @@ select rolcanlogin as puede_entrar,
        rolsuper or rolbypassrls or rolinherit as tiene_de_mas,   -- tiene que dar false
        (select count(*) from pg_proc p
         where p.pronamespace = 'public'::regnamespace
-          and has_function_privilege('facturacion_app', p.oid, 'execute')) as funciones_que_ejecuta   -- 25
+          and has_function_privilege('facturacion_app', p.oid, 'execute')) as funciones_que_ejecuta   -- 26 (desde la migración 73)
 from pg_roles
 where rolname = 'facturacion_app';

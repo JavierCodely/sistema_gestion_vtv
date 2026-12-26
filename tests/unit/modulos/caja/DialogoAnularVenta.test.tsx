@@ -50,7 +50,7 @@ describe("DialogoAnularVenta", () => {
     const { unmount } = renderConQuery(<DialogoAnularVenta venta={venta()} onCerrar={vi.fn()} />);
     expect(
       screen.getByText(
-        /el monto sale de la caja del turno si sigue abierto, o de la caja de cambio/,
+        /el monto sale de la caja del turno si sigue abierto o, si ya cerró, del efectivo del socio del turno/,
       ),
     ).toBeInTheDocument();
     unmount();

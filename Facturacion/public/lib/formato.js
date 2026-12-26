@@ -95,3 +95,13 @@ export function escaparHtml(texto) {
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
 }
+
+/**
+ * Nombre de una factura A de una empresa (migración 73): las emitidas desde esta app guardan la clase
+ * con el número ("A 00003-00000012" → "Factura A 00003-00000012"); las que carga el administrador,
+ * su número libre ("Factura A 0003-12") o, sin número, el de la base ("Factura A N° 7").
+ */
+export function nombreFacturaA(numero, id) {
+  if (numero && /^[AB] \d{5}-\d{8}$/.test(numero)) return `Factura ${numero}`;
+  return numero ? `Factura A ${numero}` : `Factura A N° ${id}`;
+}

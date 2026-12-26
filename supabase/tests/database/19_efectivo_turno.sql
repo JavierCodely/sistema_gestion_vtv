@@ -1,4 +1,4 @@
--- Migraciones 27 y 28: efectivo del cajón del turno contra la caja de cambio.
+-- Migraciones 27, 28 y 74: efectivo del cajón del turno contra el efectivo del socio del turno.
 begin;
 \ir _helpers.psql
 select plan(9);
@@ -26,13 +26,13 @@ select is((select count(*)::int from movimientos_efectivo where turno_id = :turn
 select is((select efectivo_cierre from turnos where id = :turno_admin), 0.00::numeric,
   'la foto del cierre queda en $0');
 
--- Anular un gasto en efectivo de un turno ya cerrado: vuelve a la caja de cambio
+-- Anular un gasto en efectivo de un turno ya cerrado: vuelve al efectivo del socio del turno
 select pg_temp.como(:'admin');
 select anular_gasto(:gasto_turno, 'Se pagó con otra plata');
 reset role;
-select is((select saldo from caja_efectivo), 1000.00::numeric, 'con el turno cerrado, el gasto vuelve a la caja de cambio');
-select is((select row(tipo::text, turno_id)::text from movimientos_efectivo where gasto_id = :gasto_turno),
-  row('anulacion_gasto', null::bigint)::text, 'queda en el libro de la caja de cambio, sin turno');
+select is((select saldo_efectivo from socios where id = :socio), 1000.00::numeric, 'con el turno cerrado, el gasto vuelve al socio del turno');
+select is((select row(tipo::text, turno_id, socio_id)::text from movimientos_efectivo where gasto_id = :gasto_turno),
+  row('anulacion_gasto', null::bigint, :socio)::text, 'queda en el libro del efectivo del socio, sin turno');
 
 -- Venta anulada después del cierre: la foto del cierre no cambia
 select pg_temp.abrir_turno_para(:'admin', :'cajero', :caja2, 100) as turno_cajero \gset
@@ -47,8 +47,8 @@ select anular_venta(:venta, 'Cobro duplicado');
 reset role;
 select is((select efectivo_en_caja from v_turnos where id = :turno_cajero), :cierre::numeric,
   'en un turno cerrado, el efectivo es lo que volvió al cerrar aunque después se anule una venta');
-select is((select saldo from caja_efectivo), 1000.00::numeric + :cierre::numeric - (select precio from ventas where id = :venta),
-  'la anulación posterior sale de la caja de cambio');
+select is((select saldo_efectivo from socios where id = :socio), 1000.00::numeric + :cierre::numeric - (select precio from ventas where id = :venta),
+  'la anulación posterior sale del efectivo del socio');
 
 -- Turnos anteriores al efectivo por turno: sin efectivo inicial ni de cierre
 insert into turnos (caja_id, usuario_id, abierto_en, cerrado_en)

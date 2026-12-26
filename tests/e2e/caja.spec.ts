@@ -7,6 +7,7 @@ import {
   iniciarVentaEnCaja,
   ingresar,
   ingresarEfectivo,
+  irAlFondoDelSocio,
   trabajarEnCaja,
   unico,
   venderEnCaja,
@@ -73,7 +74,7 @@ test("turno completo: el admin abre la caja con efectivo inicial, el cajero vend
   await expect(pc.getByRole("button", { name: "Abrir turno" })).toHaveCount(0);
   await expect(pc.getByRole("button", { name: "Cerrar turno" })).toHaveCount(0);
 
-  // --- Admin: abre la caja con efectivo inicial (obligatorio, sale de la caja de cambio)
+  // --- Admin: abre la caja con efectivo inicial (obligatorio, sale del efectivo del socio)
   await ingresarEfectivo(page, "15.000", `Cambio ${sufijo}`);
   await page.goto("/admin/ventas");
   await page.getByRole("banner").getByRole("button", { name: "Abrir turno" }).click();
@@ -82,7 +83,7 @@ test("turno completo: el admin abre la caja con efectivo inicial, el cajero vend
   await expect(apertura.getByText("Ingresá el efectivo inicial.")).toBeVisible();
   await page.keyboard.press("Escape");
   await abrirTurnoComoAdmin(page, { caja, efectivo: "10.000" });
-  await page.goto("/admin/fondos?pestana=efectivo");
+  await irAlFondoDelSocio(page, "efectivo");
   await expect(page.getByRole("row").filter({ hasText: `(${caja})` })).toContainText(
     /−\$\s?10\.000,00/,
   );
@@ -293,8 +294,8 @@ test("turno completo: el admin abre la caja con efectivo inicial, el cajero vend
   await expect(page.getByTestId("diferencia-cierre")).toHaveText(/^Faltan \$\s?500,00$/);
   await expect(page.getByTestId("diferencia-qr")).toHaveText(/^Sobran \$\s?1\.000,00$/);
 
-  // --- Fondos › Efectivo: el cierre entra por lo esperado y el faltante sale aparte
-  await page.goto("/admin/fondos?pestana=efectivo");
+  // --- Fondos › efectivo del socio: el cierre entra por lo esperado y el faltante sale aparte
+  await irAlFondoDelSocio(page, "efectivo");
   const libroCaja = page.getByRole("row").filter({ hasText: caja });
   await expect(libroCaja.filter({ hasText: "Cierre de turno" })).toContainText("35.000,00");
   const faltante = libroCaja.filter({ hasText: "Faltante de caja" });
@@ -303,8 +304,8 @@ test("turno completo: el admin abre la caja con efectivo inicial, el cajero vend
     /se esperaban \$\s?35\.000,00 y se contaron \$\s?34\.500,00/,
   );
 
-  // --- Fondos › Transferencia: el sobrante de QR/Móvil entra aparte (migración 71)
-  await page.goto("/admin/fondos?pestana=transferencia");
+  // --- Fondos › transferencia del socio: el sobrante de QR/Móvil entra aparte (migración 71)
+  await irAlFondoDelSocio(page, "transferencia");
   const sobranteQr = page
     .getByRole("row")
     .filter({ hasText: "Sobrante de QR/Móvil" })
@@ -360,9 +361,9 @@ test("el admin abre una caja desde la barra (sin elegir quién atiende), se qued
   await page.getByRole("option", { name: caja, exact: true }).click();
   await apertura.getByLabel("Efectivo inicial ($)").fill("2.000");
   await apertura.getByRole("button", { name: "Abrir turno" }).click();
-  await expect(page.getByText(new RegExp(`^Turno abierto en “${caja}” con`))).toBeVisible();
-  // Después de abrir no navega
-  await expect(page).toHaveURL("/admin/fondos?pestana=efectivo");
+  await expect(page.getByText(new RegExp(`^Turno abierto en “${caja}” para `))).toBeVisible();
+  // Después de abrir no navega (sigue en el fondo del socio donde se cargó el efectivo)
+  await expect(page).toHaveURL(/\/admin\/fondos\?pestana=efectivo&fondo=\d+$/);
 
   await page.getByRole("banner").getByRole("link", { name: "Ir a la caja" }).click();
   await expect(page).toHaveURL("/caja");

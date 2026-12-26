@@ -8,6 +8,8 @@ import {
   escribirPatente,
   ingresar,
   ingresarEfectivo,
+  irAlFondoDelSocio,
+  SOCIO_SEED,
   trabajarEnCaja,
   unico,
   venderEnCaja,
@@ -101,6 +103,11 @@ test("fondos: dos ventas por transferencia y una mixta, un gasto y un saldo inic
     transferenciaIngresos: await leer(page, "resumen-transferencia-ingresos"),
     transferenciaEgresos: await leer(page, "resumen-transferencia-egresos"),
   };
+  // El fondo del socio del turno (migración 74): ahí entran las ventas por transferencia del turno.
+  await irAlFondoDelSocio(page, "transferencia");
+  const socioAntes = await leer(page, "resumen-transferencia-saldo");
+  await page.goto("/admin/fondos");
+  await expect(page.getByTestId("fondo-elegido")).toHaveText("Fondo general");
   // Sin Crédito/Débito (migración 54): solo efectivo, transferencia y la pestaña informativa Mixto
   await expect(page.getByTestId("resumen-tarjeta-saldo")).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "Crédito/Débito" })).toHaveCount(0);
@@ -175,42 +182,49 @@ test("fondos: dos ventas por transferencia y una mixta, un gasto y un saldo inic
   await saldoInicial.getByRole("button", { name: "Guardar" }).click();
   await expect(page.getByText("Saldo inicial registrado en transferencias.")).toBeVisible();
 
-  // --- Totales: transferencia +20.000 +20.000 (ventas) +50.000 (saldo inicial) −3.000 (gasto). La
-  // mixta no suma todavía: su efectivo queda en el cajón y su QR/Móvil entra con el cierre del turno
-  // (migración 65), los dos al cerrar.
-  await esperarMonto(
-    page,
-    "resumen-transferencia-ingresos",
-    antes.transferenciaIngresos + 20_000 + 20_000 + 50_000,
-  );
+  // --- Fondo general: +50.000 (saldo inicial) −3.000 (gasto del admin sin turno). Las ventas del
+  // turno son del socio (migración 74).
+  await esperarMonto(page, "resumen-transferencia-ingresos", antes.transferenciaIngresos + 50_000);
   await esperarMonto(page, "resumen-transferencia-egresos", antes.transferenciaEgresos + 3_000);
-  await esperarMonto(page, "resumen-transferencia-saldo", antes.transferenciaSaldo + 87_000);
-  await esperarMonto(page, "saldo-transferencia", antes.transferenciaSaldo + 87_000);
-
-  // --- Libro de transferencias: cada movimiento con su signo (la mixta, recién al cerrar)
+  await esperarMonto(page, "resumen-transferencia-saldo", antes.transferenciaSaldo + 47_000);
+  await esperarMonto(page, "saldo-transferencia", antes.transferenciaSaldo + 47_000);
   await expect(page.getByTestId("periodo-libro-transferencia")).toHaveText(
     /^Del \d{2}\/\d{2}\/\d{4} al \d{2}\/\d{2}\/\d{4}$/,
   );
+  const libroGeneral = page.getByRole("region", { name: "Movimientos de Transferencia" });
+  const filaGasto = libroGeneral.getByRole("row").filter({ hasText: notaGasto });
+  await expect(filaGasto).toContainText("Gasto");
+  await expect(filaGasto).toContainText(subcategoria);
+  await expect(filaGasto).toContainText(/−\$\s?3\.000,00/);
+  const filaSaldo = libroGeneral.getByRole("row").filter({ hasText: notaSaldo });
+  await expect(filaSaldo).toContainText("Manual");
+  await expect(filaSaldo).toContainText(/\+\$\s?50\.000,00/);
+  await expect(libroGeneral.getByRole("row").filter({ hasText: patenteTransferencia })).toHaveCount(
+    0,
+  );
+
+  // --- Fondo del socio: las dos ventas por transferencia del turno (+40.000). La mixta no suma
+  // todavía: su efectivo queda en el cajón y su QR/Móvil entra con el cierre del turno.
+  await page
+    .getByTestId("fondos-tabla")
+    .getByRole("button", { name: SOCIO_SEED, exact: true })
+    .click();
+  await expect(page.getByTestId("fondo-elegido")).toHaveText(SOCIO_SEED);
+  await esperarMonto(page, "resumen-transferencia-saldo", socioAntes + 40_000);
   const libro = page.getByRole("region", { name: "Movimientos de Transferencia" });
   const ventaTransferencia = libro.getByRole("row").filter({ hasText: patenteTransferencia });
   await expect(ventaTransferencia).toContainText("Venta por transferencia");
   await expect(ventaTransferencia).toContainText(caja);
   await expect(ventaTransferencia).toContainText(/\+\$\s?20\.000,00/);
   await expect(libro.getByRole("row").filter({ hasText: patenteMixta })).toHaveCount(0);
-  const filaGasto = libro.getByRole("row").filter({ hasText: notaGasto });
-  await expect(filaGasto).toContainText("Gasto");
-  await expect(filaGasto).toContainText(subcategoria);
-  await expect(filaGasto).toContainText(/−\$\s?3\.000,00/);
-  const filaSaldo = libro.getByRole("row").filter({ hasText: notaSaldo });
-  await expect(filaSaldo).toContainText("Manual");
-  await expect(filaSaldo).toContainText(/\+\$\s?50\.000,00/);
   await expect(libro.getByRole("row").filter({ hasText: patenteSegunda })).toContainText(
     /\+\$\s?20\.000,00/,
   );
+  await expect(libro.getByRole("row").filter({ hasText: notaGasto })).toHaveCount(0);
 
   // --- Un retiro mayor al saldo se rechaza con el mensaje de la BD
   await page.getByRole("button", { name: "Retiro" }).click();
-  const retiro = page.getByRole("dialog", { name: "Retiro" });
+  const retiro = page.getByRole("dialog", { name: `Retiro · ${SOCIO_SEED}` });
   await retiro.getByLabel("Monto ($)").fill("9.000.000.000");
   await retiro.getByLabel("Nota").fill(`Retiro imposible ${sufijo}`);
   await retiro.getByRole("button", { name: "Guardar" }).click();
@@ -221,7 +235,30 @@ test("fondos: dos ventas por transferencia y una mixta, un gasto y un saldo inic
     libro.getByRole("row").filter({ hasText: `Retiro imposible ${sufijo}` }),
   ).toHaveCount(0);
 
-  // --- Efectivo: la caja de cambio, con el efectivo inicial del turno
+  // --- Traspaso: el socio pasa $ 1.000 de transferencia al fondo general
+  await page.getByRole("button", { name: "Pasar al fondo general" }).click();
+  const traspaso = page.getByRole("dialog", { name: "Pasar al fondo general · Transferencia" });
+  await traspaso.getByLabel("Monto ($)").fill("1.000");
+  await traspaso.getByLabel("Nota").fill(`Traspaso ${sufijo}`);
+  await traspaso.getByRole("button", { name: "Pasar al fondo general" }).click();
+  await expect(traspaso).toBeHidden();
+  await esperarMonto(page, "resumen-transferencia-saldo", socioAntes + 39_000);
+  await expect(libro.getByRole("row").filter({ hasText: `Traspaso ${sufijo}` })).toContainText(
+    /Pasado al fondo general[\s\S]*−\$\s?1\.000,00/,
+  );
+  await page.getByTestId("fondos-tabla").getByRole("button", { name: "Fondo general" }).click();
+  await expect(page.getByTestId("fondo-elegido")).toHaveText("Fondo general");
+  await esperarMonto(page, "resumen-transferencia-saldo", antes.transferenciaSaldo + 48_000);
+  const recibido = libroGeneral.getByRole("row").filter({ hasText: `Traspaso ${sufijo}` });
+  await expect(recibido).toContainText(`Recibido de ${SOCIO_SEED}`);
+  await expect(recibido).toContainText(/\+\$\s?1\.000,00/);
+  await page
+    .getByTestId("fondos-tabla")
+    .getByRole("button", { name: SOCIO_SEED, exact: true })
+    .click();
+  await expect(page.getByTestId("fondo-elegido")).toHaveText(SOCIO_SEED);
+
+  // --- Efectivo del socio: con el efectivo inicial del turno
   await page.getByRole("tab", { name: "Efectivo" }).click();
   const libroEfectivo = page.getByRole("region", { name: "Movimientos de Efectivo" });
   await expect(libroEfectivo.getByRole("row").filter({ hasText: `(${caja})` })).toContainText(

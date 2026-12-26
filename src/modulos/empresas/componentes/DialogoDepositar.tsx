@@ -1,3 +1,4 @@
+import { nombreFacturaA } from "@/compartido/lib/factura-a";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Campo } from "@/compartido/componentes/Campo";
@@ -52,7 +53,7 @@ export function DialogoDepositar({
         nota: nota.trim() === "" ? null : nota.trim(),
       });
       toast.success(
-        `Factura ${factura.numero ?? `#${String(factura.id)}`} depositada: el cobro quedó en Fondos › Transferencia.`,
+        `${nombreFacturaA(factura.numero, factura.id)} depositada: el cobro quedó en Fondos › Transferencia.`,
       );
       onCerrar();
     } catch (e) {

@@ -22,7 +22,7 @@ reset role;
 select pg_temp.como(:'cajero');
 select throws_ok('select * from cajas_para_turno()', '42501', null,
   'el cajero no consulta las cajas para turno');
-select throws_ok(format('select abrir_turno(%s, 100)', :caja2), '42501', null,
+select throws_ok(format('select abrir_turno(%s, %s, 100)', :caja2, :socio), '42501', null,
   'el cajero no abre turnos (lo hace el admin)');
 select is((select count(*)::int from turnos where caja_id = :caja2), 0, 'y no quedó nada abierto');
 reset role;

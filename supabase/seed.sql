@@ -38,6 +38,9 @@ $$;
 
 insert into public.cajas (nombre) values ('Caja 1'), ('Caja 2');
 
+-- Socio (migración 74): cada caja abierta es de un socio. Sin efectivo: los tests se lo cargan en Fondos.
+insert into public.socios (nombre) values ('Socio 1');
+
 insert into public.categorias_servicio (nombre) values ('Vehicular'), ('Motos');
 
 insert into public.servicios (nombre, categoria_id, precio, requiere_certificado)

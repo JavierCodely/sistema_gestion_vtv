@@ -1,0 +1,16 @@
+{
+  "name": "facturacion-vtv-escritorio",
+  "private": true,
+  "version": "1.0.0",
+  "description": "App de escritorio de Windows (Tauri) de la facturación ARCA del Sistema VTV, con su instalador .exe",
+  "type": "module",
+  "scripts": {
+    "preparar": "node preparar.mjs",
+    "dev": "node preparar.mjs && tauri dev",
+    "instalador": "node preparar.mjs && tauri build",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1"
+  }
+}

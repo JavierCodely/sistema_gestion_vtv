@@ -12,8 +12,9 @@
 --     borran desde SQL) y las alertas de esas ventas.
 --   - TODOS los turnos (abiertos y cerrados). Los gastos que estaban en un turno se conservan, sin
 --     turno (siguen con su caja).
---   - Fondos en $ 0: se vacía el libro de la caja de cambio (saldo $ 0) y los movimientos manuales de
---     transferencia. Los gastos y compras pagados por transferencia se conservan y
+--   - Fondos en $ 0: se vacía el libro de la caja de cambio (saldo $ 0), el efectivo de cada socio
+--     (los socios se conservan), los movimientos manuales de transferencia y los traspasos con los
+--     socios (migración 74). Los gastos y compras pagados por transferencia se conservan y
 --     restan de esa cuenta: si quedan, se agrega un "Ajuste a $ 0" (ingreso) que la deja en cero.
 --
 -- NO cambia:
@@ -61,7 +62,7 @@ begin
   -- Nadie vende, gasta, abre/cierra turnos ni mueve Fondos mientras tanto.
   lock table public.ventas, public.venta_pagos, public.turnos, public.gastos, public.facturacion_emisiones,
     public.movimientos_efectivo, public.movimientos_fondos, public.movimientos_certificado,
-    public.caja_efectivo, public.cuentas_fondos, public.facturas_a
+    public.caja_efectivo, public.cuentas_fondos, public.facturas_a, public.socios, public.traspasos_fondos
     in share row exclusive mode;
 
   -- Facturación: las ventas dejan de apuntar a sus emisiones y se borran las emisiones (las NC
@@ -91,8 +92,10 @@ begin
 
   -- Fondos › Efectivo (caja de cambio): libro vacío y saldo $ 0. Incluye lo que referencia a ventas
   -- (ventas con fecha pasada en efectivo) y a turnos (apertura y cierre).
+  -- También el efectivo de cada socio (migración 74).
   delete from public.movimientos_efectivo where id is not null;
   update public.caja_efectivo set saldo = 0, actualizado_en = now() where id = 1;
+  update public.socios set saldo_efectivo = 0 where id is not null;
 
   -- Ventas: el cobro (dispara el control diferido de pagos, que ignora las ventas que ya no
   -- existen), los impuestos (on delete cascade) y las ventas.
@@ -108,8 +111,10 @@ begin
   delete from public.turnos where id is not null;
   get diagnostics v_turnos = row_count;
 
-  -- Fondos › Transferencia: sin movimientos manuales.
+  -- Fondos › Transferencia: sin movimientos manuales ni traspasos con los socios (migración 74). Los
+  -- socios se conservan, con sus fondos en $ 0.
   delete from public.movimientos_fondos where id is not null;
+  delete from public.traspasos_fondos where id is not null;
 
   -- Lo que queda en transferencia son los gastos y compras pagados así (sin anular; un anulado se
   -- compensa con su reverso), igual que calcula `v_movimientos_fondos`.

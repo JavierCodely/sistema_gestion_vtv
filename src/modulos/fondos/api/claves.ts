@@ -10,8 +10,11 @@ export const claveFondos = ["fondos"] as const;
 
 export const clavesFondos = {
   resumen: ({ desde, hasta }: RangoFechas) => [...claveFondos, "resumen", desde, hasta] as const,
-  libro: (cuenta: Enums["cuenta_fondos"], { desde, hasta }: RangoFechas) =>
-    [...claveFondos, "libro", cuenta, desde, hasta] as const,
+  /** El libro de una cuenta de un fondo (`null` = el general; si no, el id del socio). */
+  libro: (cuenta: Enums["cuenta_fondos"], fondo: number | null, { desde, hasta }: RangoFechas) =>
+    [...claveFondos, "libro", cuenta, fondo ?? "general", desde, hasta] as const,
+  resumenGastosSocios: ({ desde, hasta }: RangoFechas) =>
+    [...claveFondos, "gastos-socios", desde, hasta] as const,
   resumenMixtas: ({ desde, hasta }: RangoFechas) =>
     [...claveFondos, "mixtas", "resumen", desde, hasta] as const,
   mixtas: ({ desde, hasta }: RangoFechas) =>

@@ -24,6 +24,14 @@ function estadoGasto(gasto: Gasto): string | null {
 }
 
 /** Datos del gasto para la ventana del texto completo (nota o motivo largos). */
+/**
+ * De qué fondo es el gasto (migración 74): el socio del turno; sin turno (el admin, las compras) o de
+ * un turno anterior a los socios, el fondo general.
+ */
+function socioDelGasto(gasto: Gasto): string {
+  return gasto.socio_nombre ?? "Fondo general";
+}
+
 function detallesGasto(gasto: Gasto, conUsuario: boolean, completo: boolean): DetalleTexto[] {
   const estado = estadoGasto(gasto);
   return [
@@ -34,7 +42,12 @@ function detallesGasto(gasto: Gasto, conUsuario: boolean, completo: boolean): De
     },
     { etiqueta: "Pagado con", valor: nombreFuente(gasto.medio) },
     ...(conUsuario ? [{ etiqueta: "Cargó", valor: gasto.usuario_nombre ?? "—" }] : []),
-    ...(completo ? [{ etiqueta: "Caja", valor: gasto.caja_nombre ?? "—" }] : []),
+    ...(completo
+      ? [
+          { etiqueta: "Caja", valor: gasto.caja_nombre ?? "—" },
+          { etiqueta: "Socio", valor: socioDelGasto(gasto) },
+        ]
+      : []),
     { etiqueta: "Monto", valor: formatearMoneda(Math.abs(gasto.monto ?? 0)) },
     ...(estado ? [{ etiqueta: "Estado", valor: estado }] : []),
     ...(gasto.anulada && gasto.motivo_anulacion
@@ -77,6 +90,7 @@ export function TablaGastos({
             <TableHead>Pagado con</TableHead>
             {conUsuario && <TableHead>Cargó</TableHead>}
             {completo && <TableHead>Caja</TableHead>}
+            {completo && <TableHead>Socio</TableHead>}
             <TableHead className="text-right">Monto</TableHead>
             <TableHead>Estado</TableHead>
             {acciones && <TableHead className="text-right">Acciones</TableHead>}
@@ -118,6 +132,11 @@ export function TablaGastos({
                 {completo && (
                   <TableCell data-label="Caja" className={tachado}>
                     {gasto.caja_nombre ?? "—"}
+                  </TableCell>
+                )}
+                {completo && (
+                  <TableCell data-label="Socio" className={tachado}>
+                    {socioDelGasto(gasto)}
                   </TableCell>
                 )}
                 <TableCell data-label="Monto" className={cn("text-right tabular-nums", tachado)}>

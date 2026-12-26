@@ -47,9 +47,9 @@ test("sin cambiar la contraseña no hace nada", () => {
   assert.throws(() => correr(`${"a".repeat(32)}!`), /Poné en v_clave/, "sin símbolos");
 });
 
-test("con una contraseña válida habilita el login, sin privilegios de más y con las 25 RPC", () => {
+test("con una contraseña válida habilita el login, sin privilegios de más y con las 26 RPC", () => {
   const salida = correr("Abc123".repeat(6));
-  assert.match(salida, /^t\|f\|25$/m, salida);
+  assert.match(salida, /^t\|f\|26$/m, salida);
 });
 
 test("en local la app entra con la cadena documentada y solo usa las RPC", () => {

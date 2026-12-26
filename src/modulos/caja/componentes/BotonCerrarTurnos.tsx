@@ -38,7 +38,7 @@ export function BotonCerrarTurnos() {
       {abierto && turnos.data && (
         <DialogoCerrarTurno
           turnos={turnos.data}
-          descripcion="Elegí el turno. Después de cerrarlo nadie va a poder registrar más ventas en esa caja y su efectivo vuelve a la caja de cambio."
+          descripcion="Elegí el turno. Después de cerrarlo nadie va a poder registrar más ventas en esa caja y su efectivo vuelve al efectivo del socio del turno."
           onCerrar={() => {
             setAbierto(false);
           }}

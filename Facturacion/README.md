@@ -84,8 +84,13 @@ nada del SDK ni de ARCA:
    Inscripto lo avisa (un monotributista o exento emite Factura C, que este programa no hace).
 5. **Factura de prueba**: en homologación, una Factura B de $ 121 con su CAE; después, "Ir a facturar".
 
-Para producción: Configuración → Modo de trabajo → Pasar a PRODUCCIÓN y repetir el asistente con el
-certificado de producción. El tutorial largo (📘) sigue disponible para el detalle con imágenes.
+Para producción: guía paso a paso en [`PRODUCCION.md`](PRODUCCION.md) (base en la nube, PC de la
+planta, certificado y punto de venta en ARCA, pase a producción y primera factura real). El tutorial
+largo (📘) sigue disponible para el detalle con imágenes.
+
+**App de escritorio de Windows** (instalador `.exe`, ventana propia, impresión integrada sin el
+agente aparte y pantalla de primera configuración del `.env`): [`escritorio/LEEME.md`](escritorio/LEEME.md)
+(`cd escritorio && npm install && npm run instalador`).
 
 | Comando | Qué hace |
 |---|---|
@@ -133,7 +138,9 @@ Generar la clave, descargarla, subir el certificado y cambiar el ambiente quedan
 | `GET /api/log/vivo` | — (solo admin) | `text/event-stream`: una línea `data: {json}` por evento desde que se abre (nada de antes, nada guardado; `: latido` cada 20 s). Evento: `{ id, hora, tipo: "inicio"\|"arca"\|"api"\|"servidor", nivel: "info"\|"error", titulo, … }`; `arca` suma `operacion, ambiente, cuit, origen, usuario, emision_id, duracion_ms, pedido, respuesta, error` (`pedido`/`respuesta` = `{ texto, cortado }`, sin PEM, token ni sign); `api` suma `ruta, status, duracion_ms, usuario, mensaje` |
 | `POST /api/conexion/probar` | — (solo admin; 409 sin CUIT o sin certificado vigente del CUIT) | `{ ambiente, autenticacion: { ok, detalle, solucion? }, puntos_venta: [{ nro, tipo, habilitado, motivo }], punto_sugerido, aviso_puntos, emisor: { razon_social, domicilio, condicion_iva_id, condicion_iva } \| null, aviso_emisor }` (solo lee ARCA; no guarda nada) |
 | `GET /api/vendedores` | — | `[{ id, nombre }]` |
-| `GET /api/ventas` | `?estado=sin_facturar\|facturadas\|nc_pendiente&desde=AAAA-MM-DD&hasta=&vendedor=&cursor=` | `{ ventas: [Venta], siguiente: cursor \| null }` |
+| `GET /api/ventas` | `?estado=sin_facturar\|facturadas\|nc_pendiente&desde=AAAA-MM-DD&hasta=&vendedor=&empresa=&cursor=` | `{ ventas: [Venta], siguiente: cursor \| null }` (cada venta trae `empresa` y `factura_a`: `{ id, numero, depositada }` o null) |
+| `GET /api/empresas` | `?buscar=` | `{ empresas: [Empresa] }`: `{ id, razon_social, cuit, activa, cliente_id, sin_facturar: { cantidad, total }, pendientes: { cantidad, total }, facturas_cantidad, ultima_venta, facturas: null }` (migración 73) |
+| `GET /api/empresas/:id` | — | `Empresa` con `facturas`: `[{ id, numero, fecha, total, pendiente, cantidad_ventas, estado, depositada_en, emitida_en_arca, homologacion }]` (404 si no existe) |
 | `POST /api/ventas/total` | `{ venta_ids }` | `{ cantidad, total, neto, iva }` |
 | `GET /api/clientes` | `?buscar=&cursor=` | `{ clientes: [Cliente], siguiente }` |
 | `POST /api/clientes` · `PUT /api/clientes/:id` | `{ nombre, doc_tipo: 80\|96, doc_nro, condicion_iva_id, domicilio, email }` | `Cliente` |
@@ -148,7 +155,9 @@ Generar la clave, descargarla, subir el certificado y cambiar el ambiente quedan
 | `GET /api/tutorial` · `PUT /api/tutorial` | `{ paso, hechos, terminado }` | el progreso |
 | `GET /api/errores-arca` | — | `[{ codigo, titulo, explicacion, solucion }]` (tabla de errores comunes) |
 
-- `Venta = { id, fecha, creado_en, precio, servicio_nombre, patente, vendedor_id, vendedor_nombre, caja_nombre, medio, anulada, anulada_en, anulada_motivo, factura: null | Comprobante, nc: null | Comprobante, emision_en_curso: null | { id, estado } }` con
+- `Venta = { id, fecha, creado_en, precio, servicio_nombre, patente, vendedor_id, vendedor_nombre, caja_nombre, medio, anulada, anulada_en, anulada_motivo, factura: null | Comprobante, nc: null | Comprobante, emision_en_curso: null | { id, estado }, cliente_transferencia: null | "consumidor_final" | "empresa", empresa: null | { id, razon_social, cuit, cliente_id } }` con
+  `empresa` = la empresa de una transferencia (la que eligió o creó el cajero; migración 72) y
+  `cliente_id` = el cliente de facturación activo con ese CUIT, o `null` si todavía no está cargada, y
   `Comprobante = { tipo (código 1/6/3/8), clase ("A"|"B"), pto_vta, numero, numero_formateado, cae, cae_vto, fecha, neto, iva, emision_id }`.
 - `Emision = { id, tipo ("factura"|"nota_credito"), clase, cbte_tipo, estado, ambiente, cuit_emisor, pto_vta, numero, numero_formateado, fecha, total, neto, iva, cae, cae_vto, receptor: { doc_tipo, doc_nro, nombre, condicion_iva_id, condicion_iva, domicilio }, cliente_id, venta_ids, asociada_id, prueba, mensaje, errores, observaciones, explicacion, intentos, usuario_nombre, creado_en, actualizado_en }`
   (`errores`/`observaciones` = `[{ code, msg }]` tal cual ARCA; `explicacion` = texto simple de `server/arca/errores.js` cuando hubo error o mensaje, si no `null`).
@@ -222,13 +231,20 @@ distinguen en la constancia. Si ARCA falla o no encuentra el CUIT: 409 y se carg
   Verificar → Errores comunes, `GET /api/errores-arca`).
 
 ## Pantalla y teclado
-En la compu la app ocupa justo la ventana, sin scroll de página: las listas se desplazan en su
-propio recuadro (con el encabezado fijo), en Ventas el panel "Facturar" y su botón quedan siempre a
-la vista, y Configuración y Verificar están en pestañas. En el celular sigue el scroll normal.
+La app es **siempre en modo oscuro** (decisión 2026-12-23; `color-scheme: dark`, también en los
+campos nativos). El ticket impreso no cambia: tiene sus propios estilos (`ticket.js`) y sale en
+blanco, y el logo y las ilustraciones del tutorial se muestran sobre blanco.
+
+En la compu la app ocupa justo la ventana, sin scroll de página: el menú es una **columna fija a la
+izquierda** (marca, modo homologación/producción, pantallas con íconos, Tutorial y el usuario abajo),
+las listas se desplazan en su propio recuadro (con el encabezado fijo), en Ventas el panel "Facturar"
+y su botón quedan siempre a la vista, y Configuración y Verificar están en pestañas. En el celular el
+menú va arriba (se desplaza de costado) y sigue el scroll normal. Todo es CSS (`public/estilos.css`):
+los íconos del menú salen de `data-ruta`, sin cambiar el HTML de las pantallas.
 
 | Teclas | Qué hacen |
 |---|---|
-| **Alt+1 … Alt+8** | Ir a cada pantalla del menú, en orden (Ventas, Clientes, Historial, …) |
+| **Alt+1 … Alt+9** | Ir a cada pantalla del menú, en orden (Ventas, Empresas, Clientes, Historial, …) |
 | **← / →** | Moverse por el menú, por las pestañas y por "Comprobantes / Ventas facturadas" |
 | **↑ / ↓** | Fila anterior o siguiente de cualquier lista o tabla (Tab entra a la lista en una sola fila) |
 | **Inicio / Fin**, **RePág / AvPág** | Primera o última fila; de a 10 filas |
@@ -251,7 +267,8 @@ texto), pausa, limpiar y "Copiar" para mandar a soporte. Los secretos (PEM, toke
 antes de salir del servidor.
 
 ## Agente de impresión (opción B)
-`print-agent/` (ver `print-agent/README.md`): `npm install` y `npm start` en esa carpeta; para que arranque
+En la **app de escritorio** el agente va integrado (lo arranca `server/escritorio.js` en el mismo
+proceso, en el 9100 y solo para la app): no hace falta instalarlo. Fuera de ella, `print-agent/` (ver `print-agent/README.md`): `npm install` y `npm start` en esa carpeta; para que arranque
 con Windows, ejecutar **`print-agent/instalar-inicio-windows.ps1`** (clic derecho → "Ejecutar con
 PowerShell"), que crea el acceso directo "Agente de impresion VTV" en la carpeta Inicio. Para
 conectar la impresora: Configuración → Impresora → Opción B → **"Buscar impresoras"** (lista las de

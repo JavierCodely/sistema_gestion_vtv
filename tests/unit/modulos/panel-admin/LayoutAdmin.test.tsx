@@ -41,6 +41,9 @@ beforeEach(() => {
   reiniciarSupabaseFalso();
   vi.mocked(toast.success).mockClear();
   turnosAbiertos([]);
+  responder("socios", "select", {
+    data: [{ id: 7, nombre: "Ana Pérez", activo: true, saldo_efectivo: 100000 }],
+  });
   responderRpc("cajas_para_turno", {
     data: [
       { id: 1, nombre: "Caja 1", ocupada: false, turno_id: null, abierto_en: null },
@@ -140,7 +143,11 @@ describe("barra fija del admin", () => {
     await userEvent.type(within(dialogo).getByLabelText("Efectivo inicial ($)"), "10.000");
     await userEvent.click(within(dialogo).getByRole("button", { name: "Abrir turno" }));
     await waitFor(() => {
-      expect(argumentosRpc("abrir_turno")).toEqual({ p_caja_id: 1, p_efectivo_inicial: 10000 });
+      expect(argumentosRpc("abrir_turno")).toEqual({
+        p_caja_id: 1,
+        p_socio_id: 7,
+        p_efectivo_inicial: 10000,
+      });
     });
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

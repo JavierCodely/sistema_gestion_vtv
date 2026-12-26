@@ -17,7 +17,7 @@ import {
   TableRow,
 } from "@/compartido/ui/table";
 import { useLibroFondos, type MovimientoFondos } from "../api/consultas";
-import { esReverso, NOMBRE_CUENTA, nombreOrigen, type Cuenta } from "../lib/fondos";
+import { esReverso, NOMBRE_CUENTA, nombreOrigen, type Cuenta, type Fondo } from "../lib/fondos";
 import { DialogoDetalleMovimiento } from "./DialogoDetalleMovimiento";
 import { MontoConSigno } from "./MontoConSigno";
 
@@ -40,12 +40,22 @@ function detallesMovimiento(m: MovimientoFondos): DetalleTexto[] {
 /**
  * Libro de una cuenta en el rango elegido (`v_movimientos_fondos`), del más nuevo al más viejo, con
  * "Ver más". Ingresos en verde, egresos en rojo; los reversos de anulaciones y las ventas mixtas se
- * marcan. En efectivo muestra además el saldo de la caja de cambio después de cada movimiento.
+ * marcan. En efectivo muestra además el saldo del fondo (la caja de cambio en el general, el efectivo
+ * del socio en el suyo) después de cada movimiento.
  * En Transferencia cada fila se abre (clic en cualquier parte o el botón "Ver") y muestra de qué es:
  * las ventas QR de un cierre, la factura A y las ventas de un depósito, o la venta.
  */
-export function LibroCuenta({ cuenta, rango }: { cuenta: Cuenta; rango: RangoFechas }) {
-  const libro = useLibroFondos(cuenta, rango);
+export function LibroCuenta({
+  cuenta,
+  fondo,
+  rango,
+}: {
+  cuenta: Cuenta;
+  /** `null` = el fondo general; si no, el socio (migración 74). */
+  fondo: Fondo;
+  rango: RangoFechas;
+}) {
+  const libro = useLibroFondos(cuenta, fondo, rango);
   const conSaldo = cuenta === "efectivo";
   const conDetalle = cuenta === "transferencia";
   const [abierto, setAbierto] = useState<MovimientoFondos | null>(null);

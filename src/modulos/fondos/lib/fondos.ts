@@ -3,6 +3,28 @@ import type { Enums } from "@/compartido/tipos";
 export type Cuenta = Enums["cuenta_fondos"];
 export type TipoMovimientoManual = Enums["tipo_mov_fondos"];
 
+/**
+ * Un fondo de Fondos (migración 74): `null` = el **fondo general** (la caja de cambio y la cuenta
+ * transferencia de siempre); si no, el id del socio.
+ */
+export type Fondo = number | null;
+
+/** Parámetro de la URL con el fondo elegido (`/admin/fondos?fondo=3`; sin él, el general). */
+export const PARAMETRO_FONDO = "fondo";
+export const NOMBRE_FONDO_GENERAL = "Fondo general";
+
+/** El fondo de la URL: un id de socio válido; cualquier otra cosa (o nada) es el general. */
+export function fondoDeParametro(valor: string | null): Fondo {
+  if (valor === null || !/^[1-9][0-9]*$/.test(valor)) return null;
+  const id = Number(valor);
+  return Number.isSafeInteger(id) ? id : null;
+}
+
+/** El valor de la URL (y del selector) de un fondo. */
+export function parametroDeFondo(fondo: Fondo): string {
+  return fondo === null ? "general" : String(fondo);
+}
+
 /** Orden de las cuentas en pantalla (la tarjeta se quitó en la migración 54). */
 export const CUENTAS: readonly Cuenta[] = ["efectivo", "transferencia"];
 
@@ -23,8 +45,19 @@ export function nombreMovimiento(cuenta: Cuenta, tipo: TipoMovimientoManual): st
   return tipo === "ingreso" ? "Ingreso" : "Retiro";
 }
 
-export function descripcionMovimiento(cuenta: Cuenta, tipo: TipoMovimientoManual): string {
-  const donde = NOMBRE_CUENTA_FRASE[cuenta];
+/** "la caja de cambio" / "transferencias" (general) o "el efectivo de Ana" / "las transferencias de Ana". */
+export function fraseCuenta(cuenta: Cuenta, nombreSocio: string | null = null): string {
+  if (nombreSocio === null) return NOMBRE_CUENTA_FRASE[cuenta];
+  return `${cuenta === "efectivo" ? "el efectivo" : "las transferencias"} de ${nombreSocio}`;
+}
+
+/** `nombreSocio` null: una cuenta del fondo general. */
+export function descripcionMovimiento(
+  cuenta: Cuenta,
+  tipo: TipoMovimientoManual,
+  nombreSocio: string | null = null,
+): string {
+  const donde = fraseCuenta(cuenta, nombreSocio);
   if (tipo === "fondo_inicial") return `Dinero con el que arranca ${donde}.`;
   if (tipo === "ingreso") return `Dinero que se agrega a ${donde}.`;
   return `Dinero que se saca de ${donde} (no puede quedar en negativo).`;
@@ -46,6 +79,8 @@ const ORIGENES = {
   /** Conteo al cerrar un turno que no cuadró (migración 58): egreso / ingreso aparte del cierre. */
   faltante_cierre: "Faltante de caja",
   sobrante_cierre: "Sobrante de caja",
+  /** Entre el fondo de un socio y el general (migración 74): una fila en cada fondo. */
+  traspaso: "Traspaso",
 } as const;
 
 export type Origen = keyof typeof ORIGENES;
@@ -70,4 +105,12 @@ export function nombreOrigen(origen: string, clave = ""): string {
 /** Reverso de una anulación (venta o gasto anulados, compra corregida): se marca en el libro. */
 export function esReverso(origen: string): boolean {
   return origen === "venta_anulada" || origen === "gasto_anulado" || origen === "compra_anulada";
+}
+
+export type SentidoTraspaso = "enviar" | "recibir";
+
+/** Título del botón y del diálogo de traspaso (migración 74): desde un socio o desde el fondo general. */
+export function tituloTraspaso(fondo: Fondo, sentido: SentidoTraspaso): string {
+  if (fondo === null) return sentido === "enviar" ? "Pasar a un socio" : "Recibir de un socio";
+  return sentido === "enviar" ? "Pasar al fondo general" : "Recibir del fondo general";
 }

@@ -5,6 +5,7 @@ import {
   ChartColumn,
   ClipboardList,
   FileText,
+  Handshake,
   Landmark,
   LayoutDashboard,
   Menu,
@@ -55,6 +56,7 @@ const MENU_ADMIN: ItemMenu[] = [
   { a: "/admin/certificados", texto: "Certificados", icono: FileText },
   { a: "/admin/gastos", texto: "Gastos", icono: Wallet },
   { a: "/admin/fondos", texto: "Fondos", icono: Landmark },
+  { a: "/admin/socios", texto: "Socios", icono: Handshake },
   { a: "/admin/facturas-a", texto: "Facturas A", icono: Building2 },
 ];
 

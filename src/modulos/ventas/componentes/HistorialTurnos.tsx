@@ -109,6 +109,11 @@ function TablaTurnos({ rango }: { rango: RangoFechas }) {
                       >
                         {t.caja_nombre}
                       </Link>
+                      {t.socio_nombre && (
+                        <span className="block text-xs font-normal text-muted-foreground">
+                          {t.socio_nombre}
+                        </span>
+                      )}
                     </TableCell>
                     <TableCell data-label="Apertura" className="whitespace-nowrap">
                       {formatearFechaHora(t.abierto_en)}

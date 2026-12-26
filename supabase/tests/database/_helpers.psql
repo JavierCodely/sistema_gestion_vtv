@@ -28,9 +28,10 @@ begin
 end;
 $$;
 
--- Abre el turno de una caja como lo hace el admin (migraciones 27 y 33): pone en la caja general el
--- efectivo inicial (ingreso) y lo asigna al turno, así el saldo general queda igual. El turno es de la
--- caja (sin usuario); termina actuando como p_usuario, que es quien va a trabajar en ella.
+-- Abre el turno de una caja como lo hace el admin (migraciones 27, 33 y 74): el turno es del socio
+-- "Socio Test" (lo crea si no existe); le pone el efectivo inicial (ingreso en su fondo) y lo asigna
+-- al turno, así su saldo queda igual. El turno es de la caja (sin usuario); termina actuando como
+-- p_usuario, que es quien va a trabajar en ella.
 -- Devuelve el id del turno (las ventas y gastos del turno lo reciben como p_turno_id).
 create function pg_temp.abrir_turno_para(p_admin uuid, p_usuario uuid, p_caja bigint,
                                          p_efectivo numeric default 100)
@@ -38,13 +39,19 @@ returns bigint
 language plpgsql
 as $$
 declare
-  v_id bigint;
+  v_id    bigint;
+  v_socio bigint;
 begin
   -- Solo los claims del admin (sin cambiar de rol): las RPC leen auth.uid() de ahí.
   perform set_config('request.jwt.claims',
     json_build_object('sub', p_admin::text, 'role', 'authenticated')::text, true);
-  perform public.movimiento_efectivo('ingreso', p_efectivo, 'Efectivo para el turno de prueba');
-  select (public.abrir_turno(p_caja, p_efectivo)).id into v_id;
+  select id into v_socio from public.socios where nombre = 'Socio Test';
+  if v_socio is null then
+    insert into public.socios (nombre) values ('Socio Test') returning id into v_socio;
+  end if;
+  perform public.movimiento_fondos('efectivo', 'ingreso', p_efectivo, 'Efectivo para el turno de prueba',
+                                   v_socio);
+  select (public.abrir_turno(p_caja, v_socio, p_efectivo)).id into v_id;
   perform pg_temp.como(p_usuario);
   return v_id;
 end;
@@ -61,10 +68,11 @@ begin
 end;
 $$;
 
--- Escenario base: admin, cajero, caja, categoría y servicio con certificado.
--- Devuelve los ids para usar con \gset.
+-- Escenario base: admin, cajero, caja, categoría, servicio con certificado y el socio "Socio Test"
+-- (migración 74: todo turno es de un socio). Devuelve los ids para usar con \gset.
 create function pg_temp.escenario()
-returns table (admin uuid, cajero uuid, caja bigint, caja2 bigint, categoria bigint, servicio bigint)
+returns table (admin uuid, cajero uuid, caja bigint, caja2 bigint, categoria bigint, servicio bigint,
+               socio bigint)
 language plpgsql
 as $$
 begin
@@ -75,6 +83,7 @@ begin
   insert into public.categorias_servicio (nombre) values ('Categoría Test') returning id into categoria;
   insert into public.servicios (nombre, categoria_id, precio, requiere_certificado)
     values ('Servicio Test', categoria, 20000, true) returning id into servicio;
+  insert into public.socios (nombre) values ('Socio Test') returning id into socio;
   -- Aislar de los datos del seed: ningún certificado activo previo.
   update public.certificados set activo = false;
   return next;

@@ -203,31 +203,16 @@ npx supabase functions deploy admin-usuarios
 
 > En una base ya instalada **nunca** se vuelve a correr `01_esquema_completo.sql`.
 
-**Estado de la nube (`gestion_vtv`), verificado el 2026-11-30** (solo lectura: funciones con su cuerpo y
-permisos, columnas, restricciones, índices, vistas, enums, triggers, políticas, grants y Realtime,
-comparados contra una base local con las 55 migraciones):
+**Estado de la nube (`gestion_vtv`), 2026-12-26**: migraciones **001–074 aplicadas y registradas** en el
+historial (las 059–074 con `npx supabase db push`; `migration list --linked` no muestra ninguna pendiente).
+Comprobado después del push: `socios`, `traspasos_fondos`, `abrir_turno(caja, socio, efectivo)`,
+`facturas_a.emision_id`, `_facturacion_empresas` y las 26 funciones del rol `facturacion_app`.
 
-| Qué | Estado |
-|---|---|
-| Migraciones 001–055 | Todas aplicadas: el esquema coincide con el repo |
-| Migración 056 (`efectivo_inicial_de_turno`, posterior a esa verificación) | **Falta aplicarla**, antes de publicar el frontend que la usa |
-| Migración 057 (`conteo_cierre_turno`) | **Falta aplicarla**. Borra la firma vieja de `cerrar_turno`: aplicarla y publicar el frontend nuevo **juntos** (con el frontend viejo, "Cerrar turno" falla hasta publicar el nuevo) |
-| Migración 058 (`faltante_sobrante_caja`) | **Falta aplicarla**, después de la 057 (va con el mismo deploy) |
-| Migraciones 059 (`quitar_arca_antigua`), 060 (`facturacion_ventas`), 061 (`facturacion_correcciones`), 062 (`facturacion_rol_propio`) y 063 (`facturacion_rol_tiempo_maximo`) | **Faltan aplicarlas**, en ese orden y después de la 056–058 (copias para el SQL Editor y pasos en `Facturacion/sql/LEEME.md`). La 059 borra la facturación vieja: borrar también la Edge Function `arca` de la nube. Después de la 062, ponerle la contraseña al rol de la app con `supabase/produccion/61_rol_facturacion.sql` y volver a publicar `admin-usuarios` (`puede_facturar`) |
-| Historial de migraciones | Registradas solo 001–028. Las aplicadas desde el SQL Editor (029 en adelante) **no están registradas** |
-| Edge Functions `admin-usuarios` y `arca` | Publicadas e idénticas al repo a esa fecha. La `arca` se quitó del repo (2026-12-09, migración 59): borrarla de la nube al aplicar la 59 |
-
-La única otra diferencia es esperada: en la nube `service_role` no tiene EXECUTE por defecto sobre las
-funciones (el local sí); las RPC `_facturacion_*` de la app `Facturacion/` lo tienen explícito para su rol
-`facturacion_app` (migración 62; la service_role ya no las ejecuta).
-
-Falta solo registrar el historial. **No correr `db push` antes**: intentaría repetir de la 029 en adelante.
-Este comando solo anota las versiones, no vuelve a ejecutar nada:
-
-```bash
-npx supabase migration repair --linked --status applied 20261121000029 20261122000030 20261122000031 20261122000032 20261122000033 20261122000034 20261123000035 20261123000036 20261123000037 20261123000038 20261123000039 20261123000040 20261123000041 20261123000042 20261124000043 20261124000044 20261124000045 20261124000046 20261124000047 20261124000048 20261125000049 20261125000050 20261125000051 20261127000052 20261127000053 20261127000054 20261127000055
-npx supabase migration list --linked     # no debe faltar ninguna
-```
+- **Socios (migración 74)**: la nube no tiene socios. Antes de abrir una caja, crear al menos uno en
+  `/admin/socios` y cargarle efectivo en Fondos (el efectivo inicial sale del socio). La 74 cambia la firma
+  de `abrir_turno`: con el frontend anterior "Abrir turno" falla hasta publicar el nuevo.
+- La única diferencia esperada con el local: en la nube `service_role` no tiene EXECUTE por defecto sobre
+  las funciones; las `_facturacion_*` lo tienen explícito para el rol `facturacion_app`.
 
 > Si alguna vez se aplica una migración desde el SQL Editor, hay que registrarla después con
 > `npx supabase migration repair --linked --status applied <versión>`: el SQL Editor no escribe el

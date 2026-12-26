@@ -20,9 +20,10 @@ import { useMovimientoFondos } from "../api/consultas";
 import { useMovimientoEfectivo } from "../api/efectivo";
 import {
   descripcionMovimiento,
-  NOMBRE_CUENTA_FRASE,
+  fraseCuenta,
   nombreMovimiento,
   type Cuenta,
+  type Fondo,
   type TipoMovimientoManual,
 } from "../lib/fondos";
 import {
@@ -33,18 +34,24 @@ import {
 import { useEnvioUnico } from "@/compartido/lib/envio-unico";
 
 /**
- * Movimiento manual de una cuenta de Fondos (fondo/saldo inicial, ingreso o retiro). En efectivo usa
- * `movimiento_efectivo` (devuelve el saldo, que se muestra al confirmar); en transferencia y
- * `movimiento_fondos`. Los errores de la BD (ej. "No alcanza el saldo…") se muestran
- * en el diálogo.
+ * Movimiento manual de una cuenta de un fondo (fondo/saldo inicial, ingreso o retiro). En el efectivo
+ * del fondo general usa `movimiento_efectivo` (devuelve el saldo de la caja de cambio, que se muestra
+ * al confirmar); en el resto, `movimiento_fondos` con el socio (migración 74). Los errores de la BD
+ * (ej. "No alcanza el saldo…") se muestran en el diálogo.
  */
 export function DialogoMovimientoFondos({
   cuenta,
   tipo,
+  fondo,
+  nombreSocio,
   onCerrar,
 }: {
   cuenta: Cuenta;
   tipo: TipoMovimientoManual;
+  /** `null` = el fondo general. */
+  fondo: Fondo;
+  /** Nombre del socio del fondo (`null` en el general). */
+  nombreSocio: string | null;
   onCerrar: () => void;
 }) {
   const moverEfectivo = useMovimientoEfectivo();
@@ -53,7 +60,10 @@ export function DialogoMovimientoFondos({
   const [formulario, setFormulario] = useState<FormularioMovimiento>({ monto: "", nota: "" });
   const [errores, setErrores] = useState<ErroresMovimiento>({});
   const [errorServidor, setErrorServidor] = useState<string | null>(null);
-  const titulo = nombreMovimiento(cuenta, tipo);
+  const titulo =
+    nombreSocio === null
+      ? nombreMovimiento(cuenta, tipo)
+      : `${nombreMovimiento(cuenta, tipo)} · ${nombreSocio}`;
 
   const unaVez = useEnvioUnico();
 
@@ -64,14 +74,16 @@ export function DialogoMovimientoFondos({
     if (!resultado.datos) return;
     setErrorServidor(null);
     try {
-      if (cuenta === "efectivo") {
+      if (cuenta === "efectivo" && fondo === null) {
         const movimiento = await moverEfectivo.mutateAsync({ tipo, ...resultado.datos });
         toast.success(
           `${titulo} registrado. Saldo: ${formatearMoneda(movimiento.saldo_resultante)}`,
         );
       } else {
-        await moverFondos.mutateAsync({ cuenta, tipo, ...resultado.datos });
-        toast.success(`${titulo} registrado en ${NOMBRE_CUENTA_FRASE[cuenta]}.`);
+        await moverFondos.mutateAsync({ cuenta, tipo, fondo, ...resultado.datos });
+        toast.success(
+          `${nombreMovimiento(cuenta, tipo)} registrado en ${fraseCuenta(cuenta, nombreSocio)}.`,
+        );
       }
       onCerrar();
     } catch (e) {
@@ -90,7 +102,7 @@ export function DialogoMovimientoFondos({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{titulo}</DialogTitle>
-          <DialogDescription>{descripcionMovimiento(cuenta, tipo)}</DialogDescription>
+          <DialogDescription>{descripcionMovimiento(cuenta, tipo, nombreSocio)}</DialogDescription>
         </DialogHeader>
         <form
           className="flex flex-col gap-4"

@@ -3,15 +3,39 @@ import { siguienteCursor, siguienteCursorDe, TAMANO_PAGINA } from "@/compartido/
 import type { RangoFechas } from "@/compartido/lib/rango-fechas";
 import { supabase } from "@/compartido/lib/supabase";
 import type { Database, Json } from "@/types/database";
-import type { Cuenta, TipoMovimientoManual } from "../lib/fondos";
+import type { Cuenta, Fondo, TipoMovimientoManual } from "../lib/fondos";
 import { claveFondos, clavesFondos } from "./claves";
 import { claveEfectivo } from "./efectivo";
 
 type Funciones = Database["public"]["Functions"];
 type Vistas = Database["public"]["Views"];
 
-/** Fila de `resumen_fondos()`: saldo de todos los tiempos; ingresos, egresos (positivo) y neto del rango. */
-export type ResumenCuenta = Funciones["resumen_fondos"]["Returns"][number];
+/**
+ * Fila de `resumen_fondos()` (una por fondo y cuenta, migración 74): saldo de todos los tiempos;
+ * ingresos, egresos (positivo) y neto del rango.
+ */
+export type ResumenCuenta = Omit<Funciones["resumen_fondos"]["Returns"][number], "socio_id"> & {
+  /** NULL = el fondo general (el tipo generado no marca anulables las columnas de una RPC). */
+  socio_id: number | null;
+};
+
+/** Un fondo (el general o un socio) con el resumen de sus dos cuentas. */
+export interface ResumenFondo {
+  /** `null` = el fondo general. */
+  fondo: Fondo;
+  nombre: string;
+  activo: boolean;
+  cuentas: Partial<Record<Cuenta, ResumenCuenta>>;
+}
+
+/** Gastos sin anular de un fondo en el rango (`resumen_gastos_socios`, migración 74). */
+export type GastosDeSocio = Omit<
+  Funciones["resumen_gastos_socios"]["Returns"][number],
+  "socio_id"
+> & {
+  /** NULL = el fondo general. */
+  socio_id: number | null;
+};
 /** Fila única de `resumen_ventas_mixtas()`. Informativa: ya está incluida en las cuentas. */
 export type ResumenVentasMixtas = Funciones["resumen_ventas_mixtas"]["Returns"][number];
 
@@ -83,40 +107,77 @@ function aMovimiento(fila: FilaLibro): MovimientoFondos {
   };
 }
 
+/** Junta las filas de `resumen_fondos` por fondo, en el orden de la BD (el general primero). */
+export function agruparPorFondo(filas: ResumenCuenta[]): ResumenFondo[] {
+  const fondos: ResumenFondo[] = [];
+  for (const fila of filas) {
+    let fondo = fondos.find((f) => f.fondo === fila.socio_id);
+    if (!fondo) {
+      fondo = {
+        fondo: fila.socio_id,
+        nombre: fila.socio_nombre,
+        activo: fila.socio_activo,
+        cuentas: {},
+      };
+      fondos.push(fondo);
+    }
+    fondo.cuentas[fila.cuenta] = fila;
+  }
+  return fondos;
+}
+
 /**
- * Saldos y totales de las tres cuentas en el rango (`resumen_fondos`). Solo admin. `rango` null
- * (fechas incompletas o invertidas): no consulta.
+ * Saldos y totales de cada fondo (el general y cada socio) y cuenta en el rango (`resumen_fondos`).
+ * Solo admin. `rango` null (fechas incompletas o invertidas): no consulta.
  */
 export function useResumenFondos(rango: RangoFechas | null) {
   return useQuery({
     queryKey: clavesFondos.resumen(rango ?? { desde: "", hasta: "" }),
     enabled: rango !== null,
-    queryFn: async (): Promise<Partial<Record<Cuenta, ResumenCuenta>>> => {
+    queryFn: async (): Promise<ResumenFondo[]> => {
       const { data, error } = await supabase.rpc("resumen_fondos", {
         p_desde: rango?.desde ?? "",
         p_hasta: rango?.hasta ?? "",
       });
       if (error) throw error;
-      return Object.fromEntries(data.map((fila) => [fila.cuenta, fila]));
+      return agruparPorFondo(data);
+    },
+  });
+}
+
+/** Gastos sin anular por socio (y del fondo general) en el rango. `rango` null: no consulta. */
+export function useResumenGastosSocios(rango: RangoFechas | null) {
+  return useQuery({
+    queryKey: clavesFondos.resumenGastosSocios(rango ?? { desde: "", hasta: "" }),
+    enabled: rango !== null,
+    queryFn: async (): Promise<GastosDeSocio[]> => {
+      const { data, error } = await supabase.rpc("resumen_gastos_socios", {
+        p_desde: rango?.desde ?? "",
+        p_hasta: rango?.hasta ?? "",
+      });
+      if (error) throw error;
+      return data;
     },
   });
 }
 
 /**
- * Libro de una cuenta en el rango (`fecha_local` entre desde y hasta), del más nuevo al más viejo,
- * con "Ver más". Se pagina por `(fecha desc, clave desc)`: la fecha viaja tal cual llega (con
- * microsegundos), entre comillas. En efectivo suma el saldo resultante de cada movimiento.
+ * Libro de una cuenta de un fondo (`fondo` null = el general; si no, el socio) en el rango
+ * (`fecha_local` entre desde y hasta), del más nuevo al más viejo, con "Ver más". Se pagina por
+ * `(fecha desc, clave desc)`: la fecha viaja tal cual llega (con microsegundos), entre comillas. En
+ * efectivo suma el saldo resultante (el de ese fondo) de cada movimiento.
  */
-export function useLibroFondos(cuenta: Cuenta, rango: RangoFechas | null) {
+export function useLibroFondos(cuenta: Cuenta, fondo: Fondo, rango: RangoFechas | null) {
   return useInfiniteQuery({
-    queryKey: clavesFondos.libro(cuenta, rango ?? { desde: "", hasta: "" }),
+    queryKey: clavesFondos.libro(cuenta, fondo, rango ?? { desde: "", hasta: "" }),
     enabled: rango !== null,
     initialPageParam: null as CursorLibro | null,
     queryFn: async ({ pageParam }): Promise<MovimientoFondos[]> => {
-      let consulta = supabase
+      const base = supabase
         .from("v_movimientos_fondos")
         .select(COLUMNAS_LIBRO)
-        .eq("cuenta", cuenta)
+        .eq("cuenta", cuenta);
+      let consulta = (fondo === null ? base.is("socio_id", null) : base.eq("socio_id", fondo))
         .gte("fecha_local", rango?.desde ?? "")
         .lte("fecha_local", rango?.hasta ?? "")
         .order("fecha", { ascending: false })
@@ -211,8 +272,8 @@ export function useVentasMixtas(rango: RangoFechas | null) {
 }
 
 /**
- * Movimiento manual de transferencia (`movimiento_fondos`). Un retiro que deja la
- * cuenta en negativo lo rechaza la BD (P0001, con el saldo disponible).
+ * Movimiento manual de una cuenta de un fondo (`movimiento_fondos`; `fondo` null = el general). Un
+ * retiro que deja la cuenta en negativo lo rechaza la BD (P0001, con el saldo disponible).
  */
 export function useMovimientoFondos() {
   const queryClient = useQueryClient();
@@ -222,17 +283,20 @@ export function useMovimientoFondos() {
       tipo,
       monto,
       nota,
+      fondo,
     }: {
       cuenta: Cuenta;
       tipo: TipoMovimientoManual;
       monto: number;
       nota: string;
+      fondo: Fondo;
     }) => {
       const { data, error } = await supabase.rpc("movimiento_fondos", {
         p_cuenta: cuenta,
         p_tipo: tipo,
         p_monto: monto,
         p_nota: nota,
+        ...(fondo === null ? {} : { p_socio_id: fondo }),
       });
       if (error) throw error;
       return data;
@@ -463,5 +527,44 @@ export function useDetalleMovimiento(clave: string | null) {
       if (error) throw error;
       return aDetalleMovimiento(data);
     },
+  });
+}
+
+/**
+ * Traspaso entre el fondo de un socio y el fondo general (`traspaso_fondos`, migración 74), en
+ * efectivo o transferencia: `desde` o `hacia` es el socio y el otro, `null` (el general). Si el origen
+ * no alcanza, la BD lo rechaza (P0001, con el saldo) y no se mueve nada.
+ */
+export function useTraspasoFondos() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      cuenta,
+      monto,
+      nota,
+      desde,
+      hacia,
+    }: {
+      cuenta: Cuenta;
+      monto: number;
+      nota: string;
+      desde: Fondo;
+      hacia: Fondo;
+    }) => {
+      const { data, error } = await supabase.rpc("traspaso_fondos", {
+        p_cuenta: cuenta,
+        p_monto: monto,
+        p_nota: nota,
+        ...(desde === null ? {} : { p_desde_socio_id: desde }),
+        ...(hacia === null ? {} : { p_hacia_socio_id: hacia }),
+      });
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: claveFondos }),
+        queryClient.invalidateQueries({ queryKey: claveEfectivo }),
+      ]),
   });
 }

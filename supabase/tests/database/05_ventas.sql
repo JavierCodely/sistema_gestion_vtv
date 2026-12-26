@@ -118,20 +118,20 @@ select throws_ok(format($$select anular_venta(%s, 'error')$$, :venta2),
   'si el cajón del turno no tiene el efectivo, la anulación se rechaza');
 reset role;
 
--- Turno cerrado: el efectivo ya volvió a la caja general; anular lo saca de ahí
+-- Turno cerrado: el efectivo ya volvió al socio del turno (migración 74); anular lo saca de ahí
 select pg_temp.como(:'admin');
 select cerrar_turno(:turno, efectivo_en_caja_de_turno(:turno), (select ventas_qr from v_turnos where id = :turno));
 reset role;
-select is((select saldo from caja_efectivo), 10100.00::numeric,
-  'al cerrar, el cajón (100 + 40.000 − 30.000) vuelve a la caja general');
+select is((select saldo_efectivo from socios where id = :socio), 10100.00::numeric,
+  'al cerrar, el cajón (100 + 40.000 − 30.000) vuelve al efectivo del socio');
 select pg_temp.como(:'admin');
 select throws_ok(format($$select anular_venta(%s, 'Cobro duplicado')$$, :venta3), 'P0001', null,
-  'con el turno cerrado, si la caja general no alcanza, la anulación se rechaza');
-select movimiento_efectivo('ingreso', 10000, 'Refuerzo');
+  'con el turno cerrado, si el efectivo del socio no alcanza, la anulación se rechaza');
+select movimiento_fondos('efectivo', 'ingreso', 10000, 'Refuerzo', :socio);
 select lives_ok(format($$select anular_venta(%s, 'Cobro duplicado')$$, :venta3),
-  'con el turno cerrado, la anulación sale de la caja general');
+  'con el turno cerrado, la anulación sale del efectivo del socio');
 reset role;
-select is((select saldo from caja_efectivo), 100.00::numeric, 'la caja general devolvió la venta');
+select is((select saldo_efectivo from socios where id = :socio), 100.00::numeric, 'el socio devolvió la venta');
 select is((select tipo::text from movimientos_efectivo where venta_id = :venta3), 'anulacion_venta',
   'la devolución queda en el libro de efectivo');
 
