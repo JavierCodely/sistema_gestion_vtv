@@ -18,7 +18,7 @@ import { ControlTransferencias } from "@/modulos/caja/componentes/ControlTransfe
 import { TransferenciasDelTurno } from "@/modulos/caja/componentes/TransferenciasDelTurno";
 import { useTurno, type Turno } from "../api/consultas";
 import { useVentasEnVivo } from "@/modulos/caja/api/tiempo-real";
-import { DiferenciaCierre } from "../componentes/DiferenciaCierre";
+import { DiferenciaCierre } from "@/compartido/componentes/DiferenciaCierre";
 import { EstadoConexion } from "../componentes/EstadoConexion";
 import { TotalesVentas } from "../componentes/TotalesVentas";
 import { VentasDelTurno } from "../componentes/VentasDelTurno";

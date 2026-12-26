@@ -23,7 +23,7 @@ import {
 } from "@/compartido/ui/table";
 import { useResumenTurnos, useTurnos } from "../api/consultas";
 import { TotalesVentas } from "./TotalesVentas";
-import { DiferenciaCierre } from "./DiferenciaCierre";
+import { DiferenciaCierre } from "@/compartido/componentes/DiferenciaCierre";
 
 /** Totales de los turnos abiertos en el rango: los suma la BD (`resumen_turnos`). */
 function ResumenDelRango({ rango }: { rango: RangoFechas }) {

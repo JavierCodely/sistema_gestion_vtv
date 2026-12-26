@@ -24,6 +24,7 @@ import {
   useSocios,
   type Socio,
 } from "../api/socios";
+import { TurnosPorSocio } from "../componentes/TurnosPorSocio";
 import { PARAMETRO_FONDO } from "../lib/fondos";
 
 /**
@@ -130,6 +131,8 @@ export function Socios() {
           </Table>
         </div>
       )}
+
+      {socios.isSuccess && socios.data.length > 0 && <TurnosPorSocio socios={socios.data} />}
 
       {nuevoAbierto && (
         <DialogoNombre

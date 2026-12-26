@@ -541,7 +541,7 @@ Reglas que no son obvias leyendo una sola tabla:
   esperado y el **"Faltante de caja"** (egreso) o **"Sobrante de caja"** (ingreso) aparte (migración
   58); el aviso final usa la `diferencia_cierre` que registró la BD. El detalle muestra
   "Efectivo esperado", "Efectivo contado y devuelto" y "Conteo al cerrar" (`DiferenciaCierre`,
-  `ventas/componentes`: "Cuadra", "Faltan $ X" en rojo, "Sobran $ X", "Sin conteo" en los cierres
+  `compartido/componentes`: "Cuadra", "Faltan $ X" en rojo, "Sobran $ X", "Sin conteo" en los cierres
   anteriores a la 57) y el historial de turnos, la columna "Conteo". En los E2E,
   `cerrarTurnoDesdeBarra` cuenta lo esperado (`efectivoEsperadoLocal`, `qrEsperadoLocal`) salvo que se
   le pase `contado` / `qr`.
@@ -826,7 +826,15 @@ Reglas que no son obvias leyendo una sola tabla:
   sin turno, las ventas con fecha pasada, los turnos anteriores a la 74 y **los depósitos de las
   facturas A** (las transferencias pendientes de empresas siempre terminan en el general). Los socios
   pasan plata al general (o la reciben) con los traspasos, en efectivo o transferencia. El socio se ve
-  en el detalle del turno (`socio-turno`), el historial de turnos y la lista de "Cerrar turno". En los
+  en el detalle del turno (`socio-turno`), el historial de turnos y la lista de "Cerrar turno".
+  **Turnos por socio** (decisión 2026-12-26, `TurnosPorSocio` en `/admin/socios`, `useTurnosDeSocios`
+  sobre `v_turnos`, sin migración): filtro de socio ("Todos los socios" = solo turnos con socio) y
+  `FiltroPeriodo` (año + mes, por fecha de apertura); una fila por turno para comparar socios: fecha,
+  caja y turno (enlace al detalle), socio, apertura, cierre, efectivo esperado / **contado** / diferencia
+  y QR/Móvil esperado / **anotado** / diferencia (`DiferenciaCierre`, ahora en `compartido/componentes`),
+  gastos (con lo pagado en efectivo) y transferencia cobrada (+ pendiente). Abiertos: lo de ahora "en
+  vivo", sin conteo. Al cerrar, al socio entra lo contado (cierre por lo esperado + faltante/sobrante) y,
+  en transferencia, lo anotado de QR (cierre por lo esperado + su diferencia). En los
   E2E, `ingresarEfectivo` carga el efectivo del socio del seed (`SOCIO_SEED`, "Socio 1") e
   `ingresarEnCajaDeCambio`, el del general.
 - **Fondos** (decisión del negocio, 2026-11-22; reemplaza a "Caja de efectivo", solo admin): pestañas

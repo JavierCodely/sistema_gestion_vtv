@@ -43,6 +43,7 @@ const PANTALLAS = [
   ["Certificados", "Certificados"],
   ["Gastos", "Gastos"],
   ["Fondos", "Fondos"],
+  ["Socios", "Socios"],
   // El link puede llevar el badge de ventas vencidas en su nombre.
   [/^Facturas A/, "Facturas A"],
 ] as const;
