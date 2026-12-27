@@ -1,4 +1,4 @@
-import { useState, type SubmitEvent } from "react";
+import { useLayoutEffect, useRef, useState, type SubmitEvent } from "react";
 import { toast } from "sonner";
 import { Campo } from "@/compartido/componentes/Campo";
 import { Cargando } from "@/compartido/componentes/Cargando";
@@ -6,6 +6,7 @@ import { ErrorFormulario } from "@/compartido/componentes/ErrorFormulario";
 import { propsError } from "@/compartido/lib/accesibilidad";
 import { mensajeDeError } from "@/compartido/lib/errores";
 import { formatearMoneda } from "@/compartido/lib/formato";
+import { cn } from "@/compartido/lib/utils";
 import { Button } from "@/compartido/ui/button";
 import {
   Dialog,
@@ -25,18 +26,21 @@ import {
 } from "@/compartido/ui/select";
 import { useSocios } from "@/modulos/fondos/api/socios";
 import { useAbrirTurno, useCajasParaTurno } from "../api/consultas";
+import { CAMPO_GRANDE } from "../lib/estilos";
 import {
   validarAperturaTurno,
   type ErroresAperturaTurno,
   type FormularioAperturaTurno,
 } from "../lib/validaciones";
+import { conPuntosDeMiles } from "../lib/vuelto";
 
 /**
  * Apertura de turno (solo admin): una caja libre, el **socio** al que va la plata del turno (migración
  * 74) y el efectivo inicial para cambio, que sale del efectivo de ese socio. No se elige quién atiende:
  * el turno es de la caja y cualquier usuario activo trabaja en ella (migración 33). Ya queda elegida
  * la primera caja libre (orden de `cajas_para_turno`) y, si hay un solo socio activo, ese socio; se
- * pueden cambiar. Después de abrir se queda donde está.
+ * pueden cambiar. Después de abrir se queda donde está. El efectivo inicial acepta solo dígitos (pesos
+ * enteros) y pone el punto de miles mientras se escribe.
  */
 export function DialogoAbrirTurno({ onCerrar }: { onCerrar: () => void }) {
   const cajas = useCajasParaTurno();
@@ -49,6 +53,21 @@ export function DialogoAbrirTurno({ onCerrar }: { onCerrar: () => void }) {
   });
   const [errores, setErrores] = useState<ErroresAperturaTurno>({});
   const [errorServidor, setErrorServidor] = useState<string | null>(null);
+  const campoEfectivo = useRef<HTMLInputElement>(null);
+  // Cuántos dígitos quedaban a la izquierda del cursor: al poner o sacar puntos, el cursor no salta.
+  const digitosAntesDelCursor = useRef<number | null>(null);
+
+  useLayoutEffect(() => {
+    const campo = campoEfectivo.current;
+    const digitos = digitosAntesDelCursor.current;
+    if (!campo || digitos === null || document.activeElement !== campo) return;
+    digitosAntesDelCursor.current = null;
+    let posicion = 0;
+    for (let vistos = 0; posicion < campo.value.length && vistos < digitos; posicion++) {
+      if (/\d/.test(campo.value.charAt(posicion))) vistos++;
+    }
+    campo.setSelectionRange(posicion, posicion);
+  }, [formulario.efectivoInicial]);
 
   function cambiar<K extends keyof FormularioAperturaTurno>(
     clave: K,
@@ -101,10 +120,10 @@ export function DialogoAbrirTurno({ onCerrar }: { onCerrar: () => void }) {
         if (!abierto) onCerrar();
       }}
     >
-      <DialogContent>
+      <DialogContent className="gap-6 p-6 sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Abrir turno</DialogTitle>
-          <DialogDescription>
+          <DialogTitle className="text-2xl">Abrir turno</DialogTitle>
+          <DialogDescription className="text-base">
             Cualquier cajero o administrador va a poder vender en la caja abierta. Toda la plata del
             turno va al socio elegido. El efectivo inicial es el dinero para cambio con el que
             arranca: sale del efectivo del socio y, al cerrar el turno, vuelve a él con las ventas
@@ -118,7 +137,11 @@ export function DialogoAbrirTurno({ onCerrar }: { onCerrar: () => void }) {
         ) : socios.isError ? (
           <ErrorFormulario mensaje={mensajeDeError(socios.error)} />
         ) : (
-          <form className="flex flex-col gap-4" onSubmit={(e) => void enviar(e)} noValidate>
+          <form
+            className="flex flex-col gap-5 text-base [&_label]:text-lg"
+            onSubmit={(e) => void enviar(e)}
+            noValidate
+          >
             <Campo
               id="turno-caja"
               etiqueta="Caja"
@@ -138,7 +161,7 @@ export function DialogoAbrirTurno({ onCerrar }: { onCerrar: () => void }) {
               >
                 <SelectTrigger
                   id="turno-caja"
-                  className="w-full"
+                  className="h-14! w-full text-lg"
                   {...propsError("turno-caja", errores.cajaId)}
                 >
                   <SelectValue placeholder={sinCajas ? "No hay cajas libres" : "Elegí una caja"} />
@@ -171,7 +194,7 @@ export function DialogoAbrirTurno({ onCerrar }: { onCerrar: () => void }) {
               >
                 <SelectTrigger
                   id="turno-socio"
-                  className="w-full"
+                  className="h-14! w-full text-lg"
                   {...propsError("turno-socio", errores.socioId)}
                 >
                   <SelectValue
@@ -188,7 +211,7 @@ export function DialogoAbrirTurno({ onCerrar }: { onCerrar: () => void }) {
               </Select>
             </Campo>
             {socioElegido && (
-              <p className="-mt-2 text-sm text-muted-foreground" data-testid="efectivo-socio">
+              <p className="-mt-2 text-base text-muted-foreground" data-testid="efectivo-socio">
                 Efectivo de {socioElegido.nombre}: {formatearMoneda(socioElegido.saldo_efectivo)}
               </p>
             )}
@@ -198,21 +221,33 @@ export function DialogoAbrirTurno({ onCerrar }: { onCerrar: () => void }) {
               error={errores.efectivoInicial}
             >
               <Input
+                ref={campoEfectivo}
                 id="turno-efectivo"
-                inputMode="decimal"
+                inputMode="numeric"
                 autoComplete="off"
                 autoFocus
-                placeholder="Ej. 50.000"
+                maxLength={15}
+                placeholder="50.000"
+                className={cn(CAMPO_GRANDE, "tabular-nums")}
                 value={formulario.efectivoInicial}
                 onChange={(e) => {
-                  cambiar("efectivoInicial", e.target.value);
+                  const { value, selectionStart } = e.target;
+                  digitosAntesDelCursor.current = value
+                    .slice(0, selectionStart ?? value.length)
+                    .replace(/\D/g, "").length;
+                  cambiar("efectivoInicial", conPuntosDeMiles(value));
                 }}
                 {...propsError("turno-efectivo", errores.efectivoInicial)}
               />
             </Campo>
             <ErrorFormulario mensaje={errorServidor} />
             <DialogFooter>
-              <Button type="submit" disabled={abrir.isPending || sinCajas || sinSocios}>
+              <Button
+                type="submit"
+                size="lg"
+                className="h-12 px-8 text-lg"
+                disabled={abrir.isPending || sinCajas || sinSocios}
+              >
                 {abrir.isPending ? "Abriendo…" : "Abrir turno"}
               </Button>
             </DialogFooter>

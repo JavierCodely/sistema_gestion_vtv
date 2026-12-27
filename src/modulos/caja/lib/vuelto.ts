@@ -12,6 +12,14 @@ export function soloDigitos(texto: string): string {
   return texto.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
 }
 
+/**
+ * Monto en pesos enteros mientras se escribe: solo dígitos, con el punto de miles puesto solo
+ * ("1234567" → "1.234.567"). "" = no escribió nada. `parsearMonto` lo lee tal cual.
+ */
+export function conPuntosDeMiles(texto: string): string {
+  return soloDigitos(texto).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+}
+
 /** Patente mientras se escribe: mayúsculas, solo letras y números. */
 export function limpiarPatente(texto: string): string {
   return texto.toUpperCase().replace(/[^A-Z0-9]/g, "");

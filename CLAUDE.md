@@ -587,7 +587,9 @@ Reglas que no son obvias leyendo una sola tabla:
   y, fuera de `/caja`, **"Ir a la caja"** si hay alguna caja abierta (solo con la consulta ya respondida).
   "Abrir turno" abre el modal **sin "Atiende"** (el turno es de la caja, migración 33): caja (la
   **primera libre ya elegida**, orden de `cajas_para_turno`, se puede cambiar) y efectivo inicial; sin
-  cajas libres lo explica y no deja enviar. "Cerrar turno" lista los turnos abiertos (`v_turnos` con
+  cajas libres lo explica y no deja enviar. El modal es grande (texto y selects grandes) y el efectivo
+  inicial va en un campo grande que acepta **solo dígitos** y pone el punto de miles mientras se escribe
+  (`conPuntosDeMiles`, `caja/lib/vuelto.ts`; el cursor no salta al poner o sacar puntos). "Cerrar turno" lista los turnos abiertos (`v_turnos` con
   `abierto = true`: caja, desde cuándo, quiénes atendieron —`atendido_por`—; si hay uno solo ya queda
   elegido) y llama `cerrar_turno(p_turno_id, p_observaciones)`; sin turnos abiertos queda deshabilitado
   con el motivo. **El cajero no cierra turnos**: no tiene botón de cerrar. En el detalle de un turno el
