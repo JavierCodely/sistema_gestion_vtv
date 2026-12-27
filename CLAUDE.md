@@ -829,11 +829,13 @@ Reglas que no son obvias leyendo una sola tabla:
   en el detalle del turno (`socio-turno`), el historial de turnos y la lista de "Cerrar turno".
   **Turnos por socio** (decisión 2026-12-26, `TurnosPorSocio` en `/admin/socios`, `useTurnosDeSocios`
   sobre `v_turnos`, sin migración): filtro de socio ("Todos los socios" = solo turnos con socio) y
-  `FiltroPeriodo` (año + mes, por fecha de apertura); una fila por turno para comparar socios: fecha,
-  caja y turno (enlace al detalle), socio, apertura, cierre, efectivo esperado / **contado** / diferencia
-  y QR/Móvil esperado / **anotado** / diferencia (`DiferenciaCierre`, ahora en `compartido/componentes`),
-  gastos (con lo pagado en efectivo) y transferencia cobrada (+ pendiente). Abiertos: lo de ahora "en
-  vivo", sin conteo. Al cerrar, al socio entra lo contado (cierre por lo esperado + faltante/sobrante) y,
+  `FiltroPeriodo` (año + mes, por fecha de apertura); una fila por turno para comparar socios, solo
+  con: fecha con el nombre del día (enlace al detalle del turno, `nombreDelDia`), socio, hora de
+  apertura (`horaArgentina`), efectivo esperado / **contado** (+ diferencia), QR/Móvil esperado /
+  **anotado** (+ diferencia; `DiferenciaCierre`, en `compartido/componentes`), gastos y transferencia
+  (+ "Pend."). Desde `xl` la lista de socios (angosta) y los turnos van **uno al lado del otro sin
+  scroll horizontal** (celdas de 11 px; el E2E del turno completo lo mide a 1280 px). Abiertos: lo de
+  ahora "en vivo", sin conteo. Al cerrar, al socio entra lo contado (cierre por lo esperado + faltante/sobrante) y,
   en transferencia, lo anotado de QR (cierre por lo esperado + su diferencia). En los
   E2E, `ingresarEfectivo` carga el efectivo del socio del seed (`SOCIO_SEED`, "Socio 1") e
   `ingresarEnCajaDeCambio`, el del general.

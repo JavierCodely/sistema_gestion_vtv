@@ -101,11 +101,10 @@ export type TurnoDeSocio = Pick<
   | "total_transferencia"
   | "total_transferencia_pendiente"
   | "gastos_total"
-  | "gastos_efectivo"
 >;
 
 const COLUMNAS_TURNO_SOCIO =
-  "id, caja_nombre, socio_id, socio_nombre, fecha_apertura, abierto_en, cerrado_en, abierto, efectivo_inicial, efectivo_en_caja, efectivo_esperado, efectivo_contado, diferencia_cierre, ventas_qr, total_qr, qr_contado, diferencia_qr, ventas_transferencia, ventas_transferencia_pendiente, total_transferencia, total_transferencia_pendiente, gastos_total, gastos_efectivo";
+  "id, caja_nombre, socio_id, socio_nombre, fecha_apertura, abierto_en, cerrado_en, abierto, efectivo_inicial, efectivo_en_caja, efectivo_esperado, efectivo_contado, diferencia_cierre, ventas_qr, total_qr, qr_contado, diferencia_qr, ventas_transferencia, ventas_transferencia_pendiente, total_transferencia, total_transferencia_pendiente, gastos_total";
 
 /**
  * Turnos de los socios (`v_turnos`, solo admin) abiertos en el rango (día de negocio de la apertura),

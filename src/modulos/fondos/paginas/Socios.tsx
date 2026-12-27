@@ -32,6 +32,9 @@ import { PARAMETRO_FONDO } from "../lib/fondos";
  * a su fondo (Fondos). Un socio no se borra: se desactiva (deja de aparecer al abrir cajas; su fondo
  * y su historia siguen en Fondos).
  */
+/** Celdas compactas: la lista entra al lado de la tabla de turnos. */
+const CELDA = "px-1 py-1.5 text-[11px] leading-tight";
+
 export function Socios() {
   const socios = useSocios();
   const crear = useCrearSocio();
@@ -80,59 +83,74 @@ export function Socios() {
           cajas.
         </p>
       ) : (
-        <div className="md:overflow-x-auto md:rounded-md md:border">
-          <Table apilada>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Nombre</TableHead>
-                <TableHead className="text-right">Efectivo</TableHead>
-                <TableHead>Activo</TableHead>
-                <TableHead className="text-right">Acciones</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {socios.data.map((socio) => (
-                <TableRow key={socio.id} data-testid={`socio-${socio.nombre}`}>
-                  <TableCell data-label="Nombre" className="font-medium">
-                    <Link
-                      to={`/admin/fondos?${PARAMETRO_FONDO}=${String(socio.id)}`}
-                      className="underline-offset-4 hover:underline"
-                    >
-                      {socio.nombre}
-                    </Link>
-                  </TableCell>
-                  <TableCell data-label="Efectivo" className="text-right tabular-nums">
-                    {formatearMoneda(socio.saldo_efectivo)}
-                  </TableCell>
-                  <TableCell data-label="Activo">
-                    <Switch
-                      checked={socio.activo}
-                      disabled={actualizar.isPending}
-                      aria-label={`Socio ${socio.nombre} activo`}
-                      onCheckedChange={(activo) => void cambiarActivo(socio, activo)}
-                    />
-                  </TableCell>
-                  <TableCell data-acciones="" className="text-right">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      aria-label={`Editar ${socio.nombre}`}
-                      onClick={() => {
-                        setEditando(socio);
-                      }}
-                    >
-                      <Pencil aria-hidden />
-                      Editar
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+        // En pantallas anchas, la lista de socios (angosta) y sus turnos, uno al lado del otro.
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] xl:items-start">
+          <section aria-labelledby="titulo-lista-socios" className="flex flex-col gap-3">
+            <h2 id="titulo-lista-socios" className="text-lg font-semibold">
+              Lista
+            </h2>
+            <div className="md:overflow-x-auto md:rounded-md md:border" data-testid="socios-tabla">
+              <Table apilada>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className={CELDA}>Nombre</TableHead>
+                    <TableHead className={`${CELDA} text-right`}>Efectivo</TableHead>
+                    <TableHead className={CELDA}>Activo</TableHead>
+                    <TableHead className={CELDA}>
+                      <span className="sr-only">Acciones</span>
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {socios.data.map((socio) => (
+                    <TableRow key={socio.id} data-testid={`socio-${socio.nombre}`}>
+                      <TableCell
+                        data-label="Nombre"
+                        className={`${CELDA} font-medium whitespace-normal`}
+                      >
+                        <Link
+                          to={`/admin/fondos?${PARAMETRO_FONDO}=${String(socio.id)}`}
+                          className="underline-offset-4 hover:underline"
+                        >
+                          {socio.nombre}
+                        </Link>
+                      </TableCell>
+                      <TableCell
+                        data-label="Efectivo"
+                        className={`${CELDA} text-right tabular-nums`}
+                      >
+                        {formatearMoneda(socio.saldo_efectivo)}
+                      </TableCell>
+                      <TableCell data-label="Activo" className={CELDA}>
+                        <Switch
+                          checked={socio.activo}
+                          disabled={actualizar.isPending}
+                          aria-label={`Socio ${socio.nombre} activo`}
+                          onCheckedChange={(activo) => void cambiarActivo(socio, activo)}
+                        />
+                      </TableCell>
+                      <TableCell data-acciones="" className={`${CELDA} text-right`}>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Editar ${socio.nombre}`}
+                          title="Editar"
+                          onClick={() => {
+                            setEditando(socio);
+                          }}
+                        >
+                          <Pencil aria-hidden />
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </section>
+          <TurnosPorSocio socios={socios.data} />
         </div>
       )}
-
-      {socios.isSuccess && socios.data.length > 0 && <TurnosPorSocio socios={socios.data} />}
 
       {nuevoAbierto && (
         <DialogoNombre
