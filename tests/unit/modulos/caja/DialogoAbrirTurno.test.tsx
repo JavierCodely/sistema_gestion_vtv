@@ -70,9 +70,7 @@ describe("DialogoAbrirTurno", () => {
   it("con un solo socio activo ya queda elegido y muestra su efectivo", async () => {
     abrir();
     const dialogo = await screen.findByRole("dialog", { name: "Abrir turno" });
-    expect(await within(dialogo).findByLabelText("Socio (a quién va la plata)")).toHaveTextContent(
-      "Ana Pérez",
-    );
+    expect(await within(dialogo).findByLabelText("¿Qué cuenta?")).toHaveTextContent("Ana Pérez");
     expect(within(dialogo).getByTestId("efectivo-socio")).toHaveTextContent(
       "Efectivo de Ana Pérez: $ 50.000,00",
     );
@@ -82,7 +80,7 @@ describe("DialogoAbrirTurno", () => {
     responder("socios", "select", { data: [ANA, BETO, INACTIVO] });
     abrir();
     const dialogo = await screen.findByRole("dialog", { name: "Abrir turno" });
-    const socio = await within(dialogo).findByLabelText("Socio (a quién va la plata)");
+    const socio = await within(dialogo).findByLabelText("¿Qué cuenta?");
     await userEvent.type(within(dialogo).getByLabelText("Efectivo inicial ($)"), "500");
     await userEvent.click(within(dialogo).getByRole("button", { name: "Abrir turno" }));
     expect(
