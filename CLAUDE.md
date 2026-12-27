@@ -818,7 +818,7 @@ Reglas que no son obvias leyendo una sola tabla:
   `clavesImpuestos.resumenes` (`compartido/lib/claves-impuestos.ts`).
 - **Socios** (decisión 2026-12-26, migración 74; solo admin, `/admin/socios`, módulo `fondos`: página
   `Socios`, hooks `useSocios`/`useCrearSocio`/`useActualizarSocio` en `fondos/api/socios.ts`): al abrir
-  una caja se elige el **socio** (`DialogoAbrirTurno`, select "Socio (a quién va la plata)", ya elegido
+  una caja se elige el **socio** (`DialogoAbrirTurno`, select "¿Qué cuenta?" (los socios activos), ya elegido
   si hay uno solo; sin socios activos no deja abrir) y el efectivo inicial sale de su efectivo. **Todo lo
   del turno es del socio**: al cerrar vuelve a su efectivo lo contado (con el faltante/sobrante), el QR
   del cierre y las transferencias cobradas al vender entran a su transferencia y **los gastos del turno

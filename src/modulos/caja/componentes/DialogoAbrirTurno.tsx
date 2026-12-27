@@ -34,6 +34,9 @@ import {
 } from "../lib/validaciones";
 import { conPuntosDeMiles } from "../lib/vuelto";
 
+/** Opciones de las listas de caja y cuenta: grandes como el resto del modal. */
+const OPCION_GRANDE = "py-3 pl-3 text-lg";
+
 /**
  * Apertura de turno (solo admin): una caja libre, el **socio** al que va la plata del turno (migración
  * 74) y el efectivo inicial para cambio, que sale del efectivo de ese socio. No se elige quién atiende:
@@ -168,7 +171,7 @@ export function DialogoAbrirTurno({ onCerrar }: { onCerrar: () => void }) {
                 </SelectTrigger>
                 <SelectContent>
                   {cajasLibres.map((c) => (
-                    <SelectItem key={c.id} value={String(c.id)}>
+                    <SelectItem key={c.id} value={String(c.id)} className={OPCION_GRANDE}>
                       {c.nombre}
                     </SelectItem>
                   ))}
@@ -177,7 +180,7 @@ export function DialogoAbrirTurno({ onCerrar }: { onCerrar: () => void }) {
             </Campo>
             <Campo
               id="turno-socio"
-              etiqueta="Socio (a quién va la plata)"
+              etiqueta="¿Qué cuenta?"
               error={
                 errores.socioId ??
                 (sinSocios
@@ -198,12 +201,12 @@ export function DialogoAbrirTurno({ onCerrar }: { onCerrar: () => void }) {
                   {...propsError("turno-socio", errores.socioId)}
                 >
                   <SelectValue
-                    placeholder={sinSocios ? "No hay socios activos" : "Elegí el socio"}
+                    placeholder={sinSocios ? "No hay socios activos" : "Elegí la cuenta"}
                   />
                 </SelectTrigger>
                 <SelectContent>
                   {sociosActivos.map((s) => (
-                    <SelectItem key={s.id} value={String(s.id)}>
+                    <SelectItem key={s.id} value={String(s.id)} className={OPCION_GRANDE}>
                       {s.nombre}
                     </SelectItem>
                   ))}
