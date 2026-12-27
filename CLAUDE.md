@@ -828,14 +828,16 @@ Reglas que no son obvias leyendo una sola tabla:
   pasan plata al general (o la reciben) con los traspasos, en efectivo o transferencia. El socio se ve
   en el detalle del turno (`socio-turno`), el historial de turnos y la lista de "Cerrar turno".
   **Turnos por socio** (decisión 2026-12-26, `TurnosPorSocio` en `/admin/socios`, `useTurnosDeSocios`
-  sobre `v_turnos`, sin migración): filtro de socio ("Todos los socios" = solo turnos con socio) y
-  `FiltroPeriodo` (año + mes, por fecha de apertura); una fila por turno para comparar socios, solo
-  con: fecha con el nombre del día (enlace al detalle del turno, `nombreDelDia`), socio, hora de
-  apertura (`horaArgentina`), efectivo esperado / **contado** (+ diferencia), QR/Móvil esperado /
-  **anotado** (+ diferencia; `DiferenciaCierre`, en `compartido/componentes`), gastos y transferencia
-  (+ "Pend."). Desde `xl` la lista de socios (angosta) y los turnos van **uno al lado del otro sin
-  scroll horizontal** (celdas de 11 px; el E2E del turno completo lo mide a 1280 px). Abiertos: lo de
-  ahora "en vivo", sin conteo. Al cerrar, al socio entra lo contado (cierre por lo esperado + faltante/sobrante) y,
+  sobre `v_turnos` con `eq socio_id`, sin migración): arriba los socios en tarjetas chicas
+  (`socios-lista`: nombre —enlace a su fondo—, efectivo, switch activo y editar); abajo, filtro de
+  socio ("Todos los socios" o uno) y `FiltroPeriodo` (año + mes, por fecha de apertura) y **una tabla
+  por socio** (`turnos-socio-<id>`, con su nombre y "Desactivado" si corresponde; consulta y "Ver más"
+  propios), **de a dos por fila desde 1440 px** (2×2 con cuatro socios) sin scroll horizontal (celdas
+  de 11 px y montos sin "$": el encabezado dice "($)"; el E2E del turno completo lo mide). Columnas:
+  fecha con el nombre del día (enlace al detalle del turno, `nombreDelDia`), hora de apertura
+  (`horaArgentina`), efectivo esperado / **contado** (+ diferencia), QR/Móvil esperado / **anotado**
+  (+ diferencia; `DiferenciaCierre`, en `compartido/componentes`), gastos y transferencia (+ "Pend.").
+  Abiertos: lo de ahora "en vivo", sin conteo. Al cerrar, al socio entra lo contado (cierre por lo esperado + faltante/sobrante) y,
   en transferencia, lo anotado de QR (cierre por lo esperado + su diferencia). En los
   E2E, `ingresarEfectivo` carga el efectivo del socio del seed (`SOCIO_SEED`, "Socio 1") e
   `ingresarEnCajaDeCambio`, el del general.

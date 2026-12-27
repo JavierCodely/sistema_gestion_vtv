@@ -4,9 +4,11 @@ import { Cargando } from "@/compartido/componentes/Cargando";
 import { DiferenciaCierre } from "@/compartido/componentes/DiferenciaCierre";
 import { FiltroPeriodo } from "@/compartido/componentes/FiltroPeriodo";
 import { mensajeDeError } from "@/compartido/lib/errores";
-import { formatearDia, formatearMoneda } from "@/compartido/lib/formato";
+import { formatearDia } from "@/compartido/lib/formato";
 import { periodoActual, rangoDePeriodo, type Periodo } from "@/compartido/lib/periodo";
+import type { RangoFechas } from "@/compartido/lib/rango-fechas";
 import { Alert, AlertDescription } from "@/compartido/ui/alert";
+import { Badge } from "@/compartido/ui/badge";
 import { Button } from "@/compartido/ui/button";
 import { Label } from "@/compartido/ui/label";
 import {
@@ -29,14 +31,23 @@ import { horaArgentina, nombreDelDia } from "../lib/fondos";
 
 const TODOS = "todos";
 
-/** Celda de un monto que puede no estar (turno abierto, cierre anterior al conteo): "—". */
+/**
+ * Importe sin el signo "$" (el encabezado dice "($)"): así entran dos tablas por fila. Solo visual:
+ * los montos ya vienen calculados por la BD.
+ */
+const importe = new Intl.NumberFormat("es-AR", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+/** Un monto que puede no estar (turno abierto, cierre anterior al conteo): "—". */
 function Monto({ valor }: { valor: number | null }) {
-  return <>{valor === null ? "—" : formatearMoneda(valor)}</>;
+  return <>{valor === null ? "—" : importe.format(valor)}</>;
 }
 
-/** Celdas compactas: la tabla tiene que entrar al lado de la de socios sin desplazarse. */
+/** Celdas compactas: dos tablas tienen que entrar una al lado de la otra sin desplazarse. */
 const CELDA = "px-1 py-1.5 text-[11px] leading-tight";
-// Los montos no se parten (el formato usa espacio duro); la diferencia sí baja de renglón.
+// Los montos no se parten; la diferencia ("Faltan $ 500,00") sí baja de renglón.
 const NUMERO = `${CELDA} text-right tabular-nums whitespace-normal`;
 const ENCABEZADO = "h-auto px-1 py-1.5 text-[11px] leading-tight whitespace-normal";
 
@@ -66,19 +77,16 @@ function FilaTurno({ turno }: { turno: TurnoDeSocio }) {
           )}
         </Link>
       </TableCell>
-      <TableCell data-label="Socio" className={`${CELDA} font-medium whitespace-normal`}>
-        {turno.socio_nombre}
-      </TableCell>
       <TableCell data-label="Apertura" className={CELDA}>
         {turno.abierto_en ? horaArgentina(turno.abierto_en) : "—"}
         {abierto && <span className="block text-muted-foreground">Abierto</span>}
       </TableCell>
-      <TableCell data-label="Efectivo esperado" className={NUMERO}>
+      <TableCell data-label="Efectivo esperado ($)" className={NUMERO}>
         <Monto valor={abierto ? turno.efectivo_en_caja : turno.efectivo_esperado} />
         {abierto && <span className="block text-muted-foreground">en vivo</span>}
       </TableCell>
       <TableCell
-        data-label="Efectivo contado"
+        data-label="Efectivo contado ($)"
         className={NUMERO}
         data-testid={`turno-socio-contado-${String(id)}`}
       >
@@ -92,12 +100,12 @@ function FilaTurno({ turno }: { turno: TurnoDeSocio }) {
           />
         </span>
       </TableCell>
-      <TableCell data-label="QR/Móvil esperado" className={NUMERO}>
+      <TableCell data-label="QR/Móvil esperado ($)" className={NUMERO}>
         <Monto valor={abierto ? turno.ventas_qr : turno.total_qr} />
         {abierto && <span className="block text-muted-foreground">en vivo</span>}
       </TableCell>
       <TableCell
-        data-label="QR/Móvil anotado"
+        data-label="QR/Móvil anotado ($)"
         className={NUMERO}
         data-testid={`turno-socio-qr-${String(id)}`}
       >
@@ -112,40 +120,111 @@ function FilaTurno({ turno }: { turno: TurnoDeSocio }) {
         </span>
       </TableCell>
       <TableCell
-        data-label="Gastos"
+        data-label="Gastos ($)"
         className={NUMERO}
         data-testid={`turno-socio-gastos-${String(id)}`}
       >
         <Monto valor={turno.gastos_total} />
       </TableCell>
       <TableCell
-        data-label="Transferencia"
+        data-label="Transferencia ($)"
         className={NUMERO}
         data-testid={`turno-socio-transferencia-${String(id)}`}
       >
         <Monto valor={abierto ? turno.ventas_transferencia : turno.total_transferencia} />
         {pendiente ? (
-          <span className="block text-muted-foreground">Pend. {formatearMoneda(pendiente)}</span>
+          <span className="block text-muted-foreground">Pend. {importe.format(pendiente)}</span>
         ) : null}
       </TableCell>
     </TableRow>
   );
 }
 
+/** Los turnos de un socio en el período, en su propia tarjeta (con "Ver más" si hay muchos). */
+function TablaTurnosDeSocio({ socio, rango }: { socio: Socio; rango: RangoFechas }) {
+  const turnos = useTurnosDeSocios(socio.id, rango);
+  const filas = turnos.data?.pages.flat() ?? [];
+  const idTitulo = `titulo-turnos-socio-${String(socio.id)}`;
+
+  return (
+    <section
+      aria-labelledby={idTitulo}
+      className="flex min-w-0 flex-col gap-2 rounded-md border p-3"
+      data-testid={`turnos-socio-${String(socio.id)}`}
+    >
+      <h3 id={idTitulo} className="flex items-center gap-2 font-semibold">
+        {socio.nombre}
+        {!socio.activo && <Badge variant="outline">Desactivado</Badge>}
+      </h3>
+      {turnos.isPending ? (
+        <Cargando texto="Cargando turnos…" />
+      ) : turnos.isError ? (
+        <Alert variant="destructive">
+          <AlertDescription>{mensajeDeError(turnos.error)}</AlertDescription>
+        </Alert>
+      ) : filas.length === 0 ? (
+        <p className="py-4 text-center text-sm text-muted-foreground">
+          Sin turnos en este período.
+        </p>
+      ) : (
+        <>
+          <div
+            className="md:overflow-x-auto"
+            data-testid={`turnos-socio-tabla-${String(socio.id)}`}
+          >
+            <Table apilada="grilla">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className={ENCABEZADO}>Fecha</TableHead>
+                  <TableHead className={ENCABEZADO}>Apertura</TableHead>
+                  <TableHead className={`${ENCABEZADO} text-right`}>
+                    Efectivo esperado ($)
+                  </TableHead>
+                  <TableHead className={`${ENCABEZADO} text-right`}>Efectivo contado ($)</TableHead>
+                  <TableHead className={`${ENCABEZADO} text-right`}>
+                    QR/Móvil esperado ($)
+                  </TableHead>
+                  <TableHead className={`${ENCABEZADO} text-right`}>QR/Móvil anotado ($)</TableHead>
+                  <TableHead className={`${ENCABEZADO} text-right`}>Gastos ($)</TableHead>
+                  <TableHead className={`${ENCABEZADO} text-right`}>Transferencia ($)</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filas.map((t) => (
+                  <FilaTurno key={t.id} turno={t} />
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+          {turnos.hasNextPage && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={turnos.isFetchingNextPage}
+              onClick={() => void turnos.fetchNextPage()}
+            >
+              {turnos.isFetchingNextPage ? "Cargando…" : "Ver más turnos"}
+            </Button>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
 /**
- * Turnos de cada socio en el mes (o el año) elegido y cómo cerraron (migraciones 57, 71 y 74): en
- * efectivo lo esperado, lo contado (obligatorio al cerrar) y la diferencia; en QR/Móvil lo esperado, lo
- * anotado y la diferencia; los gastos del turno (sin anulados) y la transferencia cobrada y la
- * pendiente. Con "Todos los socios" sirve para comparar los turnos de cada uno. Todo lo calcula la BD
- * (`v_turnos`): los turnos abiertos muestran lo de ahora ("en vivo") y todavía no tienen conteo. La
- * fecha (con el nombre del día) lleva al detalle del turno.
+ * Turnos de cada socio en el mes (o el año) elegido y cómo cerraron (migraciones 57, 71 y 74): una
+ * tabla por socio, de a dos por fila para compararlos. Cada turno: fecha (con el nombre del día; lleva
+ * al detalle), hora de apertura, efectivo esperado y **contado** (con la diferencia), QR/Móvil esperado
+ * y **anotado** (con la diferencia), gastos (sin anulados) y transferencia cobrada (+ pendiente). Todo
+ * lo calcula la BD (`v_turnos`): los turnos abiertos muestran lo de ahora ("en vivo") y todavía no
+ * tienen conteo.
  */
 export function TurnosPorSocio({ socios }: { socios: Socio[] }) {
   const [socio, setSocio] = useState(TODOS);
   const [periodo, setPeriodo] = useState<Periodo>(() => periodoActual());
-  const socioId = socio === TODOS ? null : Number(socio);
-  const turnos = useTurnosDeSocios(socioId, rangoDePeriodo(periodo));
-  const filas = turnos.data?.pages.flat() ?? [];
+  const rango = rangoDePeriodo(periodo);
+  const elegidos = socio === TODOS ? socios : socios.filter((s) => String(s.id) === socio);
 
   return (
     <section aria-labelledby="titulo-turnos-socios" className="flex flex-col gap-3">
@@ -173,55 +252,11 @@ export function TurnosPorSocio({ socios }: { socios: Socio[] }) {
           <FiltroPeriodo idBase="turnos-socios" periodo={periodo} onPeriodo={setPeriodo} />
         </div>
       </div>
-
-      {turnos.isPending ? (
-        <Cargando texto="Cargando turnos…" />
-      ) : turnos.isError ? (
-        <Alert variant="destructive">
-          <AlertDescription>{mensajeDeError(turnos.error)}</AlertDescription>
-        </Alert>
-      ) : filas.length === 0 ? (
-        <p className="rounded-md border p-6 text-center text-muted-foreground">
-          No hay turnos {socioId === null ? "de los socios" : "de este socio"} en este período.
-        </p>
-      ) : (
-        <>
-          <div
-            className="md:overflow-x-auto md:rounded-md md:border"
-            data-testid="turnos-socios-tabla"
-          >
-            <Table apilada="grilla">
-              <TableHeader>
-                <TableRow>
-                  <TableHead className={ENCABEZADO}>Fecha</TableHead>
-                  <TableHead className={ENCABEZADO}>Socio</TableHead>
-                  <TableHead className={ENCABEZADO}>Apertura</TableHead>
-                  <TableHead className={`${ENCABEZADO} text-right`}>Efectivo esperado</TableHead>
-                  <TableHead className={`${ENCABEZADO} text-right`}>Efectivo contado</TableHead>
-                  <TableHead className={`${ENCABEZADO} text-right`}>QR/Móvil esperado</TableHead>
-                  <TableHead className={`${ENCABEZADO} text-right`}>QR/Móvil anotado</TableHead>
-                  <TableHead className={`${ENCABEZADO} text-right`}>Gastos</TableHead>
-                  <TableHead className={`${ENCABEZADO} text-right`}>Transferencia</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filas.map((t) => (
-                  <FilaTurno key={t.id} turno={t} />
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-          {turnos.hasNextPage && (
-            <Button
-              variant="outline"
-              disabled={turnos.isFetchingNextPage}
-              onClick={() => void turnos.fetchNextPage()}
-            >
-              {turnos.isFetchingNextPage ? "Cargando…" : "Ver más turnos"}
-            </Button>
-          )}
-        </>
-      )}
+      <div className="grid items-start gap-4 min-[1440px]:grid-cols-2" data-testid="turnos-socios">
+        {elegidos.map((s) => (
+          <TablaTurnosDeSocio key={s.id} socio={s} rango={rango} />
+        ))}
+      </div>
     </section>
   );
 }

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { authDePrueba, perfilDePrueba, renderRuta } from "@tests/soporte/render";
 import {
   argumentosDe,
+  conFiltro,
   llamadas,
   reiniciarSupabaseFalso,
   responder,
@@ -56,10 +57,9 @@ function turno(parcial: Record<string, unknown>) {
   };
 }
 
-/** Filtros de la última consulta a `v_turnos`. */
-function filtrosTurnos() {
-  const llamada = llamadas.findLast((l) => l.tabla === "v_turnos");
-  return llamada?.cadena.map((c) => [c.metodo, ...c.argumentos]) ?? [];
+/** Los turnos que devuelve la consulta de un socio (`.eq("socio_id", id)`). */
+function deSocio(id: number, data: unknown[]) {
+  responder("v_turnos", "select", { data }, { cuando: conFiltro("eq", "socio_id", id) });
 }
 
 describe("Socios (admin, migración 74)", () => {
@@ -117,128 +117,129 @@ describe("Socios (admin, migración 74)", () => {
     });
   });
 
-  it("turnos por socio: cómo cerró cada turno en efectivo (contado), QR/Móvil y transferencia", async () => {
-    responder("v_turnos", "select", {
-      data: [
-        turno({}),
-        turno({
-          id: 32,
-          caja_nombre: "Caja 2",
-          socio_id: 8,
-          socio_nombre: "Beto Gómez",
-          efectivo_contado: 10000,
-          efectivo_esperado: 10000,
-          diferencia_cierre: 0,
-          qr_contado: 0,
-          total_qr: 0,
-          diferencia_qr: 0,
-          total_transferencia_pendiente: 0,
-          gastos_total: 0,
-        }),
-      ],
-    });
+  it("una tabla de turnos por socio: cómo cerró cada turno en efectivo (contado), QR/Móvil, gastos y transferencia", async () => {
+    deSocio(7, [turno({})]);
+    deSocio(8, [
+      turno({
+        id: 32,
+        caja_nombre: "Caja 2",
+        socio_id: 8,
+        socio_nombre: "Beto Gómez",
+        efectivo_contado: 10000,
+        efectivo_esperado: 10000,
+        diferencia_cierre: 0,
+        qr_contado: 0,
+        total_qr: 0,
+        diferencia_qr: 0,
+        total_transferencia_pendiente: 0,
+        gastos_total: 0,
+      }),
+    ]);
     renderRuta("/admin/socios", admin);
-    const fila = await screen.findByTestId("turno-socio-31");
+    // Cada socio en su tabla (con su nombre arriba; el desactivado, marcado)
+    const ana = await screen.findByRole("region", { name: "Ana Pérez" });
+    const beto = screen.getByRole("region", { name: /^Beto Gómez/ });
+    expect(within(beto).getByText("Desactivado")).toBeInTheDocument();
+    const fila = await within(ana).findByTestId("turno-socio-31");
+    expect(await within(beto).findByTestId("turno-socio-32")).toBeInTheDocument();
+    expect(within(ana).queryByTestId("turno-socio-32")).not.toBeInTheDocument();
     // La fecha con el nombre del día (20/12/2026 fue domingo) lleva al detalle del turno.
     const fecha = within(fila).getByRole("link", { name: "Ver el turno #31 de Caja 1" });
     expect(fecha).toHaveAttribute("href", "/admin/ventas/turnos/31");
     expect(normal(fecha.textContent)).toBe("Domingo20/12/2026");
-    expect(fila).toHaveTextContent("Ana Pérez");
     // Apertura: solo la hora (11:00 UTC = 08:00 en Argentina).
-    expect(within(fila).getAllByRole("cell")[2]).toHaveTextContent(/^08:00$/);
-    // Solo las columnas pedidas, en este orden.
+    expect(within(fila).getAllByRole("cell")[1]).toHaveTextContent(/^08:00$/);
+    // Solo las columnas pedidas, en este orden (los montos sin "$": el encabezado lo dice).
     expect(
-      within(screen.getByTestId("turnos-socios-tabla"))
+      within(ana)
         .getAllByRole("columnheader")
         .map((c) => c.textContent),
     ).toEqual([
       "Fecha",
-      "Socio",
       "Apertura",
-      "Efectivo esperado",
-      "Efectivo contado",
-      "QR/Móvil esperado",
-      "QR/Móvil anotado",
-      "Gastos",
-      "Transferencia",
+      "Efectivo esperado ($)",
+      "Efectivo contado ($)",
+      "QR/Móvil esperado ($)",
+      "QR/Móvil anotado ($)",
+      "Gastos ($)",
+      "Transferencia ($)",
     ]);
-    expect(normal(screen.getByTestId("turno-socio-contado-31").textContent)).toContain(
-      "$ 34.500,00",
-    );
-    expect(normal(screen.getByTestId("turno-socio-diferencia-31").textContent)).toBe(
-      "Faltan $ 500,00",
+    expect(normal(screen.getByTestId("turno-socio-contado-31").textContent)).toBe(
+      "34.500,00Faltan $ 500,00",
     );
     expect(normal(screen.getByTestId("turno-socio-diferencia-qr-31").textContent)).toBe(
       "Sobran $ 1.000,00",
     );
     expect(normal(screen.getByTestId("turno-socio-transferencia-31").textContent)).toBe(
-      "$ 15.000,00Pend. $ 12.100,00",
+      "15.000,00Pend. 12.100,00",
     );
-    expect(normal(screen.getByTestId("turno-socio-gastos-31").textContent)).toBe("$ 3.500,00");
-    expect(screen.getByTestId("turno-socio-32")).toHaveTextContent("Beto Gómez");
-    expect(normal(screen.getByTestId("turno-socio-gastos-32").textContent)).toBe("$ 0,00");
+    expect(normal(screen.getByTestId("turno-socio-gastos-31").textContent)).toBe("3.500,00");
+    expect(normal(screen.getByTestId("turno-socio-gastos-32").textContent)).toBe("0,00");
     expect(screen.getByTestId("turno-socio-diferencia-32")).toHaveTextContent("Cuadra");
     expect(screen.getByTestId("turno-socio-transferencia-32")).not.toHaveTextContent("Pend.");
-    // Todos los socios (sin los turnos anteriores a los socios) y el mes actual por fecha de apertura
-    const filtros = filtrosTurnos();
-    expect(filtros).toContainEqual(["not", "socio_id", "is", null]);
+    // Una consulta por socio, del mes actual por fecha de apertura
+    const consultas = llamadas.filter((l) => l.tabla === "v_turnos");
+    const socios = consultas.map(
+      (l) =>
+        l.cadena.find((c) => c.metodo === "eq" && c.argumentos[0] === "socio_id")?.argumentos[1],
+    );
+    expect(new Set(socios.filter((id) => id !== undefined))).toEqual(new Set([7, 8]));
+    const filtros =
+      consultas
+        .find((l) => l.cadena.some((c) => c.metodo === "eq" && c.argumentos[0] === "socio_id"))
+        ?.cadena.map((c) => [c.metodo, ...c.argumentos]) ?? [];
     expect(filtros.some(([m, c]) => m === "gte" && c === "fecha_apertura")).toBe(true);
     expect(filtros.some(([m, c]) => m === "lte" && c === "fecha_apertura")).toBe(true);
   });
 
   it("un turno abierto muestra lo de ahora (en vivo) y todavía no tiene conteo", async () => {
-    responder("v_turnos", "select", {
-      data: [
-        turno({
-          abierto: true,
-          cerrado_en: null,
-          efectivo_esperado: null,
-          efectivo_contado: null,
-          diferencia_cierre: null,
-          qr_contado: null,
-          diferencia_qr: null,
-          total_qr: null,
-          total_transferencia: null,
-          total_transferencia_pendiente: null,
-          ventas_qr: 4000,
-        }),
-      ],
-    });
+    deSocio(7, [
+      turno({
+        abierto: true,
+        cerrado_en: null,
+        efectivo_esperado: null,
+        efectivo_contado: null,
+        diferencia_cierre: null,
+        qr_contado: null,
+        diferencia_qr: null,
+        total_qr: null,
+        total_transferencia: null,
+        total_transferencia_pendiente: null,
+        ventas_qr: 4000,
+      }),
+    ]);
     renderRuta("/admin/socios", admin);
     const fila = await screen.findByTestId("turno-socio-31");
     expect(within(fila).getByText("Abierto")).toBeInTheDocument();
-    expect(normal(fila.textContent)).toContain("$ 34.500,00en vivo");
-    expect(normal(fila.textContent)).toContain("$ 4.000,00en vivo");
+    expect(normal(fila.textContent)).toContain("34.500,00en vivo");
+    expect(normal(fila.textContent)).toContain("4.000,00en vivo");
     expect(screen.getByTestId("turno-socio-diferencia-31")).toHaveTextContent("—");
   });
 
   it("un cierre anterior al conteo dice 'Sin conteo'", async () => {
-    responder("v_turnos", "select", {
-      data: [
-        turno({
-          efectivo_contado: null,
-          diferencia_cierre: null,
-          qr_contado: null,
-          diferencia_qr: null,
-        }),
-      ],
-    });
+    deSocio(7, [
+      turno({
+        efectivo_contado: null,
+        diferencia_cierre: null,
+        qr_contado: null,
+        diferencia_qr: null,
+      }),
+    ]);
     renderRuta("/admin/socios", admin);
     expect(await screen.findByTestId("turno-socio-diferencia-31")).toHaveTextContent("Sin conteo");
     expect(screen.getByTestId("turno-socio-diferencia-qr-31")).toHaveTextContent("Sin conteo");
   });
 
-  it("filtra los turnos por socio", async () => {
+  it("filtra por socio: queda solo su tabla", async () => {
     renderRuta("/admin/socios", admin);
-    expect(
-      await screen.findByText("No hay turnos de los socios en este período."),
-    ).toBeInTheDocument();
+    const ana = await screen.findByRole("region", { name: "Ana Pérez" });
+    expect(await within(ana).findByText("Sin turnos en este período.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("combobox", { name: "Socio" }));
     await userEvent.click(await screen.findByRole("option", { name: "Beto Gómez" }));
-    expect(
-      await screen.findByText("No hay turnos de este socio en este período."),
-    ).toBeInTheDocument();
-    expect(filtrosTurnos()).toContainEqual(["eq", "socio_id", 8]);
+    await waitFor(() => {
+      expect(screen.queryByRole("region", { name: "Ana Pérez" })).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole("region", { name: /^Beto Gómez/ })).toBeInTheDocument();
   });
 
   it("un cajero no llega a la pantalla", async () => {
