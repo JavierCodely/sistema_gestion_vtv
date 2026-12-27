@@ -1,3 +1,5 @@
+import { ZONA_HORARIA } from "@/compartido/lib/formato";
+import { DIAS_SEMANA } from "@/compartido/lib/periodo";
 import type { Enums } from "@/compartido/tipos";
 
 export type Cuenta = Enums["cuenta_fondos"];
@@ -113,4 +115,22 @@ export type SentidoTraspaso = "enviar" | "recibir";
 export function tituloTraspaso(fondo: Fondo, sentido: SentidoTraspaso): string {
   if (fondo === null) return sentido === "enviar" ? "Pasar a un socio" : "Recibir de un socio";
   return sentido === "enviar" ? "Pasar al fondo general" : "Recibir del fondo general";
+}
+
+/** "Viernes" de un día YYYY-MM-DD (sin husos horarios: la fecha ya es el día de negocio). */
+export function nombreDelDia(fecha: string): string {
+  const dia = new Date(`${fecha}T12:00:00Z`).getUTCDay(); // 0 = domingo
+  return DIAS_SEMANA[(dia + 6) % 7] ?? "";
+}
+
+const soloHora = new Intl.DateTimeFormat("es-AR", {
+  timeZone: ZONA_HORARIA,
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/** "17:06" en hora argentina. */
+export function horaArgentina(iso: string): string {
+  return soloHora.format(new Date(iso));
 }

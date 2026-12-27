@@ -3,6 +3,8 @@ import {
   descripcionMovimiento,
   esReverso,
   fondoDeParametro,
+  horaArgentina,
+  nombreDelDia,
   fraseCuenta,
   nombreMovimiento,
   nombreOrigen,
@@ -127,5 +129,18 @@ describe("fondos por socio (migración 74)", () => {
     expect(tituloTraspaso(7, "enviar")).toBe("Pasar al fondo general");
     expect(tituloTraspaso(7, "recibir")).toBe("Recibir del fondo general");
     expect(nombreOrigen("traspaso", "manual:1")).toBe("Traspaso");
+  });
+});
+
+describe("nombreDelDia y horaArgentina (turnos por socio)", () => {
+  it("el nombre del día de una fecha de negocio, sin husos horarios", () => {
+    expect(nombreDelDia("2026-12-20")).toBe("Domingo");
+    expect(nombreDelDia("2026-12-21")).toBe("Lunes");
+    expect(nombreDelDia("2026-12-26")).toBe("Sábado");
+  });
+
+  it("la hora en Argentina (UTC−3), en 24 horas", () => {
+    expect(horaArgentina("2026-12-20T11:00:00Z")).toBe("08:00");
+    expect(horaArgentina("2026-12-21T02:30:00Z")).toBe("23:30");
   });
 });

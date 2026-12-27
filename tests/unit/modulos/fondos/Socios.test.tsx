@@ -52,7 +52,6 @@ function turno(parcial: Record<string, unknown>) {
     total_transferencia: 15000,
     total_transferencia_pendiente: 12100,
     gastos_total: 3500,
-    gastos_efectivo: 2000,
     ...parcial,
   };
 }
@@ -135,18 +134,34 @@ describe("Socios (admin, migración 74)", () => {
           diferencia_qr: 0,
           total_transferencia_pendiente: 0,
           gastos_total: 0,
-          gastos_efectivo: 0,
         }),
       ],
     });
     renderRuta("/admin/socios", admin);
     const fila = await screen.findByTestId("turno-socio-31");
-    expect(within(fila).getByRole("link", { name: "Caja 1 · turno #31" })).toHaveAttribute(
-      "href",
-      "/admin/ventas/turnos/31",
-    );
+    // La fecha con el nombre del día (20/12/2026 fue domingo) lleva al detalle del turno.
+    const fecha = within(fila).getByRole("link", { name: "Ver el turno #31 de Caja 1" });
+    expect(fecha).toHaveAttribute("href", "/admin/ventas/turnos/31");
+    expect(normal(fecha.textContent)).toBe("Domingo20/12/2026");
     expect(fila).toHaveTextContent("Ana Pérez");
-    expect(within(fila).getAllByRole("cell")[0]).toHaveTextContent("20/12/2026");
+    // Apertura: solo la hora (11:00 UTC = 08:00 en Argentina).
+    expect(within(fila).getAllByRole("cell")[2]).toHaveTextContent(/^08:00$/);
+    // Solo las columnas pedidas, en este orden.
+    expect(
+      within(screen.getByTestId("turnos-socios-tabla"))
+        .getAllByRole("columnheader")
+        .map((c) => c.textContent),
+    ).toEqual([
+      "Fecha",
+      "Socio",
+      "Apertura",
+      "Efectivo esperado",
+      "Efectivo contado",
+      "QR/Móvil esperado",
+      "QR/Móvil anotado",
+      "Gastos",
+      "Transferencia",
+    ]);
     expect(normal(screen.getByTestId("turno-socio-contado-31").textContent)).toContain(
       "$ 34.500,00",
     );
@@ -157,15 +172,13 @@ describe("Socios (admin, migración 74)", () => {
       "Sobran $ 1.000,00",
     );
     expect(normal(screen.getByTestId("turno-socio-transferencia-31").textContent)).toBe(
-      "$ 15.000,00Pendiente $ 12.100,00",
+      "$ 15.000,00Pend. $ 12.100,00",
     );
-    expect(normal(screen.getByTestId("turno-socio-gastos-31").textContent)).toBe(
-      "$ 3.500,00En efectivo $ 2.000,00",
-    );
+    expect(normal(screen.getByTestId("turno-socio-gastos-31").textContent)).toBe("$ 3.500,00");
     expect(screen.getByTestId("turno-socio-32")).toHaveTextContent("Beto Gómez");
     expect(normal(screen.getByTestId("turno-socio-gastos-32").textContent)).toBe("$ 0,00");
     expect(screen.getByTestId("turno-socio-diferencia-32")).toHaveTextContent("Cuadra");
-    expect(screen.getByTestId("turno-socio-transferencia-32")).not.toHaveTextContent("Pendiente");
+    expect(screen.getByTestId("turno-socio-transferencia-32")).not.toHaveTextContent("Pend.");
     // Todos los socios (sin los turnos anteriores a los socios) y el mes actual por fecha de apertura
     const filtros = filtrosTurnos();
     expect(filtros).toContainEqual(["not", "socio_id", "is", null]);
