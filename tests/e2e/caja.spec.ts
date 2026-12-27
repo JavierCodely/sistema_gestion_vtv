@@ -313,33 +313,32 @@ test("turno completo: el admin abre la caja con efectivo inicial, el cajero vend
     .filter({ hasText: caja });
   await expect(sobranteQr).toContainText("1.000,00");
 
-  // --- Socios › Turnos por socio: el turno con lo contado y las diferencias (mes actual, todos).
-  // En la compu (1280 px) la lista de socios y la tabla de turnos entran una al lado de la otra, sin
-  // desplazarse.
-  await page.setViewportSize({ width: 1280, height: 800 });
+  // --- Socios › Turnos por socio: el turno con lo contado y las diferencias, en la tabla del socio
+  // (mes actual). Los socios arriba; abajo una tabla por socio, de a dos por fila desde 1440 px, sin
+  // desplazarse de costado.
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/admin/socios");
-  const tablaTurnos = page.getByTestId("turnos-socios-tabla");
-  const turnoSocio = tablaTurnos.getByRole("row").filter({
+  await expect(page.getByTestId(`socio-${SOCIO_SEED}`)).toBeVisible();
+  const tablaSocio = page.getByRole("region", { name: SOCIO_SEED, exact: true });
+  const turnoSocio = tablaSocio.getByRole("row").filter({
     has: page.getByRole("link", { name: new RegExp(`de ${caja}$`) }),
   });
-  await expect(turnoSocio).toContainText(SOCIO_SEED);
   await expect(turnoSocio).toContainText(/34\.500,00/);
   await expect(turnoSocio).toContainText(/Faltan \$\s?500,00/);
   await expect(turnoSocio).toContainText(/Sobran \$\s?1\.000,00/);
-  const lista = await page.getByTestId("socios-tabla").boundingBox();
-  const turnos = await tablaTurnos.boundingBox();
-  expect(lista && turnos && lista.x + lista.width <= turnos.x).toBe(true);
-  // Ni el recuadro ni la tabla de adentro (que tiene su propio desplazamiento) se pasan del ancho.
-  for (const id of ["socios-tabla", "turnos-socios-tabla"]) {
-    for (const recuadro of [
-      page.getByTestId(id),
-      page.getByTestId(id).locator('[data-slot="table-container"]'),
-    ]) {
-      const sobra = await recuadro.evaluate(
-        (el: { scrollWidth: number; clientWidth: number }) => el.scrollWidth - el.clientWidth,
-      );
-      expect(sobra, `"${id}" se desplaza de costado`).toBeLessThanOrEqual(0);
-    }
+  const lista = await page.getByTestId("socios-lista").boundingBox();
+  const turnos = await tablaSocio.boundingBox();
+  expect(lista && turnos && lista.y + lista.height <= turnos.y).toBe(true);
+  // Ni la tarjeta de cada socio ni la tabla de adentro se pasan del ancho.
+  const tablas = page.locator('[data-testid^="turnos-socio-tabla-"]');
+  for (const recuadro of [tablas, tablas.locator('[data-slot="table-container"]')]) {
+    const sobras = await recuadro.evaluateAll(
+      (els: { scrollWidth: number; clientWidth: number }[]) =>
+        els.map((el) => el.scrollWidth - el.clientWidth),
+    );
+    expect(Math.max(...sobras), "una tabla de turnos se desplaza de costado").toBeLessThanOrEqual(
+      0,
+    );
   }
 
   // --- La caja se vuelve a abrir; el admin la cierra mientras el cajero trabaja en ella

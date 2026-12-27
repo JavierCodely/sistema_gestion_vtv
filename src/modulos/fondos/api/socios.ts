@@ -107,12 +107,11 @@ const COLUMNAS_TURNO_SOCIO =
   "id, caja_nombre, socio_id, socio_nombre, fecha_apertura, abierto_en, cerrado_en, abierto, efectivo_inicial, efectivo_en_caja, efectivo_esperado, efectivo_contado, diferencia_cierre, ventas_qr, total_qr, qr_contado, diferencia_qr, ventas_transferencia, ventas_transferencia_pendiente, total_transferencia, total_transferencia_pendiente, gastos_total";
 
 /**
- * Turnos de los socios (`v_turnos`, solo admin) abiertos en el rango (día de negocio de la apertura),
- * del más nuevo al más viejo, de a `TAMANO_PAGINA`. `socioId` null = todos los socios (los turnos
- * anteriores a la migración 74, sin socio, no aparecen). Bajo `["turnos"]`: abrir, cerrar, vender y
- * anular ya invalidan esa raíz.
+ * Turnos de un socio (`v_turnos`, solo admin) abiertos en el rango (día de negocio de la apertura),
+ * del más nuevo al más viejo, de a `TAMANO_PAGINA`. Bajo `["turnos"]`: abrir, cerrar, vender y anular
+ * ya invalidan esa raíz.
  */
-export function useTurnosDeSocios(socioId: number | null, rango: RangoFechas) {
+export function useTurnosDeSocios(socioId: number, rango: RangoFechas) {
   return useInfiniteQuery({
     queryKey: ["turnos", "socios", socioId, rango.desde, rango.hasta] as const,
     initialPageParam: null as number | null,
@@ -122,10 +121,9 @@ export function useTurnosDeSocios(socioId: number | null, rango: RangoFechas) {
         .select(COLUMNAS_TURNO_SOCIO)
         .gte("fecha_apertura", rango.desde)
         .lte("fecha_apertura", rango.hasta)
+        .eq("socio_id", socioId)
         .order("id", { ascending: false })
         .limit(TAMANO_PAGINA);
-      consulta =
-        socioId === null ? consulta.not("socio_id", "is", null) : consulta.eq("socio_id", socioId);
       if (pageParam !== null) consulta = consulta.lt("id", pageParam);
       const { data, error } = await consulta;
       if (error) throw error;
